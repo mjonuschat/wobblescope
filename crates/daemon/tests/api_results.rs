@@ -41,6 +41,12 @@ fn save_body(session_created_at: &str, core_version: &str) -> Value {
             },
             "snippets": { "worst_case": null, "per_chip": [] },
         }],
+        "selection": wobblescope_core::selection::select(
+            wobblescope_core::selection::Profile::Balanced,
+            &wobblescope_core::selection::SourceChoice::Combined,
+            None,
+            None,
+        ),
     })
 }
 

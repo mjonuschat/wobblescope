@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use wobblescope_core::fit::{Axis, FitParams};
 use wobblescope_core::multichip::Analysis;
+use wobblescope_core::selection::Selection;
 use wobblescope_session::meta::SessionMeta;
 
 /// Version of [`ResultRecord`]. A reader refuses a newer one.
@@ -10,7 +11,9 @@ use wobblescope_session::meta::SessionMeta;
 /// Version 2 results come from a core that can estimate the damping ratio, so their
 /// `fit_params.damping_ratio` of `None` means "estimate". In a version 1 record a missing or zero
 /// ratio meant 0.1. See [`FIRST_ESTIMATING_VERSION`].
-pub const RESULT_VERSION: u32 = 2;
+///
+/// Version 3 records carry the recommendation `selection` the user saved with the result.
+pub const RESULT_VERSION: u32 = 3;
 
 /// The first [`ResultRecord`] version whose `fit_params` can ask for an estimated damping ratio.
 /// An older record's `fit_params` is read with `FitParams::from_legacy` when it is opened.
@@ -19,12 +22,17 @@ pub const FIRST_ESTIMATING_VERSION: u32 = 2;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct Snippets {
+    /// The snippet of the worst-case recommendation's recommended shaper. Version 2 records stored
+    /// the Balanced or Combined snippet here; later records leave it `None` and keep the snippet
+    /// in `selection`.
     pub worst_case: Option<String>,
     /// For each chip in the order of `Analysis::per_chip`: none without a recommendation, else the
     /// snippet of each shaper in that recommendation's `all`, in the same order.
     pub per_chip: Vec<Option<Vec<String>>>,
     /// The snippet of the worst-case recommendation's "for performance" shaper, when it has one.
-    #[serde(default)]
+    /// Version 2 stored the Balanced or Combined snippet in `worst_case`; later records leave
+    /// `worst_case` and this field `None` and keep the snippet in `selection`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worst_case_performance: Option<String>,
 }
 
@@ -52,6 +60,11 @@ pub struct ResultRecord {
     pub fit_params: FitParams,
     pub overrides: Vec<String>,
     pub axes: Vec<AxisSnapshot>,
+    /// The recommendation the user saved; `None` for version 1 and 2 records and for saves
+    /// that sent none.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub selection: Option<Selection>,
     /// SHA-256 of every other entry in the zip, as lowercase hex, keyed by entry name.
     pub manifest: BTreeMap<String, String>,
 }
@@ -67,6 +80,10 @@ pub struct SaveRequest {
     pub fit_params: FitParams,
     pub overrides: Vec<String>,
     pub axes: Vec<AxisSnapshot>,
+    /// The browser's selection, stored as sent; the daemon never selects.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub selection: Option<Selection>,
 }
 
 /// One row of the result list. A zip that cannot be read still gets a row with `unusable` set.

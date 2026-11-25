@@ -15,6 +15,7 @@ use wobblescope::storage::{Probe, Storage, StorageError};
 use wobblescope_core::eligibility::Eligibility;
 use wobblescope_core::fit::{Axis, FitParams};
 use wobblescope_core::multichip::Analysis;
+use wobblescope_core::selection::{Pick, Profile, Selection, SourceChoice, Unavailable, select};
 
 const CREATED: &str = "2026-10-01T10:00:00Z";
 const HEADROOM: u64 = 1000;
@@ -47,7 +48,23 @@ fn request(session_created_at: &str, core_version: &str) -> SaveRequest {
                 worst_case_performance: None,
             },
         }],
+        selection: Some(selection(&[Axis::X])),
     }
+}
+
+/// A Combined Balanced selection over the given axes, as the browser would send it.
+fn selection(analysed: &[Axis]) -> Selection {
+    let some = |axis| analysed.contains(&axis).then(analysis_for_selection);
+    select(
+        Profile::Balanced,
+        &SourceChoice::Combined,
+        some(Axis::X).as_ref(),
+        some(Axis::Y).as_ref(),
+    )
+}
+
+fn analysis_for_selection() -> Analysis {
+    analysis("0.1.0")
 }
 
 fn now() -> OffsetDateTime {
@@ -531,4 +548,64 @@ fn reverifies_when_a_byte_changes_but_length_and_mtime_do_not() {
         Err(StorageError::ResultUnusable { .. })
     ));
     assert_eq!(storage.verification_count(), 2);
+}
+
+fn pick() -> Pick {
+    Pick {
+        name: "mzv".to_owned(),
+        freq: 50.0,
+    }
+}
+
+#[test]
+fn a_saved_result_stores_the_selection_and_reads_it_back() {
+    let (_dir, storage) = with_session(u64::MAX / 4, plenty());
+    let mut req = request(CREATED, "0.1.0");
+    let mut chosen = selection(&[Axis::X]);
+    chosen.axes[0].pick = Some(pick());
+    chosen.axes[0].snippet = Some("[input_shaper]".to_owned());
+    chosen.axes[0].unavailable = None;
+    req.selection = Some(chosen.clone());
+    let id = storage.save_result("s1", req, now()).unwrap().id;
+    assert_eq!(storage.result(&id).unwrap().record.selection, Some(chosen));
+}
+
+#[test]
+fn a_save_without_a_selection_stores_none() {
+    let (_dir, storage) = with_session(u64::MAX / 4, plenty());
+    let mut req = request(CREATED, "0.1.0");
+    req.selection = None;
+    let id = storage.save_result("s1", req, now()).unwrap().id;
+    assert_eq!(storage.result(&id).unwrap().record.selection, None);
+}
+
+#[test]
+fn a_selection_with_a_pick_on_an_axis_that_was_not_saved_is_refused() {
+    let (dir, storage) = with_session(u64::MAX / 4, plenty());
+    let mut req = request(CREATED, "0.1.0");
+    let mut chosen = selection(&[Axis::X]);
+    chosen.axes[1].pick = Some(pick());
+    chosen.axes[1].snippet = Some("[input_shaper]".to_owned());
+    chosen.axes[1].unavailable = None;
+    req.selection = Some(chosen);
+    assert!(matches!(
+        storage.save_result("s1", req, now()),
+        Err(StorageError::BadRequest(_))
+    ));
+    assert!(storage.list_results().unwrap().is_empty());
+    assert!(
+        names(&results_dir(dir.path()))
+            .iter()
+            .all(|n| !n.ends_with(".zip"))
+    );
+}
+
+#[test]
+fn a_one_axis_save_accepts_a_selection_with_no_axis_for_the_other() {
+    let (_dir, storage) = with_session(u64::MAX / 4, plenty());
+    let req = request(CREATED, "0.1.0");
+    let chosen = req.selection.clone().unwrap();
+    assert_eq!(chosen.axes[1].unavailable, Some(Unavailable::NoAxis));
+    let id = storage.save_result("s1", req, now()).unwrap().id;
+    assert_eq!(storage.result(&id).unwrap().record.selection, Some(chosen));
 }

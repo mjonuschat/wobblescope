@@ -93,7 +93,7 @@ function resultOf(axis: AxisSnapshot): AnalysisResult {
     analysis: axis.analysis,
     snippets: {
       worstCase: axis.snippets.worst_case,
-      worstCasePerformance: axis.snippets.worst_case_performance,
+      worstCasePerformance: axis.snippets.worst_case_performance ?? null,
       perChip: axis.snippets.per_chip,
     },
   };

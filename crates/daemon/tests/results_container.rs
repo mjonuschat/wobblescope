@@ -13,6 +13,7 @@ use wobblescope::results::record::{AxisSnapshot, RESULT_VERSION, ResultRecord, S
 use wobblescope_core::eligibility::Eligibility;
 use wobblescope_core::fit::{Axis, DampingSource, FitParams};
 use wobblescope_core::multichip::Analysis;
+use wobblescope_core::selection::{Profile, SourceChoice, select};
 use wobblescope_session::codec::encode_samples;
 use wobblescope_session::meta::SessionMeta;
 use zip::write::SimpleFileOptions;
@@ -53,6 +54,12 @@ fn record(manifest: BTreeMap<String, String>) -> ResultRecord {
         fit_params: FitParams::default(),
         overrides: vec![],
         axes: vec![axis(Axis::X), axis(Axis::Y)],
+        selection: Some(select(
+            Profile::Balanced,
+            &SourceChoice::Combined,
+            None,
+            None,
+        )),
         manifest,
     }
 }
@@ -398,4 +405,30 @@ fn a_v1_result_gets_the_defaults_for_the_fields_added_since() {
     assert_eq!(rec.for_performance, None);
     assert!(axis.analysis.per_chip[0].peaks.is_empty());
     assert_eq!(axis.snippets.worst_case_performance, None);
+}
+
+#[test]
+fn a_version_2_record_without_a_selection_still_opens() {
+    let dir = TempDir::new().unwrap();
+    let entries = good_entries();
+    let mut value = serde_json::to_value(record(manifest_of(&entries))).unwrap();
+    value["version"] = 2.into();
+    value.as_object_mut().unwrap().remove("selection");
+    let path = hostile_with_record(dir.path(), &entries, serde_json::to_vec(&value).unwrap());
+    let record = ResultFile::open(&path).unwrap().record().clone();
+    assert_eq!(record.version, 2);
+    assert_eq!(record.selection, None);
+}
+
+#[test]
+fn a_newer_version_than_the_daemon_knows_is_refused() {
+    let dir = TempDir::new().unwrap();
+    let entries = good_entries();
+    let mut value = serde_json::to_value(record(manifest_of(&entries))).unwrap();
+    value["version"] = 4.into();
+    let path = hostile_with_record(dir.path(), &entries, serde_json::to_vec(&value).unwrap());
+    assert!(matches!(
+        ResultFile::open(&path),
+        Err(ResultError::TooNew(4))
+    ));
 }

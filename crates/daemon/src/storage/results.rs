@@ -257,6 +257,16 @@ impl Storage {
                 axis.axis, axis.analysis.core_version, request.core_version
             )));
         }
+        if let Some(selection) = &request.selection
+            && let Some(entry) = selection.axes.iter().find(|entry| {
+                entry.pick.is_some() && !request.axes.iter().any(|a| a.axis == entry.axis)
+            })
+        {
+            return Err(StorageError::BadRequest(format!(
+                "the selection picks a shaper on {:?}, which was not saved",
+                entry.axis
+            )));
+        }
 
         let mut samples = Vec::new();
         let mut sample_sizes = Vec::new();
@@ -287,6 +297,7 @@ impl Storage {
                 fit_params: request.fit_params.clone(),
                 overrides: request.overrides.clone(),
                 axes: request.axes.clone(),
+                selection: request.selection.clone(),
                 manifest: Default::default(),
             };
             let json_len = serde_json::to_vec(&record)
