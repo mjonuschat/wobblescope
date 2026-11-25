@@ -31,11 +31,19 @@ configured_map: string | null,
  */
 axes: [AxisMatch, AxisMatch, AxisMatch], 
 /**
- * Euler angles of the chip orientation (degrees), if determinable.
+ * XYZ Euler angles (roll, pitch, yaw) in degrees, if determinable.
+ *
+ * From [`analyze_axes_map`] these are the tilt from the nearest axis-aligned mounting,
+ * not the chip's full orientation: a chip mounted at a quarter turn reports the small
+ * lean away from that straight mounting. From [`analyze_axes_map_as_reference`] they are
+ * instead the Euler angles of the full chip orientation, as Shake&Tune reports them.
+ * `rotation` is the full chip orientation in both cases.
  */
 euler_deg: [number, number, number] | null, 
 /**
- * Rotation matrix of the chip orientation, if determinable.
+ * Rotation matrix of the full chip orientation, if determinable. This is the same
+ * whichever analysis produced the result; [`analyze_axes_map`]'s `euler_deg` tilt is
+ * derived from it, relative to the nearest axis-aligned mounting.
  */
 rotation: [[number, number, number], [number, number, number], [number, number, number]] | null, 
 /**

@@ -204,16 +204,6 @@ taken from it and shown as computed, as when Z is worked out from the other two.
 confident on another axis, a chip that reads gravity downwards and a mirrored chip are left to the Z
 move.
 
-### Why do the orientation angles stay small when my sensor is mounted sideways?
-
-Shake&Tune reports the sensor's full orientation as angles. A sensor mounted at a quarter
-turn then reads around 90 degrees, and a slight lean can hide inside those large numbers or
-disappear from them altogether.
-
-Wobblescope reports how far the sensor leans from the closest straight mounting instead, the
-mounting where its axes line up with the printer's axes. A sideways sensor with a small lean
-shows that lean as a few degrees. The suggested `axes_map` line does not change.
-
 ## Vibrations profile
 
 ### Why does the last speed match the maximum I asked for?

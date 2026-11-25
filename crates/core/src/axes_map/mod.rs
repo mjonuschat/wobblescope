@@ -189,9 +189,17 @@ pub struct AxesMapResult {
     pub configured_map: Option<String>,
     /// Detection result per printer axis (X, Y, Z).
     pub axes: [AxisMatch; 3],
-    /// Euler angles of the chip orientation (degrees), if determinable.
+    /// XYZ Euler angles (roll, pitch, yaw) in degrees, if determinable.
+    ///
+    /// From [`analyze_axes_map`] these are the tilt from the nearest axis-aligned mounting,
+    /// not the chip's full orientation: a chip mounted at a quarter turn reports the small
+    /// lean away from that straight mounting. From [`analyze_axes_map_as_reference`] they are
+    /// instead the Euler angles of the full chip orientation, as Shake&Tune reports them.
+    /// `rotation` is the full chip orientation in both cases.
     pub euler_deg: Option<[f64; 3]>,
-    /// Rotation matrix of the chip orientation, if determinable.
+    /// Rotation matrix of the full chip orientation, if determinable. This is the same
+    /// whichever analysis produced the result; [`analyze_axes_map`]'s `euler_deg` tilt is
+    /// derived from it, relative to the nearest axis-aligned mounting.
     pub rotation: Option<[[f64; 3]; 3]>,
     /// Estimated gravitational acceleration (m/s²).
     pub gravity: f64,
@@ -212,6 +220,9 @@ pub struct AxesMapResult {
 
 /// Analyse three one-axis sweeps and work out how the chip is oriented.
 ///
+/// In the result, `rotation` is the chip's full orientation, while `euler_deg` is its tilt
+/// from the nearest axis-aligned mounting (see [`AxesMapResult::euler_deg`]).
+///
 /// This is a port of Shake&Tune's `AxesMapComputation.compute`, extended with the no-motion
 /// guard (deviation N1) and bed-mounted chips (`bed::classify` picks the case).
 ///
@@ -227,6 +238,10 @@ pub fn analyze_axes_map(
 
 /// [`analyze_axes_map`] as Shake&Tune reads the same recordings. For the tests that compare the
 /// numbers with its own; the app does not use it.
+///
+/// Unlike [`analyze_axes_map`], the result's `euler_deg` is the Euler angles of the full chip
+/// orientation, as Shake&Tune reports them, rather than the tilt from the nearest axis-aligned
+/// mounting. Its `rotation` is the same full orientation either way.
 ///
 /// # Errors
 /// As [`analyze_axes_map`].
