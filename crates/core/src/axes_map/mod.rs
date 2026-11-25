@@ -454,12 +454,14 @@ fn complete_outcome(
     let distinct = chip_axes[0] != chip_axes[1]
         && chip_axes[0] != chip_axes[2]
         && chip_axes[1] != chip_axes[2];
-    // The measured directions are used here, before the bed sign flips all three and
-    // with them the determinant.
+    // Handedness is judged on the mounting-adjusted directions: a bed chip moves
+    // opposite to the commanded axes, so flipping all three raw directions also flips
+    // the determinant. The raw directions of a normal bed chip are therefore
+    // left-handed, and a mirrored bed chip's are right-handed.
     let mirrored = method == segment::Method::Wobblescope
         && virtual_axis.is_none()
         && distinct
-        && orientation::is_mirrored(&segments.each_ref().map(|s| s.actual_direction));
+        && orientation::is_mirrored(&actual);
 
     let quality = quality::validate(
         &directions,
@@ -646,13 +648,47 @@ mod tests {
     }
 
     #[test]
-    fn a_bed_chip_is_not_mirrored_by_its_sign_flip_alone() {
+    fn a_normal_bed_chip_is_not_mirrored() {
+        // A bed chip aligned with the printer reads every sweep reversed, so its raw
+        // directions are left-handed; the mounting flip restores the printer axes.
         let outcome = outcome_for(
-            [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            [[-1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]],
             Mounting::Bed,
             Method::Wobblescope,
         );
-        assert_eq!(outcome.map.as_deref(), Some("-x, -y, -z"));
+        assert_eq!(outcome.state, MapState::Complete);
+        assert_eq!(outcome.map.as_deref(), Some("x, y, z"));
+        assert_eq!(outcome.quality.status, QualityStatus::Ok);
+        assert_eq!(outcome.quality.messages, ["Detection quality: GOOD"]);
+    }
+
+    #[test]
+    fn a_mirrored_bed_chip_warns_but_keeps_its_map_and_rotation() {
+        // Raw X reads with the printer's X instead of against it, so the
+        // mounting-adjusted X is inverted while Y and Z are not.
+        let outcome = outcome_for(
+            [[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]],
+            Mounting::Bed,
+            Method::Wobblescope,
+        );
+        assert_eq!(outcome.state, MapState::Complete);
+        assert_eq!(outcome.map.as_deref(), Some("-x, y, z"));
+        assert!(outcome.rotation.is_some());
+        assert_eq!(outcome.quality.status, QualityStatus::Warning);
+        assert_eq!(
+            outcome.quality.messages,
+            ["Chip looks mirrored: check the wiring and mounting."]
+        );
+    }
+
+    #[test]
+    fn the_reference_stays_silent_about_a_mirrored_bed_chip() {
+        let outcome = outcome_for(
+            [[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]],
+            Mounting::Bed,
+            Method::Reference,
+        );
+        assert_eq!(outcome.map.as_deref(), Some("-x, y, z"));
         assert_eq!(outcome.quality.status, QualityStatus::Ok);
         assert_eq!(outcome.quality.messages, ["Detection quality: GOOD"]);
     }
