@@ -1,15 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { calibrationFile, calibrationMeta, realWasm } from "@/test/calibration";
-import {
-  analysis,
-  beltsAnalysis,
-  candidate,
-  defaultParams,
-  spectrogram,
-  twoAxisMeta,
-  vibrationsAnalysis,
-} from "@/test/fixtures";
+import { analysis, beltsAnalysis, defaultParams, spectrogram, twoAxisMeta, vibrationsAnalysis } from "@/test/fixtures";
 import type { Analysis } from "@/lib/generated/Analysis";
 import type { SessionMeta } from "@/lib/generated/SessionMeta";
 import type { Spectrogram } from "@/lib/generated/Spectrogram";
@@ -138,14 +130,6 @@ describe("the worker handler", () => {
     expect(sessions).toHaveLength(0);
   });
 
-  it("analyze still returns its snippets", async () => {
-    const { module } = fakeModule();
-    const handle = createHandler(async () => module);
-    const response = await handle(request());
-    const result = (response as { result: { snippets: unknown } }).result;
-    expect(result.snippets).toMatchObject({ worstCase: "snippet mzv X all chips" });
-  });
-
   it("opens a new session when the same id comes back with another creation time", async () => {
     const { module, sessions } = fakeModule();
     const handle = createHandler(async () => module);
@@ -174,36 +158,8 @@ describe("the worker handler", () => {
     expect(sessions[0].analyzeCalls).toEqual([["X", defaultParams, []]]);
     const result = (response as { result: { snippets: unknown } }).result;
     expect(result.snippets).toEqual({
-      worstCase: "snippet mzv X all chips",
-      worstCasePerformance: null,
       perChip: [["snippet zv X a", "snippet mzv X a"], null],
     });
-  });
-
-  it("returns a config snippet for the performance recommendation when there is one", async () => {
-    const withPerformance = () => {
-      const a = analysis();
-      a.worst_case = a.worst_case && { ...a.worst_case, for_performance: candidate("zv", 55) };
-      return a;
-    };
-    const { module } = fakeModule(withPerformance);
-    const handle = createHandler(async () => module);
-    const response = await handle(request({ files: { "c0-s0.zst": bytes(1) } }));
-    const result = (response as { result: { snippets: { worstCasePerformance: string | null } } }).result;
-    expect(result.snippets.worstCasePerformance).toBe("snippet zv X all chips (for performance)");
-  });
-
-  it("names the chip in the header of a one-chip analysis", async () => {
-    const one = () => {
-      const a = analysis();
-      a.per_chip = a.per_chip.slice(0, 1);
-      return a;
-    };
-    const { module } = fakeModule(one);
-    const handle = createHandler(async () => module);
-    const response = await handle(request({ files: { "c0-s0.zst": bytes(1) } }));
-    const result = (response as { result: { snippets: { worstCase: string } } }).result;
-    expect(result.snippets.worstCase).toBe("snippet mzv X a");
   });
 
   it("answers a spectrogram request with the wasm result and the same id", async () => {

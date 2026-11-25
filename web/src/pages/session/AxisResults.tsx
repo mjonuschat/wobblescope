@@ -1,8 +1,8 @@
 import { useState } from "react";
 
-import { Panel } from "@/ui-kit/Panel";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { chipLabel } from "@/lib/format";
+import type { Selection } from "@/lib/generated/Selection";
 import type { SessionMeta } from "@/lib/generated/SessionMeta";
 import type { AnalysisResult } from "@/analysis/protocol";
 
@@ -12,6 +12,7 @@ import { EligibilityPanel } from "./EligibilityPanel";
 import { RecommendationCard } from "./RecommendationCard";
 import { type SpectrogramSource, SpectrogramPanel } from "./SpectrogramPanel";
 import { effectiveSettings } from "./fit";
+import { axisSelectionOf, selectedRecommendation } from "./selectedRecommendation";
 
 const ALL_CHIPS = "*all-chips*";
 
@@ -24,12 +25,26 @@ interface Props {
   overrides: string[];
   /** Where the samples come from, for the spectrogram. */
   source: SpectrogramSource;
+  /** The recommendation to show; null until the first one is computed. */
+  selection: Selection | null;
+  /** True while an analysis or the selection is being computed. */
+  pending: boolean;
   onOverridesChange?: (overrides: string[]) => void;
   readOnly?: boolean;
 }
 
-export function AxisResults({ result, meta, overrides, source, onOverridesChange, readOnly }: Props) {
+export function AxisResults({
+  result,
+  meta,
+  overrides,
+  source,
+  selection,
+  pending,
+  onOverridesChange,
+  readOnly,
+}: Props) {
   const { analysis, snippets } = result;
+  const axisSelection = axisSelectionOf(selection, source.axis, pending);
   const settings = effectiveSettings(analysis);
   const maxFreq = settings?.max_freq ?? 200;
   // The chip whose chart and table show. A name that is not in this axis's analysis gives way to the first.
@@ -60,22 +75,13 @@ export function AxisResults({ result, meta, overrides, source, onOverridesChange
   );
   return (
     <div className="space-y-4">
-      {analysis.worst_case ? (
-        <RecommendationCard
-          title="Recommended input shaper"
-          recommendation={analysis.worst_case}
-          snippet={snippets.worstCase}
-          performanceSnippet={snippets.worstCasePerformance}
-          datasetVibrations={analysis.worst_case_vibrations}
-          probePoints={meta.probe_points}
-        />
-      ) : (
-        <Panel title="Recommendation">
-          <p role="status" className="text-sm">
-            No recommendation for this axis: none of its recordings could be used. The reasons are listed below.
-          </p>
-        </Panel>
-      )}
+      <RecommendationCard
+        title="Recommended input shaper"
+        recommendation={selectedRecommendation(analysis, axisSelection)}
+        axisSelection={axisSelection}
+        datasetVibrations={axisSelection?.chip === null ? analysis.worst_case_vibrations : []}
+        probePoints={meta.probe_points}
+      />
       <EligibilityPanel
         analysis={analysis}
         probePoints={meta.probe_points}

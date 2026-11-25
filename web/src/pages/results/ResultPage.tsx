@@ -13,11 +13,17 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useResult } from "@/lib/api/queries";
 import { formatTime } from "@/lib/format";
 import type { Axis } from "@/lib/generated/Axis";
+import type { Profile } from "@/lib/generated/Profile";
 import type { ResultDetail } from "@/lib/generated/ResultDetail";
+import type { Selection } from "@/lib/generated/Selection";
+import type { SourceChoice } from "@/lib/generated/SourceChoice";
 
 import { AxisPairResults } from "../session/AxisPairResults";
 import { AxisResults } from "../session/AxisResults";
 import { MetaPanel } from "../session/MetaPanel";
+import { SelectionControls } from "../session/SelectionControls";
+import { defaultChoice } from "../session/selectionStore";
+import { type AxisInput, useSelection } from "../session/useSelection";
 import { compareAnalyses } from "./compare";
 import { Alert } from "@/ui-kit/Alert";
 import { PageHeader } from "@/ui-kit/PageHeader";
@@ -92,14 +98,27 @@ function resultOf(axis: AxisSnapshot): AnalysisResult {
   return {
     analysis: axis.analysis,
     snippets: {
-      worstCase: axis.snippets.worst_case,
-      worstCasePerformance: axis.snippets.worst_case_performance ?? null,
       perChip: axis.snippets.per_chip,
     },
   };
 }
 
-function PairView({ rid, detail, axes }: { rid: string; detail: ResultDetail; axes: [AxisSnapshot, AxisSnapshot] }) {
+interface Shown {
+  selection: Selection | null;
+  pending: boolean;
+}
+
+function PairView({
+  rid,
+  detail,
+  axes,
+  shown,
+}: {
+  rid: string;
+  detail: ResultDetail;
+  axes: [AxisSnapshot, AxisSnapshot];
+  shown: Shown;
+}) {
   return (
     <div className="space-y-4">
       {axes.map((axis) => (
@@ -120,13 +139,25 @@ function PairView({ rid, detail, axes }: { rid: string; detail: ResultDetail; ax
         ]}
         meta={detail.meta}
         overrides={detail.record.overrides}
+        selection={shown.selection}
+        pending={shown.pending}
         readOnly
       />
     </div>
   );
 }
 
-function AxisView({ rid, detail, axis }: { rid: string; detail: ResultDetail; axis: AxisSnapshot }) {
+function AxisView({
+  rid,
+  detail,
+  axis,
+  shown,
+}: {
+  rid: string;
+  detail: ResultDetail;
+  axis: AxisSnapshot;
+  shown: Shown;
+}) {
   const { record, meta } = detail;
   const result = resultOf(axis);
   return (
@@ -137,6 +168,8 @@ function AxisView({ rid, detail, axis }: { rid: string; detail: ResultDetail; ax
         meta={meta}
         overrides={record.overrides}
         source={{ sessionId: `result:${rid}`, resultId: rid, axis: axis.axis }}
+        selection={shown.selection}
+        pending={shown.pending}
         readOnly
       />
     </div>
@@ -145,8 +178,6 @@ function AxisView({ rid, detail, axis }: { rid: string; detail: ResultDetail; ax
 
 export function ResultPage({ rid }: { rid: string }) {
   const query = useResult(rid);
-  const [selected, setSelected] = useState<Axis | null>(null);
-  const layout = useResultsLayout();
 
   if (query.isPending) return <Waiting>Loading result…</Waiting>;
   if (query.isError) {
@@ -162,14 +193,43 @@ export function ResultPage({ rid }: { rid: string }) {
     );
   }
 
-  const detail = query.data;
+  return <ResultContent rid={rid} detail={query.data} />;
+}
+
+function ResultContent({ rid, detail }: { rid: string; detail: ResultDetail }) {
+  const [selected, setSelected] = useState<Axis | null>(null);
+  const layout = useResultsLayout();
+  // The profile and chip are not stored yet; they apply to what is on screen only.
+  const [profile, setProfile] = useState<Profile>("balanced");
+  const [choice, setChoice] = useState<SourceChoice>("combined");
   const { record, meta } = detail;
+  const inputOf = (a: Axis): AxisInput => {
+    const saved = record.axes.find((s) => s.axis === a);
+    return saved ? { state: "ready", analysis: saved.analysis } : { state: "absent" };
+  };
+  const { selection, pending } = useSelection({ profile, choice, x: inputOf("X"), y: inputOf("Y") });
+  const shown: Shown = { selection, pending };
+  const chips = [...new Set(record.axes.flatMap((a) => a.analysis.per_chip.map((c) => c.chip)))];
   const axes = record.axes.map((a) => a.axis);
   const axis = record.axes.find((a) => a.axis === selected) ?? record.axes[0];
   const pair =
     layout === "side-by-side" && record.axes.length >= 2
       ? ([record.axes[0], record.axes[1]] as [AxisSnapshot, AxisSnapshot])
       : null;
+
+  const controls = (
+    <SelectionControls
+      profile={profile}
+      choice={choice}
+      chips={chips}
+      selection={selection}
+      onProfile={(next) => {
+        setProfile(next);
+        setChoice(defaultChoice(next));
+      }}
+      onChoice={setChoice}
+    />
+  );
 
   return (
     <div className={`mx-auto space-y-6 ${pair ? "max-w-[1600px]" : "max-w-5xl"}`}>
@@ -192,9 +252,13 @@ export function ResultPage({ rid }: { rid: string }) {
       {axis === undefined ? (
         <p className="text-sm">This result holds no analysed axis.</p>
       ) : pair ? (
-        <PairView rid={rid} detail={detail} axes={pair} />
+        <>
+          {controls}
+          <PairView rid={rid} detail={detail} axes={pair} shown={shown} />
+        </>
       ) : (
         <>
+          {controls}
           <Tabs value={axis.axis} onValueChange={(value) => setSelected(value as Axis)}>
             <TabsList variant="line" className={axisTabsListClass}>
               {axes.map((a) => (
@@ -204,7 +268,7 @@ export function ResultPage({ rid }: { rid: string }) {
               ))}
             </TabsList>
           </Tabs>
-          <AxisView key={axis.axis} rid={rid} detail={detail} axis={axis} />
+          <AxisView key={axis.axis} rid={rid} detail={detail} axis={axis} shown={shown} />
         </>
       )}
     </div>

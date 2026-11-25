@@ -25,7 +25,7 @@ function setup() {
         id: message.id,
         result: {
           analysis: analysis(),
-          snippets: { worstCase: "s", worstCasePerformance: null, perChip: [["s"], null] },
+          snippets: { perChip: [["s"], null] },
         },
       };
       queueMicrotask(() => this.onmessage?.({ data: response } as MessageEvent<WorkerResponse>));
@@ -229,7 +229,7 @@ describe("useSessionAnalysis", () => {
           id: message.id,
           result: {
             analysis: analysis(),
-            snippets: { worstCase: "s", worstCasePerformance: null, perChip: [["s"], null] },
+            snippets: { perChip: [["s"], null] },
           },
         };
         queueMicrotask(() => this.onmessage?.({ data: response } as MessageEvent<WorkerResponse>));
@@ -275,7 +275,7 @@ describe("useSessionAnalysis", () => {
           id: message.id,
           result: {
             analysis: analysis(),
-            snippets: { worstCase: "s", worstCasePerformance: null, perChip: [["s"], null] },
+            snippets: { perChip: [["s"], null] },
           },
         };
         queueMicrotask(() => this.onmessage?.({ data: response } as MessageEvent<WorkerResponse>));
@@ -314,7 +314,7 @@ describe("useSessionAnalysis", () => {
           id: message.id,
           result: {
             analysis: analysis(),
-            snippets: { worstCase: "s", worstCasePerformance: null, perChip: [["s"], null] },
+            snippets: { perChip: [["s"], null] },
           },
         };
         queueMicrotask(() => this.onmessage?.({ data: response } as MessageEvent<WorkerResponse>));
@@ -355,7 +355,7 @@ describe("useSessionAnalysis", () => {
           id: message.id,
           result: {
             analysis: analysis(),
-            snippets: { worstCase: "s", worstCasePerformance: null, perChip: [["s"], null] },
+            snippets: { perChip: [["s"], null] },
           },
         };
         queueMicrotask(() => this.onmessage?.({ data: response } as MessageEvent<WorkerResponse>));
@@ -398,7 +398,7 @@ describe("useSessionAnalysis", () => {
           id: message.id,
           result: {
             analysis: analysis(),
-            snippets: { worstCase: "s", worstCasePerformance: null, perChip: [["s"], null] },
+            snippets: { perChip: [["s"], null] },
           },
         };
         queueMicrotask(() => this.onmessage?.({ data: response } as MessageEvent<WorkerResponse>));
@@ -439,7 +439,7 @@ describe("useSessionAnalysis", () => {
           id: message.id,
           result: {
             analysis: analysis(),
-            snippets: { worstCase: "s", worstCasePerformance: null, perChip: [["s"], null] },
+            snippets: { perChip: [["s"], null] },
           },
         };
         queueMicrotask(() => this.onmessage?.({ data: response } as MessageEvent<WorkerResponse>));

@@ -75,12 +75,13 @@ describe("ShaperTable", () => {
     ).toBe("0");
   });
 
-  it("marks the row recommended for performance", () => {
+  it("marks the recommended row and no performance row", () => {
     const rec = { ...recommendation(), for_performance: candidate("zv", 55) };
     render(<ShaperTable recommendation={rec} />);
     const rows = screen.getAllByRole("row").slice(1);
-    expect(rows.map((r) => r.getAttribute("data-performance"))).toEqual(["true", "false"]);
-    expect(screen.getByText("for performance")).toBeTruthy();
+    expect(rows.map((r) => r.getAttribute("data-best"))).toEqual(["false", "true"]);
+    expect(rows.some((r) => r.hasAttribute("data-performance"))).toBe(false);
+    expect(screen.queryByText("for performance")).toBeNull();
   });
 
   it("has no copy buttons without snippets", () => {

@@ -35,7 +35,7 @@ class FakeWorker implements WorkerLike {
       id,
       result: {
         analysis: analysis(),
-        snippets: { worstCase: "s", worstCasePerformance: null, perChip: [["s"], null] },
+        snippets: { perChip: [["s"], null] },
       },
     };
     this.onmessage?.({ data: response } as MessageEvent<WorkerResponse>);

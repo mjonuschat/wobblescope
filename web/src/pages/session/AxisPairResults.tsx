@@ -6,6 +6,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { chipLabel } from "@/lib/format";
 import type { Axis } from "@/lib/generated/Axis";
 import type { ChipAnalysis } from "@/lib/generated/ChipAnalysis";
+import type { Selection } from "@/lib/generated/Selection";
 import type { SessionMeta } from "@/lib/generated/SessionMeta";
 import { subheadingClass } from "@/ui-kit/CardLabel";
 import { Panel } from "@/ui-kit/Panel";
@@ -16,6 +17,7 @@ import { EligibilityPanel } from "./EligibilityPanel";
 import { pairSnippet } from "./pairSnippet";
 import { RecommendationCard, SnippetBlock } from "./RecommendationCard";
 import { effectiveSettings } from "./fit";
+import { axisSelectionOf, selectedRecommendation } from "./selectedRecommendation";
 import { type SpectrogramSource, SpectrogramPanel } from "./SpectrogramPanel";
 
 const ALL_CHIPS = "*all-chips*";
@@ -33,6 +35,10 @@ interface Props {
   columns: PairColumn[];
   meta: SessionMeta;
   overrides: string[];
+  /** The recommendation to show; null until the first one is computed. */
+  selection: Selection | null;
+  /** True while an analysis or the selection is being computed. */
+  pending: boolean;
   onOverridesChange?: (overrides: string[]) => void;
   readOnly?: boolean;
 }
@@ -62,7 +68,15 @@ function chipOf(result: AnalysisResult | null, name: string | null): { chip: Chi
   return index >= 0 ? { chip: chips[index], index } : null;
 }
 
-export function AxisPairResults({ columns: given, meta, overrides, onOverridesChange, readOnly }: Props) {
+export function AxisPairResults({
+  columns: given,
+  meta,
+  overrides,
+  selection,
+  pending,
+  onOverridesChange,
+  readOnly,
+}: Props) {
   // X is always the first column, whatever order the session recorded the axes in.
   const columns = [...given].sort((a, b) => a.axis.localeCompare(b.axis));
   const [chipName, setChipName] = useState<string | null>(null);
@@ -100,10 +114,8 @@ export function AxisPairResults({ columns: given, meta, overrides, onOverridesCh
   );
   const combinedScale = combinedMax > 0 ? combinedMax * 1.05 : undefined;
 
-  const snippet = pairSnippet(
-    columns[0].result?.snippets.worstCase ?? null,
-    columns[1].result?.snippets.worstCase ?? null,
-  );
+  const axisSelections = columns.map((c) => axisSelectionOf(selection, c.axis, pending));
+  const snippet = pairSnippet(axisSelections[0]?.snippet ?? null, axisSelections[1]?.snippet ?? null);
 
   const chipTabs = chipNames.length > 0 && (
     <Tabs value={activeName ?? ""} onValueChange={setChipName}>
@@ -138,22 +150,13 @@ export function AxisPairResults({ columns: given, meta, overrides, onOverridesCh
           const chosen = shown[i];
           return [
             <Cell key={`${axis}-recommendation`} order={rowOrder(0, i)} axis={axis}>
-              {analysis.worst_case ? (
-                <RecommendationCard
-                  title="Recommended input shaper"
-                  recommendation={analysis.worst_case}
-                  snippet={snippets.worstCase}
-                  performanceSnippet={snippets.worstCasePerformance}
-                  datasetVibrations={analysis.worst_case_vibrations}
-                  probePoints={meta.probe_points}
-                />
-              ) : (
-                <Panel title="Recommendation">
-                  <p role="status" className="text-sm">
-                    No recommendation for this axis: none of its recordings could be used. The reasons are listed below.
-                  </p>
-                </Panel>
-              )}
+              <RecommendationCard
+                title="Recommended input shaper"
+                recommendation={selectedRecommendation(analysis, axisSelections[i])}
+                axisSelection={axisSelections[i]}
+                datasetVibrations={axisSelections[i]?.chip === null ? analysis.worst_case_vibrations : []}
+                probePoints={meta.probe_points}
+              />
             </Cell>,
             <Cell key={`${axis}-quality`} order={rowOrder(2, i)} axis={axis}>
               <EligibilityPanel

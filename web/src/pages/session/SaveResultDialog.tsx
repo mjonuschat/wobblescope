@@ -20,6 +20,7 @@ import { useSaveResult } from "@/lib/api/queries";
 import type { Axis } from "@/lib/generated/Axis";
 import type { FitParams } from "@/lib/generated/FitParams";
 import type { SaveRequest } from "@/lib/generated/SaveRequest";
+import type { Selection } from "@/lib/generated/Selection";
 import type { SessionMeta } from "@/lib/generated/SessionMeta";
 
 interface Props {
@@ -32,13 +33,15 @@ interface Props {
    * the others when an analysis failed.
    */
   axes: { axis: Axis; result: AnalysisResult | null; failed?: boolean }[];
+  /** The profile and chip the user chose with their picks; null while they are being computed. */
+  selection: Selection | null;
 }
 
 /**
  * A button that asks for a name in a dialog and then saves every axis of the session, as the worker
  * computed them, so the daemon keeps what the user saw.
  */
-export function SaveResultButton({ sessionId, meta, params, overrides, axes }: Props) {
+export function SaveResultButton({ sessionId, meta, params, overrides, axes, selection }: Props) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
@@ -48,7 +51,7 @@ export function SaveResultButton({ sessionId, meta, params, overrides, axes }: P
   const body = useMemo<SaveRequest | null>(() => {
     const done = axes.flatMap(({ axis, result }) => (result ? [{ axis, result }] : []));
     const pending = axes.some(({ result, failed }) => !result && !failed);
-    if (done.length === 0 || pending) return null;
+    if (done.length === 0 || pending || selection === null) return null;
     return {
       label: null,
       // The version that computed the axes, which can differ from this app's own version.
@@ -59,14 +62,11 @@ export function SaveResultButton({ sessionId, meta, params, overrides, axes }: P
       axes: done.map(({ axis, result }) => ({
         axis,
         analysis: result.analysis,
-        snippets: {
-          worst_case: result.snippets.worstCase,
-          worst_case_performance: result.snippets.worstCasePerformance,
-          per_chip: result.snippets.perChip,
-        },
+        snippets: { worst_case: null, per_chip: result.snippets.perChip },
       })),
+      selection,
     };
-  }, [axes, meta.created_at, overrides, params]);
+  }, [axes, meta.created_at, overrides, params, selection]);
   // Identifies what a save would store. A second save of the same key would duplicate a result.
   const key = body ? `${sessionId}\n${JSON.stringify(body)}` : null;
   const saved = key !== null && savedKey === key;

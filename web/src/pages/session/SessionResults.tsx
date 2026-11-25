@@ -9,7 +9,10 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useSession } from "@/lib/api/queries";
 import type { Axis } from "@/lib/generated/Axis";
 import type { FitParams } from "@/lib/generated/FitParams";
+import type { Profile } from "@/lib/generated/Profile";
+import type { Selection } from "@/lib/generated/Selection";
 import type { SessionMeta } from "@/lib/generated/SessionMeta";
+import type { SourceChoice } from "@/lib/generated/SourceChoice";
 
 import { AxesMapResults } from "./AxesMapResults";
 import { AxisPairResults, type PairColumn } from "./AxisPairResults";
@@ -20,8 +23,11 @@ import { BeltResults } from "./belts/BeltResults";
 import { UnsupportedDirections } from "./belts/UnsupportedDirections";
 import { VibrationsResults } from "./vibrations/VibrationsResults";
 import { SaveResultButton } from "./SaveResultDialog";
+import { SelectionControls } from "./SelectionControls";
 import { sessionAxes } from "./axes";
 import { baselineFor, baselineForAxes } from "./fit";
+import { useSessionSelection } from "./selectionStore";
+import { type AxisInput, useSelection } from "./useSelection";
 
 type AnalysisQuery = ReturnType<typeof useSessionAnalysis>;
 
@@ -53,6 +59,8 @@ function AnalysisView({
   axis,
   meta,
   overrides,
+  selection,
+  pending,
   onOverridesChange,
 }: {
   sessionId: string;
@@ -60,6 +68,8 @@ function AnalysisView({
   axis: Axis;
   meta: SessionMeta;
   overrides: string[];
+  selection: Selection | null;
+  pending: boolean;
   onOverridesChange: (overrides: string[]) => void;
 }) {
   const placeholder = analysisPlaceholder(query, axis);
@@ -70,6 +80,8 @@ function AnalysisView({
       meta={meta}
       overrides={overrides}
       source={{ sessionId, axis }}
+      selection={selection}
+      pending={pending}
       onOverridesChange={onOverridesChange}
     />
   );
@@ -141,6 +153,11 @@ const defaultHeader: Header = (save, summary) =>
     <div className="flex justify-end">{save}</div>
   ) : null;
 
+/** True when `selection` was computed for this profile and choice, not for the ones before. */
+function sameChoice(selection: Selection, profile: Profile, choice: SourceChoice): boolean {
+  return selection.profile === profile && JSON.stringify(selection.choice) === JSON.stringify(choice);
+}
+
 function Loaded({ id, meta, header }: { id: string; meta: SessionMeta; header: Header }) {
   const layout = useResultsLayout();
   const [selected, setSelected] = useState<Axis | null>(null);
@@ -162,6 +179,26 @@ function Loaded({ id, meta, header }: { id: string; meta: SessionMeta; header: H
   const queryOf = (a: Axis) => queries[Math.max(0, axes.indexOf(a))];
   const query = queryOf(axis ?? "X");
 
+  // An axis the session lacks, or whose analysis failed, has no picks; Best Y then says so.
+  const inputOf = (a: Axis): AxisInput => {
+    if (!axes.includes(a)) return { state: "absent" };
+    const q = queryOf(a);
+    return q.data
+      ? { state: "ready", analysis: q.data.analysis }
+      : q.isError
+        ? { state: "absent" }
+        : { state: "pending" };
+  };
+  const x = inputOf("X");
+  const y = inputOf("Y");
+  const { profile, choice, setProfile, setChoice } = useSessionSelection(id);
+  const { selection, pending } = useSelection({ profile, choice, x, y });
+  const chips = [
+    ...new Set([x, y].flatMap((input) => (input.state === "ready" ? input.analysis.per_chip.map((c) => c.chip) : []))),
+  ];
+  // While an axis is pending its chips are not known yet, so a stored chip is not called unavailable.
+  if (pending && typeof choice === "object" && !chips.includes(choice.chip)) chips.push(choice.chip);
+
   const save =
     axis === null ? null : (
       <SaveResultButton
@@ -170,6 +207,7 @@ function Loaded({ id, meta, header }: { id: string; meta: SessionMeta; header: H
         params={params}
         overrides={overrides}
         axes={axes.map((a) => ({ axis: a, result: queryOf(a).data ?? null, failed: queryOf(a).isError }))}
+        selection={selection && !pending && sameChoice(selection, profile, choice) ? selection : null}
       />
     );
   const column = (a: Axis): PairColumn => ({
@@ -186,11 +224,21 @@ function Loaded({ id, meta, header }: { id: string; meta: SessionMeta; header: H
         <p className="text-sm">This session has no recordings to analyse.</p>
       ) : (
         <>
+          <SelectionControls
+            profile={profile}
+            choice={choice}
+            chips={chips}
+            selection={selection}
+            onProfile={setProfile}
+            onChoice={setChoice}
+          />
           {together ? (
             <AxisPairResults
               columns={[column(axes[0]), column(axes[1])]}
               meta={meta}
               overrides={overrides}
+              selection={selection}
+              pending={pending}
               onOverridesChange={setOverrides}
             />
           ) : (
@@ -210,6 +258,8 @@ function Loaded({ id, meta, header }: { id: string; meta: SessionMeta; header: H
                 axis={axis}
                 meta={meta}
                 overrides={overrides}
+                selection={selection}
+                pending={pending}
                 onOverridesChange={setOverrides}
               />
             </>

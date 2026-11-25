@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AnalysisResult } from "@/analysis/protocol";
@@ -6,12 +6,20 @@ import { chipLabel } from "@/lib/format";
 import type { Analysis } from "@/lib/generated/Analysis";
 import type { SaveRequest } from "@/lib/generated/SaveRequest";
 import { analysis, decision, recommendation, spectrogram, twoAxisMeta } from "@/test/fixtures";
+import { setDefaultProfile } from "./selectionStore";
+import { fakeSelect } from "@/test/selection";
 import { stubApiWithStatus as stubApi } from "@/test/status";
 import { renderRoute } from "@/test/render";
 import { summary } from "@/test/summaries";
 import { setResultsLayout } from "@/ui-kit/resultsLayout";
 
-const fake = vi.hoisted(() => ({ analyze: vi.fn(), spectrogram: vi.fn(), forget: vi.fn(), prefetch: vi.fn() }));
+const fake = vi.hoisted(() => ({
+  analyze: vi.fn(),
+  spectrogram: vi.fn(),
+  forget: vi.fn(),
+  prefetch: vi.fn(),
+  select: vi.fn(),
+}));
 /** Both axes are analysed, so a test that counts analyses looks at one axis. */
 const callsFor = (axis: string) => fake.analyze.mock.calls.filter((c) => c[0].axis === axis);
 
@@ -33,8 +41,6 @@ function result(a: Analysis, perChip: (string | null)[]): AnalysisResult {
   return {
     analysis: a,
     snippets: {
-      worstCase: a.worst_case ? SNIPPET : null,
-      worstCasePerformance: null,
       perChip: perChip.map((snippet, i) =>
         snippet === null ? null : (a.per_chip[i]?.recommendation?.all.map(() => snippet) ?? [snippet]),
       ),
@@ -62,8 +68,21 @@ function clipboard(value: unknown) {
 beforeEach(() => {
   fake.analyze.mockReset();
   fake.spectrogram.mockReset();
+  fake.select.mockReset();
+  fake.select.mockImplementation(fakeSelect);
 });
-afterEach(() => clipboard(undefined));
+afterEach(() => {
+  clipboard(undefined);
+  act(() => setDefaultProfile("balanced"));
+  window.localStorage.clear();
+});
+
+const chipSelect = () => screen.findByRole("combobox", { name: "Chip" });
+
+async function chooseChip(name: string) {
+  fireEvent.click(await chipSelect());
+  fireEvent.keyDown(await screen.findByRole("option", { name }), { key: "Enter" });
+}
 
 async function openSaveDialog() {
   const button = (await screen.findByRole("button", { name: "Save" })) as HTMLButtonElement;
@@ -240,7 +259,7 @@ describe("the session view", () => {
     fake.analyze.mockResolvedValue(result(a, [null, null]));
     serve();
     renderRoute("/sessions/s1");
-    expect(await screen.findByText(/none of its recordings could be used/)).toBeTruthy();
+    expect(await screen.findByText(/No recommendation for this axis/)).toBeTruthy();
     expect(screen.getAllByText(/The capture is incomplete: tail/).length).toBeGreaterThan(0);
     expect(screen.queryByText(/shaper_type_x/)).toBeNull();
   });
@@ -275,7 +294,7 @@ describe("the session view", () => {
     fake.analyze.mockResolvedValue(result(a, [null, null]));
     serve();
     renderRoute("/sessions/s1");
-    expect(await screen.findByText(/none of its recordings could be used/)).toBeTruthy();
+    expect(await screen.findByText(/No recommendation for this axis/)).toBeTruthy();
     expect(screen.getAllByText(/too few samples: have 0/).length).toBeGreaterThan(0);
     expect((await chipCard("b")).querySelector('[role="img"]')).toBeTruthy();
   });
@@ -513,14 +532,92 @@ describe("the session view", () => {
       axes: (["X", "Y"] as const).map((axis) => ({
         axis,
         analysis: a,
-        snippets: {
-          worst_case: result(a, [SNIPPET, null]).snippets.worstCase,
-          per_chip: result(a, [SNIPPET, null]).snippets.perChip,
-          worst_case_performance: result(a, [SNIPPET, null]).snippets.worstCasePerformance,
-        },
+        snippets: { worst_case: null, per_chip: result(a, [SNIPPET, null]).snippets.perChip },
       })),
+      selection: await fakeSelect({ profile: "balanced", choice: "combined", x: a, y: a }),
     };
     expect(JSON.parse(post.body as string)).toEqual(expected);
+  });
+
+  it("Rethonance opens on Best Y", async () => {
+    act(() => setDefaultProfile("rethonance"));
+    fake.analyze.mockResolvedValue(result(analysis(), [SNIPPET, null]));
+    serve();
+    renderRoute("/sessions/s1");
+    await waitFor(async () => expect(within(await chipSelect()).getByText("Best Y (a)")).toBeTruthy());
+    expect(screen.getByRole("button", { name: "Rethonance" }).getAttribute("aria-pressed")).toBe("true");
+    await waitFor(() => expect(fake.select).toHaveBeenCalledWith(expect.objectContaining({ choice: "best_y" })));
+  });
+
+  it("the choice is remembered when the session is reopened", async () => {
+    fake.analyze.mockResolvedValue(result(analysis(), [SNIPPET, null]));
+    serve();
+    const first = renderRoute("/sessions/s1");
+    await chooseChip("b");
+    await waitFor(() => expect(within(screen.getByRole("combobox", { name: "Chip" })).getByText("b")).toBeTruthy());
+    cleanup();
+    first.client.clear();
+    renderRoute("/sessions/s1");
+    const select = await chipSelect();
+    await waitFor(() => expect(within(select).getByText("b")).toBeTruthy());
+    await waitFor(() =>
+      expect(fake.select).toHaveBeenLastCalledWith(expect.objectContaining({ choice: { chip: "b" } })),
+    );
+  });
+
+  it("shows the chosen chip's recommendation for each axis, and none for a chip without one", async () => {
+    fake.analyze.mockResolvedValue(result(analysis(), [SNIPPET, null]));
+    serve();
+    renderRoute("/sessions/s1");
+    await chooseChip("b");
+    expect(await screen.findByText("No recommendation for this axis.")).toBeTruthy();
+  });
+
+  it("saving sends the selection and its picks", async () => {
+    const a = analysis();
+    fake.analyze.mockResolvedValue(result(a, [SNIPPET, null]));
+    act(() => setDefaultProfile("performance"));
+    const calls = stubApi(({ url, method }) => {
+      if (method === "POST" && url.pathname.endsWith("/sessions/s1/results")) {
+        return { status: 201, body: { id: "r-1" } };
+      }
+      return url.pathname.endsWith("/sessions/s1")
+        ? { body: { summary: summary("s1"), meta: twoAxisMeta() } }
+        : { status: 404, body: { error: "not_found", message: "no such session" } };
+    });
+    renderRoute("/sessions/s1");
+    await openSaveDialog();
+    fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Saved as r-1")).toBeTruthy();
+    const body = JSON.parse(calls.find((c) => c.method === "POST")!.body as string) as SaveRequest;
+    expect(body.selection?.profile).toBe("performance");
+    expect(body.selection?.choice).toBe("combined");
+    expect(body.selection?.axes.map((x) => [x.axis, x.pick])).toEqual([
+      ["X", { name: "mzv", freq: 48.2 }],
+      ["Y", { name: "mzv", freq: 48.2 }],
+    ]);
+    expect(body.axes.every((x) => x.snippets.worst_case === null)).toBe(true);
+  });
+
+  it("save is disabled while the selection is pending", async () => {
+    fake.analyze.mockResolvedValue(result(analysis(), [SNIPPET, null]));
+    fake.select.mockImplementation(() => new Promise(() => {}));
+    serve();
+    renderRoute("/sessions/s1");
+    await screen.findByRole("combobox", { name: "Chip" });
+    await waitFor(() => expect(fake.select).toHaveBeenCalled());
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("Best Y says no chip has usable X and Y results for a session with one axis", async () => {
+    act(() => setDefaultProfile("rethonance"));
+    fake.analyze.mockResolvedValue(result(analysis(), [SNIPPET, null]));
+    const meta = twoAxisMeta();
+    meta.segments = meta.segments.filter((s) => s.axis === "X");
+    serve(meta);
+    renderRoute("/sessions/s1");
+    expect(await screen.findByText("No chip has usable X and Y results.")).toBeTruthy();
+    expect(fake.select).toHaveBeenCalledWith(expect.objectContaining({ y: null }));
   });
 
   it("saves the axis that was analysed when the other one failed, and says so", async () => {

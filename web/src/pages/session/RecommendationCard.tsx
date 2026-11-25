@@ -6,13 +6,13 @@ import { Panel } from "@/ui-kit/Panel";
 import { pointLabel } from "@/components/charts/options";
 import { formatAccel, formatHz } from "@/lib/format";
 import type { CalibrationResult } from "@/lib/generated/CalibrationResult";
+import type { AxisSelection } from "@/lib/generated/AxisSelection";
 import type { DatasetVibration } from "@/lib/generated/DatasetVibration";
 import type { ProbePoint } from "@/lib/generated/ProbePoint";
 import type { Recommendation } from "@/lib/generated/Recommendation";
 
 import { CopyButton } from "./CopyButton";
 import { fitSettingFields } from "./fit";
-import { subheadingClass } from "@/ui-kit/CardLabel";
 
 const MAX_ACCEL_HINT =
   "Above this acceleration the shaper rounds corners more than you may want. It is a suggestion, not a limit of your printer.";
@@ -32,11 +32,10 @@ const SOURCE_TEXT = { Estimated: "Estimated", Fallback: "Fell back to 0.1", Fixe
 
 interface Props {
   title: string;
-  recommendation: Recommendation;
-  /** The `[input_shaper]` lines `core` produced for this recommendation. */
-  snippet: string | null;
-  /** The same for the "for performance" shaper, when the recommendation has one. */
-  performanceSnippet?: string | null;
+  /** The recommendation the pick is one candidate of; null when the axis has none. */
+  recommendation: Recommendation | null;
+  /** What `core` picked for this axis and the `[input_shaper]` lines for it; null while pending. */
+  axisSelection: AxisSelection | null;
   datasetVibrations?: DatasetVibration[];
   probePoints?: ProbePoint[];
 }
@@ -55,8 +54,6 @@ export function SnippetBlock({ text }: { text: string }) {
 interface ShaperProps {
   result: CalibrationResult;
   snippet: string | null;
-  /** Names the block when there are two. A named block is a sub-card, sized for half the card. */
-  heading?: string;
   /** The fit's damping ratio, shown with the shaper's numbers. */
   damping: ReactNode;
   /** Where the ratio came from, when there is something to say. */
@@ -67,11 +64,10 @@ interface ShaperProps {
   settings: Recommendation["settings"];
 }
 
-function Shaper({ result, snippet, heading, damping, dampingHint, byChip, settings }: ShaperProps) {
-  const columns = heading ? "sm:grid-cols-2 lg:grid-cols-2" : "sm:grid-cols-4 lg:grid-cols-4";
+function Shaper({ result, snippet, damping, dampingHint, byChip, settings }: ShaperProps) {
+  const columns = "sm:grid-cols-4 lg:grid-cols-4";
   return (
-    <section aria-label={heading} className={heading ? "min-w-0 space-y-3 rounded-lg border p-4" : "space-y-3"}>
-      {heading && <h3 className={subheadingClass}>{heading}</h3>}
+    <div className="space-y-3">
       <p className="text-xl font-semibold">
         {result.name} at {formatHz(result.freq)} Hz
       </p>
@@ -95,78 +91,84 @@ function Shaper({ result, snippet, heading, damping, dampingHint, byChip, settin
         ))}
       </Fields>
       {snippet && <SnippetBlock text={snippet} />}
-    </section>
+    </div>
   );
 }
+
+const UNAVAILABLE_TEXT = {
+  no_axis: "This session has no results for this axis.",
+  no_recommendation: "No recommendation for this axis.",
+  no_such_chip: "This chip has no results.",
+  no_qualifying_chip: "No chip has usable X and Y results.",
+} as const;
 
 export function RecommendationCard({
   title,
   recommendation,
-  snippet,
-  performanceSnippet = null,
+  axisSelection,
   datasetVibrations = [],
   probePoints = [],
 }: Props) {
-  const { best, for_performance: performance, settings } = recommendation;
-  const multiplePoints = new Set(datasetVibrations.map((v) => v.point)).size > 1;
-  /** What each chip leaves behind with a shaper. */
-  const byChip = (figures: DatasetVibration[]) => {
-    const largest = Math.max(0, ...figures.map((v) => v.vibrs));
+  if (axisSelection === null) {
     return (
-      figures.length > 1 && (
-        <ul className="mt-1 flex flex-wrap font-sans text-xs text-muted-foreground [&>li:not(:last-child)]:after:mx-1.5 [&>li:not(:last-child)]:after:content-['·']">
-          {figures.map((v) => (
-            <li
-              key={`${v.chip}-${v.point}`}
-              data-limiting={v.vibrs === largest}
-              className={v.vibrs === largest ? "font-medium text-foreground" : undefined}
-            >
-              {v.chip}
-              {multiplePoints && ` ${pointLabel(v.point, probePoints)}`}: {(v.vibrs * 100).toFixed(1)}%
-            </li>
-          ))}
-        </ul>
-      )
+      <Panel title={title}>
+        <p role="status" aria-busy="true" className="text-sm text-muted-foreground">
+          Choosing the recommendation…
+        </p>
+      </Panel>
     );
-  };
-  const damping = `${settings.damping_ratio.toFixed(3)} (${SOURCE_TEXT[settings.damping_source]})`;
-  const dampingHint = dampingHintFor(settings);
-  const low = (
-    <Shaper
-      result={best}
-      snippet={snippet}
-      damping={damping}
-      settings={settings}
-      dampingHint={dampingHint}
-      byChip={byChip(datasetVibrations)}
-      heading={performance ? "For low vibrations" : undefined}
-    />
-  );
-  const body = performance ? (
-    <div className="grid gap-4 lg:grid-cols-2">
-      {low}
-      <Shaper
-        result={performance}
-        snippet={performanceSnippet}
-        damping={damping}
-        settings={settings}
-        dampingHint={dampingHint}
-        byChip={byChip(datasetVibrations.map((v, i) => ({ ...v, vibrs: performance.dataset_vibrs[i] ?? v.vibrs })))}
-        heading="For performance"
-      />
-    </div>
-  ) : (
-    low
+  }
+  const { pick } = axisSelection;
+  const picked =
+    pick && recommendation ? recommendation.all.find((c) => c.name === pick.name && c.freq === pick.freq) : undefined;
+  if (!recommendation || !picked) {
+    const reason = axisSelection.unavailable ?? "no_recommendation";
+    return (
+      <Panel title={title}>
+        <p role="status" className="text-sm">
+          {UNAVAILABLE_TEXT[reason]}
+        </p>
+      </Panel>
+    );
+  }
+  const { best, settings } = recommendation;
+  const isBest = picked.name === best.name && picked.freq === best.freq;
+  const multiplePoints = new Set(datasetVibrations.map((v) => v.point)).size > 1;
+  /** What each chip leaves behind with the picked shaper. */
+  const figures = isBest
+    ? datasetVibrations
+    : datasetVibrations.map((v, i) => ({ ...v, vibrs: picked.dataset_vibrs[i] ?? v.vibrs }));
+  const largest = Math.max(0, ...figures.map((v) => v.vibrs));
+  const byChip = figures.length > 1 && (
+    <ul className="mt-1 flex flex-wrap font-sans text-xs text-muted-foreground [&>li:not(:last-child)]:after:mx-1.5 [&>li:not(:last-child)]:after:content-['·']">
+      {figures.map((v) => (
+        <li
+          key={`${v.chip}-${v.point}`}
+          data-limiting={v.vibrs === largest}
+          className={v.vibrs === largest ? "font-medium text-foreground" : undefined}
+        >
+          {v.chip}
+          {multiplePoints && ` ${pointLabel(v.point, probePoints)}`}: {(v.vibrs * 100).toFixed(1)}%
+        </li>
+      ))}
+    </ul>
   );
   return (
     <Panel title={title}>
-      {recommendation.best_at_search_limit && (
+      {recommendation.best_at_search_limit && isBest && (
         <Alert tone="warning" variant="inline" className="mb-3">
           The best shaper, {formatHz(best.freq)} Hz, is the highest frequency tried. The real resonance may be higher.
           Run the test again with a higher end frequency.
         </Alert>
       )}
-      {body}
+      <Shaper
+        result={picked}
+        snippet={axisSelection.snippet}
+        damping={`${settings.damping_ratio.toFixed(3)} (${SOURCE_TEXT[settings.damping_source]})`}
+        settings={settings}
+        dampingHint={dampingHintFor(settings)}
+        byChip={byChip}
+      />
     </Panel>
   );
 }

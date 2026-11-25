@@ -4,12 +4,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AnalysisResult } from "@/analysis/protocol";
 import type { Analysis } from "@/lib/generated/Analysis";
 import { analysis, candidate, recommendation, spectrogram } from "@/test/fixtures";
+import { fakeSelect } from "@/test/selection";
 import { renderRoute } from "@/test/render";
 import { resultDetail } from "@/test/results";
 import { stubApiWithStatus as stubApi } from "@/test/status";
 import { setResultsLayout } from "@/ui-kit/resultsLayout";
 
-const fake = vi.hoisted(() => ({ analyze: vi.fn(), spectrogram: vi.fn(), forget: vi.fn(), prefetch: vi.fn() }));
+const fake = vi.hoisted(() => ({
+  analyze: vi.fn(),
+  spectrogram: vi.fn(),
+  forget: vi.fn(),
+  prefetch: vi.fn(),
+  select: vi.fn(),
+}));
 
 vi.mock("@/analysis/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/analysis/client")>()),
@@ -22,7 +29,7 @@ vi.mock("@/components/charts/EChart", () => ({
 function fresh(a: Analysis): AnalysisResult {
   return {
     analysis: a,
-    snippets: { worstCase: "fresh snippet", worstCasePerformance: null, perChip: [["fresh snippet"], null] },
+    snippets: { perChip: [["fresh snippet"], null] },
   };
 }
 
@@ -37,6 +44,8 @@ function serve(detail = resultDetail()) {
 beforeEach(() => {
   fake.analyze.mockReset();
   fake.spectrogram.mockReset();
+  fake.select.mockReset();
+  fake.select.mockImplementation(fakeSelect);
 });
 
 function pending(_job: unknown, signal?: AbortSignal) {
@@ -129,22 +138,6 @@ describe("the result page", () => {
     expect(fake.analyze).not.toHaveBeenCalled();
   });
 
-  it("reopening a saved result with both recommendations shows both snippets", async () => {
-    const detail = resultDetail();
-    const axis = detail.record.axes[0];
-    axis.analysis.worst_case = {
-      ...recommendation(),
-      for_performance: candidate("zv", 55, { max_accel: 6000, vibrs: 0.04 }),
-    };
-    axis.snippets.worst_case_performance = "PERFORMANCE SNIPPET";
-    fake.analyze.mockImplementation(pending);
-    serve(detail);
-    renderRoute("/results/r1");
-    expect((await screen.findAllByText("PERFORMANCE SNIPPET")).length).toBeGreaterThan(0);
-    expect(screen.getByText("For low vibrations")).toBeTruthy();
-    expect(screen.getByText("For performance")).toBeTruthy();
-  });
-
   it("a saved result gets the spectrogram panel and fetches from the result route", async () => {
     const detail = resultDetail();
     const saved = detail.record.axes[0].analysis;
@@ -167,7 +160,7 @@ describe("the result page", () => {
     detail.record.axes.push({
       ...detail.record.axes[0],
       axis: "Y",
-      snippets: { worst_case: "y snippet", per_chip: [["y snippet"], null], worst_case_performance: null },
+      snippets: { worst_case: null, per_chip: [["y snippet"], null] },
     });
     fake.analyze.mockImplementation(pending);
     serve(detail);
@@ -175,7 +168,7 @@ describe("the result page", () => {
     const tab = await screen.findByRole("tab", { name: "Axis Y" });
     fireEvent.mouseDown(tab);
     fireEvent.click(tab);
-    expect(await screen.findAllByText(/y snippet/)).toBeTruthy();
+    expect((await screen.findAllByText(/shaper_type_y: mzv/)).length).toBeGreaterThan(0);
   });
 
   describe("side by side", () => {
@@ -184,14 +177,13 @@ describe("the result page", () => {
     it("shows both saved axes at once, with one config for both", async () => {
       act(() => setResultsLayout("side-by-side"));
       const detail = resultDetail();
+      const y = analysis();
+      y.worst_case = recommendation(candidate("ei", 60));
       detail.record.axes.push({
         ...detail.record.axes[0],
         axis: "Y",
-        snippets: {
-          worst_case: "[input_shaper]\nshaper_type_y: ei\n",
-          per_chip: [["y snippet"], null],
-          worst_case_performance: null,
-        },
+        analysis: y,
+        snippets: { worst_case: null, per_chip: [["y snippet"], null] },
       });
       fake.analyze.mockImplementation(pending);
       serve(detail);

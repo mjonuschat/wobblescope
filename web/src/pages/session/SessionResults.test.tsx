@@ -6,6 +6,7 @@ import { createQueryClient } from "@/lib/api/queries";
 import type { SessionKind } from "@/lib/generated/SessionKind";
 import type { SessionMeta } from "@/lib/generated/SessionMeta";
 import { analysis, beltsComparison, decision, twoAxisMeta } from "@/test/fixtures";
+import { fakeSelect } from "@/test/selection";
 import { stubApiWithStatus as stubApi } from "@/test/status";
 import { summary } from "@/test/summaries";
 
@@ -17,6 +18,7 @@ const fake = vi.hoisted(() => ({
   belts: vi.fn(),
   vibrations: vi.fn(),
   forget: vi.fn(),
+  select: vi.fn(),
 }));
 
 vi.mock("@/analysis/client", async (importOriginal) => ({
@@ -58,6 +60,8 @@ beforeEach(() => {
   fake.analyze.mockReset();
   fake.belts.mockReset();
   fake.vibrations.mockReset();
+  fake.select.mockReset();
+  fake.select.mockImplementation(fakeSelect);
 });
 
 describe("the session results", () => {
@@ -67,12 +71,21 @@ describe("the session results", () => {
     a.eligibility.decisions = [decision("adxl345", "Included", [])];
     fake.analyze.mockResolvedValue({
       analysis: a,
-      snippets: { worstCase: null, worstCasePerformance: null, perChip: [null] },
+      snippets: { perChip: [null] },
     });
     serve("axes", twoAxisMeta());
     renderResults();
     expect(await screen.findByRole("tab", { name: "Axis X" })).toBeTruthy();
     expect(fake.belts).not.toHaveBeenCalled();
+  });
+
+  it("axes_puts_the_selection_controls_above_the_axis_views", async () => {
+    fake.analyze.mockResolvedValue({ analysis: analysis(), snippets: { perChip: [null, null] } });
+    serve("axes", twoAxisMeta());
+    renderResults();
+    const tab = await screen.findByRole("tab", { name: "Axis X" });
+    const profile = screen.getByRole("group", { name: "Profile" });
+    expect(profile.compareDocumentPosition(tab) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("belts_renders_the_belt_view", async () => {
