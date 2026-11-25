@@ -10,7 +10,8 @@ use common::{Spec, probe, seal_in, sessions_dir, settings, source};
 use tempfile::TempDir;
 use time::OffsetDateTime;
 use wobblescope::results::container::size_bound;
-use wobblescope::results::record::{AxisSnapshot, SaveRequest, Snippets};
+use wobblescope::results::container::write_result;
+use wobblescope::results::record::{AxisSnapshot, CopyRequest, SaveRequest, Snippets};
 use wobblescope::storage::{Probe, Storage, StorageError};
 use wobblescope_core::eligibility::Eligibility;
 use wobblescope_core::fit::{Axis, FitParams};
@@ -608,4 +609,177 @@ fn a_one_axis_save_accepts_a_selection_with_no_axis_for_the_other() {
     assert_eq!(chosen.axes[1].unavailable, Some(Unavailable::NoAxis));
     let id = storage.save_result("s1", req, now()).unwrap().id;
     assert_eq!(storage.result(&id).unwrap().record.selection, Some(chosen));
+}
+
+fn copy_request(label: &str) -> CopyRequest {
+    let mut chosen = selection(&[Axis::X]);
+    chosen.axes[0].pick = Some(pick());
+    chosen.axes[0].snippet = Some("[input_shaper]".to_owned());
+    chosen.axes[0].unavailable = None;
+    CopyRequest {
+        label: Some(label.to_owned()),
+        selection: chosen,
+    }
+}
+
+fn zip_path(data: &Path, id: &str) -> PathBuf {
+    results_dir(data).join(format!("{id}.zip"))
+}
+
+#[test]
+fn copying_a_result_makes_a_new_file_and_leaves_the_original() {
+    let (dir, storage) = with_session(u64::MAX / 4, plenty());
+    let original = save(&storage);
+    let before = fs::read(zip_path(dir.path(), &original)).unwrap();
+    let later = now() + time::Duration::seconds(60);
+
+    let copy = storage
+        .copy_result(&original, copy_request("after"), later)
+        .unwrap();
+
+    assert_ne!(copy.id, original);
+    assert_eq!(fs::read(zip_path(dir.path(), &original)).unwrap(), before);
+    assert!(zip_path(dir.path(), &copy.id).is_file());
+    assert_eq!(
+        copy.size_bytes,
+        fs::metadata(zip_path(dir.path(), &copy.id)).unwrap().len()
+    );
+    let listed: Vec<String> = storage
+        .list_results()
+        .unwrap()
+        .into_iter()
+        .map(|r| r.id)
+        .collect();
+    assert_eq!(listed, [copy.id, original]);
+    assert!(
+        names(&results_dir(dir.path()))
+            .iter()
+            .all(|n| !n.ends_with(".tmp"))
+    );
+}
+
+#[test]
+fn a_copy_carries_the_new_selection_and_label_and_the_same_analyses() {
+    let (_dir, storage) = with_session(u64::MAX / 4, plenty());
+    let original = save(&storage);
+    let later = now() + time::Duration::seconds(60);
+    let request = copy_request("after");
+    let copy = storage
+        .copy_result(&original, request.clone(), later)
+        .unwrap();
+
+    let from = storage.result(&original).unwrap();
+    let to = storage.result(&copy.id).unwrap();
+    assert_eq!(to.record.label.as_deref(), Some("after"));
+    assert_eq!(to.record.selection, Some(request.selection));
+    assert_eq!(to.record.id, copy.id);
+    assert_ne!(to.record.created_at, from.record.created_at);
+    assert_eq!(to.record.axes, from.record.axes);
+    assert_eq!(to.record.fit_params, from.record.fit_params);
+    assert_eq!(to.record.overrides, from.record.overrides);
+    assert_eq!(to.record.session_id, from.record.session_id);
+    assert_eq!(to.record.core_version, from.record.core_version);
+    assert_eq!(to.record.daemon_version, env!("CARGO_PKG_VERSION"));
+    assert_eq!(to.meta, from.meta);
+}
+
+#[test]
+fn copying_a_version_2_result_writes_version_3() {
+    let (dir, storage) = with_session(u64::MAX / 4, plenty());
+    let id = save(&storage);
+    let path = zip_path(dir.path(), &id);
+    let mut record = storage.result(&id).unwrap().record;
+    record.version = 2;
+    record.selection = None;
+    let meta = fs::read(sessions_dir(dir.path()).join("s1").join("meta.json")).unwrap();
+    let samples: Vec<(String, PathBuf)> = ["c0-s0.zst", "c1-s0.zst"]
+        .iter()
+        .map(|n| ((*n).to_owned(), sessions_dir(dir.path()).join("s1").join(n)))
+        .collect();
+    write_result(&path, &record, &meta, &samples).unwrap();
+    assert_eq!(storage.result(&id).unwrap().record.version, 2);
+
+    let copy = storage
+        .copy_result(&id, copy_request("after"), now())
+        .unwrap();
+    assert_eq!(storage.result(&copy.id).unwrap().record.version, 3);
+    assert_eq!(storage.result(&id).unwrap().record.version, 2);
+}
+
+#[test]
+fn a_copy_verifies_and_serves_its_samples() {
+    let (dir, storage) = with_session(u64::MAX / 4, plenty());
+    let original = save(&storage);
+    let copy = storage
+        .copy_result(&original, copy_request("after"), now())
+        .unwrap()
+        .id;
+    wobblescope::results::container::ResultFile::open(&zip_path(dir.path(), &copy))
+        .unwrap()
+        .verify()
+        .unwrap();
+    for chip in [0, 1] {
+        assert_eq!(
+            storage.result_sample(&copy, chip, 0).unwrap(),
+            storage.result_sample(&original, chip, 0).unwrap()
+        );
+    }
+    let on_disk = fs::read(sessions_dir(dir.path()).join("s1").join("c1-s0.zst")).unwrap();
+    assert_eq!(storage.result_sample(&copy, 1, 0).unwrap(), on_disk);
+}
+
+#[test]
+fn copying_an_unknown_result_is_not_found() {
+    let (_dir, storage) = with_session(u64::MAX / 4, plenty());
+    assert!(matches!(
+        storage.copy_result("r-nothing", copy_request("x"), now()),
+        Err(StorageError::ResultNotFound(_))
+    ));
+}
+
+#[test]
+fn copying_an_unusable_result_is_refused() {
+    let (dir, storage) = with_session(u64::MAX / 4, plenty());
+    let id = save(&storage);
+    flip(&zip_path(dir.path(), &id), 100);
+    assert!(matches!(
+        storage.copy_result(&id, copy_request("x"), now()),
+        Err(StorageError::ResultUnusable { .. })
+    ));
+    assert_eq!(names(&results_dir(dir.path())), [format!("{id}.zip")]);
+}
+
+#[test]
+fn a_copy_is_refused_when_the_disk_is_too_full() {
+    let free = Arc::new(AtomicU64::new(u64::MAX / 4));
+    let shared = free.clone();
+    let (dir, storage) = with_session(
+        u64::MAX / 4,
+        Arc::new(move |_| Ok(shared.load(Ordering::SeqCst))),
+    );
+    let id = save(&storage);
+    free.store(100, Ordering::SeqCst);
+    let error = storage
+        .copy_result(&id, copy_request("x"), now())
+        .unwrap_err();
+    assert!(
+        matches!(error, StorageError::InsufficientDisk { .. }),
+        "{error:?}"
+    );
+    assert_eq!(names(&results_dir(dir.path())), [format!("{id}.zip")]);
+}
+
+#[test]
+fn a_copy_that_picks_on_an_axis_the_original_did_not_save_is_refused() {
+    let (_dir, storage) = with_session(u64::MAX / 4, plenty());
+    let id = save(&storage);
+    let mut request = copy_request("x");
+    request.selection.axes[1].pick = Some(pick());
+    request.selection.axes[1].snippet = Some("[input_shaper]".to_owned());
+    request.selection.axes[1].unavailable = None;
+    assert!(matches!(
+        storage.copy_result(&id, request, now()),
+        Err(StorageError::BadRequest(_))
+    ));
+    assert_eq!(storage.list_results().unwrap().len(), 1);
 }

@@ -69,6 +69,16 @@ pub struct ResultRecord {
     pub manifest: BTreeMap<String, String>,
 }
 
+/// The body of `POST /api/results/{rid}/copy`: a new file from a saved result, with its own
+/// label and recommendation. Everything else comes from the original.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct CopyRequest {
+    pub label: Option<String>,
+    pub selection: Selection,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]

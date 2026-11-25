@@ -8,7 +8,7 @@ use time::OffsetDateTime;
 use super::error::{ApiError, ApiJson, ApiPath};
 use super::samples::sample_response;
 use super::{Store, blocking};
-use crate::results::record::{ResultDetail, ResultSummary, SaveRequest};
+use crate::results::record::{CopyRequest, ResultDetail, ResultSummary, SaveRequest};
 
 /// The body of `GET /api/results`, newest first.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -25,6 +25,18 @@ pub(super) async fn save(
 ) -> Result<(StatusCode, Json<ResultSummary>), ApiError> {
     let summary =
         blocking(move || Ok(storage.save_result(&id, request, OffsetDateTime::now_utc())?)).await?;
+    Ok((StatusCode::CREATED, Json(summary)))
+}
+
+/// `POST /api/results/{rid}/copy`: the result again as a new file with a new label and selection.
+pub(super) async fn copy(
+    Store(storage): Store,
+    ApiPath(rid): ApiPath<String>,
+    ApiJson(request): ApiJson<CopyRequest>,
+) -> Result<(StatusCode, Json<ResultSummary>), ApiError> {
+    let summary =
+        blocking(move || Ok(storage.copy_result(&rid, request, OffsetDateTime::now_utc())?))
+            .await?;
     Ok((StatusCode::CREATED, Json(summary)))
 }
 

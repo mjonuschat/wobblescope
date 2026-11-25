@@ -53,6 +53,9 @@ const MAX_GROUP_FILES: usize = 16;
 
 const RESULT_LIMIT: usize = 16 * 1024 * 1024;
 
+/// A copy request holds a label and a selection, never an analysis.
+const COPY_LIMIT: usize = 1024 * 1024;
+
 /// Lets one import run at a time. Cloning shares the gate.
 #[derive(Clone, Default)]
 pub struct ImportGate(Arc<AtomicBool>);
@@ -263,6 +266,10 @@ pub fn mount_configured(
             post(results::save).layer(DefaultBodyLimit::max(RESULT_LIMIT)),
         )
         .route("/results", get(results::list))
+        .route(
+            "/results/{rid}/copy",
+            post(results::copy).layer(DefaultBodyLimit::max(COPY_LIMIT)),
+        )
         .route(
             "/results/{rid}",
             get(results::detail).delete(results::delete),

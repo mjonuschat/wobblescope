@@ -13,13 +13,17 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::UNIX_EPOCH;
 
 use time::OffsetDateTime;
+use wobblescope_core::selection::Selection;
 use wobblescope_session::meta::validate_session_id;
 
 use super::{Inner, SaveHook, Storage, StorageError, reserved_total, result_reserved_total};
 use crate::capture::iso_utc;
-use crate::results::container::{ResultError, ResultFile, size_bound, write_result};
+use crate::results::container::{
+    ResultError, ResultFile, size_bound, write_result, write_result_from,
+};
 use crate::results::record::{
-    RESULT_VERSION, ResultDetail, ResultRecord, ResultSummary, SaveRequest,
+    AxisSnapshot, CopyRequest, RESULT_VERSION, ResultDetail, ResultRecord, ResultSummary,
+    SaveRequest,
 };
 
 /// Bytes counted for the headers of one entry in a session archive.
@@ -140,6 +144,21 @@ fn summary_of(record: &ResultRecord, size_bytes: u64) -> ResultSummary {
     }
 }
 
+/// A selection may only pick a shaper on an axis whose analysis the result holds.
+fn check_picks_are_saved(selection: &Selection, axes: &[AxisSnapshot]) -> Result<(), StorageError> {
+    match selection
+        .axes
+        .iter()
+        .find(|entry| entry.pick.is_some() && !axes.iter().any(|a| a.axis == entry.axis))
+    {
+        Some(entry) => Err(StorageError::BadRequest(format!(
+            "the selection picks a shaper on {:?}, which was not saved",
+            entry.axis
+        ))),
+        None => Ok(()),
+    }
+}
+
 /// What identifies the bytes of a result file between two reads. Results are never edited
 /// after their rename, so a change in any value means a different file. The change time and
 /// inode matter because length and modification time alone can be restored after an in-place
@@ -257,15 +276,8 @@ impl Storage {
                 axis.axis, axis.analysis.core_version, request.core_version
             )));
         }
-        if let Some(selection) = &request.selection
-            && let Some(entry) = selection.axes.iter().find(|entry| {
-                entry.pick.is_some() && !request.axes.iter().any(|a| a.axis == entry.axis)
-            })
-        {
-            return Err(StorageError::BadRequest(format!(
-                "the selection picks a shaper on {:?}, which was not saved",
-                entry.axis
-            )));
+        if let Some(selection) = &request.selection {
+            check_picks_are_saved(selection, &request.axes)?;
         }
 
         let mut samples = Vec::new();
@@ -528,6 +540,58 @@ impl Storage {
             })?;
         file.read_sample(&entry.sample_file)
             .map_err(|e| read_error(id, e))
+    }
+
+    /// Writes result `id` again as a new file, with `request`'s label and selection and a fresh
+    /// id and `created_at`. The analyses, fit parameters, overrides, session, `meta.json` and
+    /// samples come from the original, which is verified first and left untouched. The new file
+    /// is always the current record version. Space is reserved as a save reserves it.
+    ///
+    /// # Errors
+    /// [`StorageError::ResultNotFound`] and [`StorageError::ResultUnusable`] for the original,
+    /// [`StorageError::BadRequest`] for a selection that picks a shaper on an axis the original
+    /// did not save, [`StorageError::InsufficientDisk`], or an I/O error. No temporary file
+    /// survives a failure.
+    pub fn copy_result(
+        &self,
+        id: &str,
+        request: CopyRequest,
+        now: OffsetDateTime,
+    ) -> Result<ResultSummary, StorageError> {
+        let inner = &self.inner;
+        let original = self.open_verified(id)?;
+        check_picks_are_saved(&request.selection, &original.record().axes)?;
+        let (meta_len, sample_sizes) = original.payload_sizes().map_err(|e| read_error(id, e))?;
+
+        let (reservation, record) = self.reserve_result(now, |new_id| {
+            let record = ResultRecord {
+                version: RESULT_VERSION,
+                id: new_id.to_owned(),
+                created_at: iso_utc(now),
+                label: request.label.clone(),
+                daemon_version: env!("CARGO_PKG_VERSION").to_owned(),
+                selection: Some(request.selection.clone()),
+                manifest: Default::default(),
+                ..original.record().clone()
+            };
+            let json_len = serde_json::to_vec(&record)
+                .map_err(|e| StorageError::BadRequest(e.to_string()))?
+                .len();
+            Ok((record, size_bound(json_len, meta_len, &sample_sizes)))
+        })?;
+        let new_id = reservation.id.clone();
+
+        let final_path = inner.results_dir.join(format!("{new_id}.zip"));
+        let mut temp = TempFile {
+            path: inner.results_dir.join(temp_name(&new_id)),
+            armed: true,
+        };
+        write_result_from(&temp.path, &record, &original).map_err(write_error)?;
+        fs::rename(&temp.path, &final_path)?;
+        temp.armed = false;
+        sync_dir(&inner.results_dir)?;
+        let size = fs::metadata(&final_path)?.len();
+        Ok(summary_of(&record, size))
     }
 
     pub fn delete_result(&self, id: &str) -> Result<(), StorageError> {

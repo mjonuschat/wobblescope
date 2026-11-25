@@ -467,3 +467,91 @@ async fn a_legacy_result_with_a_zero_damping_ratio_opens_and_reanalyses_to_its_s
 async fn a_legacy_result_with_a_damping_ratio_opens_and_reanalyses_to_its_saved_answer() {
     open_legacy("number").await;
 }
+
+fn copy_body() -> Value {
+    let mut body = save_body(CREATED, "0.1.0");
+    json!({ "label": "after", "selection": body["selection"].take() })
+}
+
+#[tokio::test]
+async fn copying_a_result_answers_201_and_lists_both() {
+    let (_d, s) = one_session();
+    let app = app(Some(s));
+    let id = save(&app).await;
+    let (status, _, body) = send(
+        &app,
+        ui_post(&format!("/api/results/{id}/copy"), &copy_body()),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CREATED,
+        "{}",
+        String::from_utf8_lossy(&body)
+    );
+    let summary = parse(&body);
+    assert_ne!(summary["id"], id);
+    assert_eq!(summary["label"], "after");
+    let (_, list) = json(&app, "GET", "/api/results").await;
+    assert_eq!(list["results"].as_array().unwrap().len(), 2);
+    let copy_id = summary["id"].as_str().unwrap();
+    let (status, detail) = json(&app, "GET", &format!("/api/results/{copy_id}")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(detail["record"]["version"], 3);
+}
+
+#[tokio::test]
+async fn copying_an_unknown_result_answers_404() {
+    let (_d, s) = one_session();
+    let app = app(Some(s));
+    let (status, _, body) = send(&app, ui_post("/api/results/r-nothing/copy", &copy_body())).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(parse(&body)["error"], "not_found");
+}
+
+#[tokio::test]
+async fn copying_an_unusable_result_answers_500_result_unusable() {
+    let (d, s) = one_session();
+    let app = app(Some(s));
+    let id = save(&app).await;
+    let path = d.path().join("results").join(format!("{id}.zip"));
+    let mut bytes = std::fs::read(&path).unwrap();
+    bytes[100] ^= 0xFF;
+    std::fs::write(&path, bytes).unwrap();
+    let (status, _, body) = send(
+        &app,
+        ui_post(&format!("/api/results/{id}/copy"), &copy_body()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(parse(&body)["error"], "result_unusable");
+}
+
+#[tokio::test]
+async fn a_copy_without_the_client_header_from_a_browser_is_refused() {
+    let (_d, s) = one_session();
+    let app = app(Some(s));
+    let id = save(&app).await;
+    let req = post(
+        &format!("/api/results/{id}/copy"),
+        &[("origin", "http://evil.example")],
+        &copy_body(),
+    );
+    let (status, _, _) = send(&app, req).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (_, list) = json(&app, "GET", "/api/results").await;
+    assert_eq!(list["results"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_copy_body_without_a_selection_answers_400() {
+    let (_d, s) = one_session();
+    let app = app(Some(s));
+    let id = save(&app).await;
+    let (status, _, _) = send(
+        &app,
+        ui_post(&format!("/api/results/{id}/copy"), &json!({ "label": "x" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}

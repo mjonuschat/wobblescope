@@ -119,26 +119,77 @@ pub fn write_result(
                 "unexpected sample name {name}"
             )));
         }
-        zip.start_file(&entry, entry_options())?;
-        let mut input = File::open(source)?;
-        let mut hasher = Sha256::new();
-        let mut buf = vec![0u8; COPY_CHUNK];
-        let mut total = 0u64;
-        loop {
-            let n = input.read(&mut buf)?;
-            if n == 0 {
-                break;
-            }
-            total += n as u64;
-            if total > MAX_SAMPLE_BYTES {
-                return Err(ResultError::Format(format!("{entry} is too large")));
-            }
-            hasher.update(&buf[..n]);
-            zip.write_all(&buf[..n])?;
-        }
-        manifest.insert(entry, hex(&hasher.finalize()));
+        let hash = stream_entry(&mut zip, &entry, File::open(source)?, MAX_SAMPLE_BYTES)?;
+        manifest.insert(entry, hash);
     }
+    finish_zip(zip, record, manifest)
+}
 
+/// Copies `meta.json` and every sample entry out of `source` into a new result zip at `dest`,
+/// under `record`, and fsyncs it. Each entry is streamed, so no sample is held whole. The
+/// manifest is computed from the bytes written, so `record` carries an empty one.
+///
+/// # Errors
+/// [`ResultError::Io`] for a file that cannot be read or written, and [`ResultError::Format`]
+/// for an entry over its size limit or one that `source` lacks.
+pub fn write_result_from(
+    dest: &Path,
+    record: &ResultRecord,
+    source: &ResultFile,
+) -> Result<(), ResultError> {
+    let mut archive = source.archive()?;
+    let mut manifest = BTreeMap::new();
+    let mut zip = ZipWriter::new(File::create(dest)?);
+
+    let names = source
+        .entries
+        .iter()
+        .filter(|name| name.as_str() != RECORD_NAME);
+    for name in names {
+        let limit = if name == META_NAME {
+            MAX_META_BYTES
+        } else {
+            MAX_SAMPLE_BYTES
+        };
+        let hash = stream_entry(&mut zip, name, archive.by_name(name)?, limit)?;
+        manifest.insert(name.clone(), hash);
+    }
+    finish_zip(zip, record, manifest)
+}
+
+/// Writes `input` as the stored entry `name` and returns its SHA-256, refusing more than
+/// `limit` bytes.
+fn stream_entry(
+    zip: &mut ZipWriter<File>,
+    name: &str,
+    mut input: impl Read,
+    limit: u64,
+) -> Result<String, ResultError> {
+    zip.start_file(name, entry_options())?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; COPY_CHUNK];
+    let mut total = 0u64;
+    loop {
+        let n = input.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        total += n as u64;
+        if total > limit {
+            return Err(ResultError::Format(format!("{name} is too large")));
+        }
+        hasher.update(&buf[..n]);
+        zip.write_all(&buf[..n])?;
+    }
+    Ok(hex(&hasher.finalize()))
+}
+
+/// Writes `result.json` with `manifest`, closes the zip and fsyncs it.
+fn finish_zip(
+    mut zip: ZipWriter<File>,
+    record: &ResultRecord,
+    manifest: BTreeMap<String, String>,
+) -> Result<(), ResultError> {
     let mut finished = record.clone();
     finished.manifest = manifest;
     let json = serde_json::to_vec(&finished)?;
@@ -311,6 +362,24 @@ impl ResultFile {
 
     pub fn record(&self) -> &ResultRecord {
         &self.record
+    }
+
+    /// The size of `meta.json` and of each sample entry, for sizing a copy before writing it.
+    ///
+    /// # Errors
+    /// [`ResultError::Format`] when the zip has no `meta.json`.
+    pub fn payload_sizes(&self) -> Result<(u64, Vec<u64>), ResultError> {
+        let mut archive = self.archive()?;
+        let meta = archive.by_name(META_NAME)?.size();
+        let mut samples = Vec::new();
+        for name in self
+            .entries
+            .iter()
+            .filter(|n| n.starts_with(SAMPLES_PREFIX))
+        {
+            samples.push(archive.by_name(name)?.size());
+        }
+        Ok((meta, samples))
     }
 
     /// Hashes every entry against the manifest, requires the entry set to be the manifest keys
