@@ -166,6 +166,17 @@ averages it in with the two it measured. Two clean readings at 60% then average 
 "low detection confidence" warning, because the limit is 50%. Wobblescope averages only the axes it
 measured, so the limit applies to what was actually detected.
 
+### Why does it warn that the chip looks mirrored?
+
+A chip that is simply turned one way or another can point in many directions, but it
+cannot be a mirror image of itself. When the three moves read as a mirror image,
+Shake&Tune quietly turns them into a normal result and shows no sign of it.
+
+Wobblescope still shows the same map, but it adds a warning that the chip looks
+mirrored and suggests checking the wiring and mounting. A real printer is not
+mirrored, so a mirrored reading usually means a wire is crossed or the chip is
+fitted in a way that does not match how it is wired.
+
 ### Why does the noise verdict say "Fine" when Shake&Tune says "High"?
 
 Shake&Tune judges the noise against fixed limits, 350 and 700 mm/s², for the figure it prints. Its

@@ -6,7 +6,7 @@ use common::{AxesMapCase, AxesMapSegment, axes_map_cases, close};
 use wobblescope_core::RawSamples;
 use wobblescope_core::axes_map::{
     AxesMapInput, AxesMapParams, AxesMapResult, AxisState, MapState, Mounting, NoiseVerdict,
-    QualityStatus, analyze_axes_map_as_reference,
+    QualityStatus, analyze_axes_map, analyze_axes_map_as_reference,
 };
 
 fn raw(s: &AxesMapSegment) -> RawSamples {
@@ -129,6 +129,29 @@ fn mirrored_directions_are_rotated_like_the_reference() {
     let golden = axes_map_cases();
     let case = &golden.cases["mirrored"];
     assert_matches_reference("mirrored", case, &run(case));
+}
+
+#[test]
+fn a_mirrored_chip_warns_in_the_app_and_keeps_its_map() {
+    let golden = axes_map_cases();
+    let case = &golden.cases["mirrored"];
+    let input = AxesMapInput {
+        chip: "adxl345".to_owned(),
+        segments: std::array::from_fn(|i| raw(&case.segments[i])),
+        windows: [None, None, None],
+        configured_map: case.configured_map.clone(),
+        mounting: Mounting::Toolhead,
+    };
+    let got = analyze_axes_map(&input, &params(case)).unwrap();
+    assert_eq!(got.state, MapState::Complete);
+    assert_eq!(got.map.as_deref(), Some(case.expected.formatted.as_str()));
+    assert!(got.rotation.is_some());
+    assert!(got.euler_deg.is_some());
+    assert_eq!(got.quality.status, QualityStatus::Warning);
+    assert_eq!(
+        got.quality.messages,
+        ["Chip looks mirrored: check the wiring and mounting."]
+    );
 }
 
 #[test]

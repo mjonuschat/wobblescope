@@ -68,6 +68,11 @@ pub(crate) fn complete_axis(directions: &mut [[f64; 3]; 3], missing: usize) -> b
     true
 }
 
+/// Whether `m` is mirrored: its determinant is negative, so no proper rotation matches it.
+pub(crate) fn is_mirrored(m: &Matrix) -> bool {
+    determinant(m) < 0.0
+}
+
 /// The closest proper rotation to `m`: `U * Vt` from an SVD, with the last column of `U`
 /// negated when the determinant is negative, as the reference does.
 pub(crate) fn nearest_rotation(m: Matrix) -> Matrix {
@@ -210,6 +215,25 @@ mod tests {
             nearest_rotation(m),
             [[-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]]
         );
+    }
+
+    #[test]
+    fn a_negative_determinant_is_mirrored() {
+        assert!(is_mirrored(&[
+            [-1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, 0.0, 1.0]
+        ]));
+        assert!(!is_mirrored(&[
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, 0.0, 1.0]
+        ]));
+        assert!(!is_mirrored(&[
+            [-1.0, 0.0, 0.0],
+            [0.0, -1.0, 0.0],
+            [0.0, 0.0, 1.0]
+        ]));
     }
 
     #[test]

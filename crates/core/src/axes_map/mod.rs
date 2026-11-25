@@ -450,6 +450,17 @@ fn complete_outcome(
         angle_errors[missing] = 0.0;
     }
 
+    let chip_axes: [usize; 3] = directions.map(|d| quality::dominant_index(&d));
+    let distinct = chip_axes[0] != chip_axes[1]
+        && chip_axes[0] != chip_axes[2]
+        && chip_axes[1] != chip_axes[2];
+    // The measured directions are used here, before the bed sign flips all three and
+    // with them the determinant.
+    let mirrored = method == segment::Method::Wobblescope
+        && virtual_axis.is_none()
+        && distinct
+        && orientation::is_mirrored(&segments.each_ref().map(|s| s.actual_direction));
+
     let quality = quality::validate(
         &directions,
         confidences,
@@ -457,10 +468,11 @@ fn complete_outcome(
         noise,
         gravity,
         params.accel,
-        virtual_axis.filter(|_| method == segment::Method::Wobblescope),
+        quality::Checks {
+            unmeasured: virtual_axis.filter(|_| method == segment::Method::Wobblescope),
+            mirrored,
+        },
     );
-
-    let chip_axes: [usize; 3] = directions.map(|d| quality::dominant_index(&d));
     let map = map::format_map(&std::array::from_fn(|i| {
         let k = chip_axes[i];
         (chip_axis_from_index(k), directions[i][k] <= 0.0)
@@ -591,6 +603,58 @@ mod tests {
         let quality = quality_with_a_computed_z(Method::Reference);
         assert_eq!(quality.status, QualityStatus::Warning);
         assert_eq!(quality.messages, ["Low detection confidence (47%)"]);
+    }
+
+    fn outcome_for(directions: [[f64; 3]; 3], mounting: Mounting, method: Method) -> Outcome {
+        let segments = directions.map(|d| segment(d, 1.0));
+        let params = AxesMapParams {
+            speed: 80.0,
+            accel: 1500.0,
+            max_z_velocity: Some(15.0),
+            max_z_accel: Some(500.0),
+        };
+        complete_outcome(&segments, None, mounting, 100.0, 9810.0, &params, method)
+    }
+
+    #[test]
+    fn a_mirrored_chip_warns_but_keeps_its_map_and_rotation() {
+        let outcome = outcome_for(
+            [[-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            Mounting::Toolhead,
+            Method::Wobblescope,
+        );
+        assert_eq!(outcome.state, MapState::Complete);
+        assert_eq!(outcome.map.as_deref(), Some("-x, y, z"));
+        assert!(outcome.rotation.is_some());
+        assert_eq!(outcome.quality.status, QualityStatus::Warning);
+        assert_eq!(
+            outcome.quality.messages,
+            ["Chip looks mirrored: check the wiring and mounting."]
+        );
+    }
+
+    #[test]
+    fn the_reference_stays_silent_about_a_mirrored_chip() {
+        let outcome = outcome_for(
+            [[-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            Mounting::Toolhead,
+            Method::Reference,
+        );
+        assert_eq!(outcome.map.as_deref(), Some("-x, y, z"));
+        assert_eq!(outcome.quality.status, QualityStatus::Ok);
+        assert_eq!(outcome.quality.messages, ["Detection quality: GOOD"]);
+    }
+
+    #[test]
+    fn a_bed_chip_is_not_mirrored_by_its_sign_flip_alone() {
+        let outcome = outcome_for(
+            [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            Mounting::Bed,
+            Method::Wobblescope,
+        );
+        assert_eq!(outcome.map.as_deref(), Some("-x, -y, -z"));
+        assert_eq!(outcome.quality.status, QualityStatus::Ok);
+        assert_eq!(outcome.quality.messages, ["Detection quality: GOOD"]);
     }
 }
 
