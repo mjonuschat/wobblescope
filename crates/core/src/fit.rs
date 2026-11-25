@@ -269,6 +269,16 @@ impl Recommendation {
     /// The fitted damping ratio is exported to four decimals, so applying the snippet gives the
     /// impulses that were fitted to within that rounding.
     pub fn config_snippet(&self, axis: Axis, source: &str) -> String {
+        self.config_snippet_for(&self.best, axis, source)
+    }
+
+    /// As [`Self::config_snippet`], for `candidate` (one of `all`) in place of `best`.
+    pub fn config_snippet_for(
+        &self,
+        candidate: &CalibrationResult,
+        axis: Axis,
+        source: &str,
+    ) -> String {
         let (a, upper) = match axis {
             Axis::X => ("x", "X"),
             Axis::Y => ("y", "Y"),
@@ -281,13 +291,13 @@ impl Recommendation {
         format!(
             "[input_shaper]\n# Wobblescope: {source}, axis {upper}\n# Fit settings: {}\n# Result: {} at {:.1} Hz, {:.1}% vibrations, {:.3} mm smoothing, max accel {:.0} mm/s²\nshaper_type_{a}: {}\nshaper_freq_{a}: {:.1}\ndamping_ratio_{a}: {}\n",
             self.settings.summary(),
-            self.best.name,
-            self.best.freq,
-            self.best.vibrs * 100.0,
-            self.best.smoothing,
-            self.best.max_accel,
-            self.best.name,
-            self.best.freq,
+            candidate.name,
+            candidate.freq,
+            candidate.vibrs * 100.0,
+            candidate.smoothing,
+            candidate.max_accel,
+            candidate.name,
+            candidate.freq,
             ratio_text(self.settings.damping_ratio)
         )
     }
