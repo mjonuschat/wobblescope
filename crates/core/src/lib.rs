@@ -15,6 +15,7 @@ pub mod psd;
 pub mod resonance;
 pub mod samples;
 pub mod score;
+pub mod selection;
 pub mod shaper;
 pub mod signal;
 pub mod spectrogram;
