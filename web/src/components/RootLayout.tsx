@@ -10,15 +10,22 @@ import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { useRecoverStorage } from "@/lib/api/queries";
+import { parseProfile, PROFILES, setDefaultProfile, useDefaultProfile } from "@/pages/session/selectionStore";
 import { PreferencesMenu } from "@/ui-kit/PreferencesMenu";
 import { useTheme } from "@/ui-kit/ThemeProvider";
 
 /** The History tabs share one mounted layout, so the sessions and results lists count as one page. */
+const profileOptions = PROFILES.map((profile) => ({
+  value: profile,
+  label: profile.charAt(0).toUpperCase() + profile.slice(1),
+}));
+
 const pageKey = (path: string) => (/^\/(sessions|results)$/.test(path) ? "history" : path);
 
 export function RootLayout() {
   useRecoverStorage();
   const { resolved } = useTheme();
+  const defaultProfile = useDefaultProfile();
   const path = useRouterState({ select: (state) => state.location.pathname });
   const router = useRouter();
   useEffect(
@@ -47,7 +54,13 @@ export function RootLayout() {
             <StatusDots />
             <PrinterControls />
             <div className="ml-3">
-              <PreferencesMenu />
+              <PreferencesMenu
+                defaultProfile={{
+                  value: defaultProfile,
+                  options: profileOptions,
+                  onChange: (value) => setDefaultProfile(parseProfile(value)),
+                }}
+              />
             </div>
           </div>
         </header>

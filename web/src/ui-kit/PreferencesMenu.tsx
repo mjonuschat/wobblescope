@@ -31,7 +31,13 @@ const layouts: Record<ResultsLayout, string> = {
   "side-by-side": "Side by side",
 };
 
-export function PreferencesMenu() {
+export interface DefaultProfilePreference {
+  value: string;
+  options: readonly { value: string; label: string }[];
+  onChange: (value: string) => void;
+}
+
+export function PreferencesMenu({ defaultProfile }: { defaultProfile?: DefaultProfilePreference }) {
   const { mode, setMode } = useTheme();
   const layout = useResultsLayout();
   return (
@@ -68,6 +74,24 @@ export function PreferencesMenu() {
             ))}
           </DropdownMenuRadioGroup>
         </DropdownMenuGroup>
+        {defaultProfile && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>Default profile</DropdownMenuLabel>
+              <DropdownMenuRadioGroup
+                value={defaultProfile.value}
+                onValueChange={(value) => defaultProfile.onChange(value)}
+              >
+                {defaultProfile.options.map((option) => (
+                  <DropdownMenuRadioItem key={option.value} value={option.value}>
+                    {option.label}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuGroup>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
