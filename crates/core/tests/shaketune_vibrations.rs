@@ -10,8 +10,8 @@ use wobblescope_core::peaks::detect_peaks_relative;
 use wobblescope_core::vibrations::{
     EnergyByAngleSpeed, Kinematics, PsdByAngleSpeed, StepInput, VibrationsParams, Zone,
     analyze_chip, analyze_chip_as_reference, angle_powers, direction_speed_grid,
-    estimate_damping_above, filter_and_split_zones, low_energy_zones, motor_profiles, speed_powers,
-    step_psds, symmetry_as_reference,
+    estimate_damping_above, filter_and_split_zones_as_reference, low_energy_zones_as_reference,
+    motor_profiles, speed_powers, step_psds, symmetry_as_reference,
 };
 
 parity_test! {
@@ -146,8 +146,8 @@ parity_test! {
             let speeds = &fixture.all_speeds;
             let peak_indices: Vec<(f64, usize)> = peaks.iter().map(|i| (speeds[*i], *i)).collect();
             let deletion_range = (3.0 / (speeds[1] - speeds[0])) as usize;
-            let zones = low_energy_zones(metric, 0.7);
-            let got = filter_and_split_zones(speeds, &zones, &peak_indices, deletion_range);
+            let zones = low_energy_zones_as_reference(metric, 0.7);
+            let got = filter_and_split_zones_as_reference(speeds, &zones, &peak_indices, deletion_range);
             assert_zones(&format!("{name} good speeds"), &got, &fixture.good_speeds);
         }
     }
@@ -156,7 +156,7 @@ parity_test! {
 parity_test! {
     fn good_angles_match() {
         for (name, fixture) in fixtures() {
-            let got = low_energy_zones(&fixture.all_angles_energy, 1.1);
+            let got = low_energy_zones_as_reference(&fixture.all_angles_energy, 1.1);
             assert_zones(&format!("{name} good angles"), &got, &fixture.good_angles);
         }
     }

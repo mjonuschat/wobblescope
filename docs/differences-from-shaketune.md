@@ -216,6 +216,15 @@ step of 5 ends at 197. Wobblescope always includes the maximum speed.
 Shake&Tune can finish a long test and then end with an error. Wobblescope reports that there
 is no low vibration speed range.
 
+### Why do my recommended ranges end earlier than in Shake&Tune?
+
+Shake&Tune prints and draws each quiet range as if it reached one step beyond the last quiet speed
+or angle, except at the very end of the test, where it stops at the last one. Wobblescope uses the
+same rule everywhere: a range ends at its last quiet speed or angle, and its average covers the
+whole range. It also leaves out a range that covers only a single step, as one step alone is not a
+range you can aim for. Your ranges may therefore look slightly narrower, and a very short one may
+no longer be listed.
+
 ### Why is the motor resonance weighted differently?
 
 Shake&Tune combines the profiles of the two motor directions into one, weighting each by how much

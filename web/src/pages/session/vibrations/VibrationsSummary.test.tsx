@@ -51,6 +51,13 @@ describe("the vibrations summary", () => {
     expect((row.querySelector("span") as HTMLElement).style.backgroundColor).not.toBe("cyan");
   });
 
+  it("prints_a_range_up_to_the_last_sample_of_the_zone", () => {
+    render(<GoodSpeedRanges result={vibrationsResult({ good_speeds: [{ start: 0, end: 2, energy: 5 }] })} />);
+    const speeds = screen.getByText("Recommended speed ranges").closest("section") as HTMLElement;
+    const row = within(speeds).getAllByRole("row")[1];
+    expect(row.textContent).toContain("20 to 40");
+  });
+
   it("lists_the_good_angle_ranges_as_a_table", () => {
     render(<GoodAngleRanges result={vibrationsResult()} />);
     const angles = screen.getByText("Good angle ranges").closest("section") as HTMLElement;

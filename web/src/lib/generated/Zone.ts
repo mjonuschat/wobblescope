@@ -5,9 +5,8 @@
  */
 export type Zone = { start: number, 
 /**
- * Index at which the zone ends. It is the first sample at or above the threshold, so it is
- * outside the zone, except for a zone that runs to the end of the data, where it is the last
- * sample and inside.
+ * Index one past the last sample of the zone, so a zone that runs to the end of the data
+ * ends at the length of the data.
  */
 end: number, 
 /**

@@ -246,7 +246,7 @@ export function polarAngleOption(result: VibrationsResult, theme: ChartTheme = D
     renderItem: (params: { dataIndex: number }, api: { coord: (value: number[]) => number[] }) => {
       const zone = result.good_angles[params.dataIndex];
       const start = clampIndex(zone.start, last);
-      const end = clampIndex(zone.end, last);
+      const end = clampIndex(zone.end - 1, last);
       const point = (r: number, angle: number) => {
         const [x, y] = api.coord([r, angle]);
         return [x, y];
@@ -466,7 +466,7 @@ export function speedProfileOption(
           label: { position: "insideTop", rich: { zone: badge(theme, theme.success) } },
           data: result.good_speeds.map((zone, n) => [
             { name: `{zone|${n + 1}}`, xAxis: result.speeds[clampIndex(zone.start, result.speeds.length)] },
-            { xAxis: result.speeds[clampIndex(zone.end, result.speeds.length)] },
+            { xAxis: result.speeds[clampIndex(zone.end - 1, result.speeds.length)] },
           ]),
         },
       },

@@ -10,7 +10,10 @@ use super::grid::{
 };
 use super::motor::{PsdByAngleSpeed, motor_profiles, motor_profiles_by_angle};
 use super::steps::{StepInput, step_psds};
-use super::zones::{Zone, filter_and_split_zones, low_energy_zones};
+use super::zones::{
+    Zone, filter_and_split_zones, filter_and_split_zones_as_reference, low_energy_zones,
+    low_energy_zones_as_reference,
+};
 use crate::CORE_VERSION;
 use crate::error::CoreError;
 use crate::peaks::detect_peaks_relative;
@@ -144,14 +147,26 @@ pub(crate) fn derive(grid: &Grid, kinematics: Kinematics, reference: bool) -> Vi
         }
     }
     let deletion_range = (PEAK_CLEARANCE_MM_S / (grid.speeds[1] - grid.speeds[0])) as usize;
-    let speed_zones = low_energy_zones(&curves.metric, GOOD_SPEEDS_THRESHOLD);
-    let good_speeds = filter_and_split_zones(
+    let (low_zones, split) = if reference {
+        (
+            low_energy_zones_as_reference as fn(&[f64], f64) -> Vec<Zone>,
+            filter_and_split_zones_as_reference
+                as fn(&[f64], &[Zone], &[(f64, usize)], usize) -> Vec<Zone>,
+        )
+    } else {
+        (
+            low_energy_zones as fn(&[f64], f64) -> Vec<Zone>,
+            filter_and_split_zones as fn(&[f64], &[Zone], &[(f64, usize)], usize) -> Vec<Zone>,
+        )
+    };
+    let speed_zones = low_zones(&curves.metric, GOOD_SPEEDS_THRESHOLD);
+    let good_speeds = split(
         &grid.speeds,
         &speed_zones,
         &peak_speed_indices,
         deletion_range,
     );
-    let good_angles = low_energy_zones(&angle_energy, GOOD_ANGLES_THRESHOLD);
+    let good_angles = low_zones(&angle_energy, GOOD_ANGLES_THRESHOLD);
     let symmetry_value = if reference {
         symmetry_as_reference(grid, main)
     } else {
@@ -253,8 +268,8 @@ pub fn analyze_chip(
     analyze(steps, p, false)
 }
 
-/// [`analyze_chip`] as Shake&Tune computes it, motor weights and symmetry included. For the
-/// tests that compare the numbers with its own; the app does not use it.
+/// [`analyze_chip`] with Shake&Tune's motor weights, symmetry and zone bounds. For the tests that
+/// compare the numbers with its own; the app does not use it.
 ///
 /// # Errors
 /// As [`analyze_chip`].

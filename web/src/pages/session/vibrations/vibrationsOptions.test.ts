@@ -237,13 +237,13 @@ describe("polarAngleOption", () => {
     }
   });
 
-  it("spans angles[start] to angles[end] on linspace angles", () => {
+  it("spans angles[start] to angles[end - 1] on linspace angles", () => {
     const r = linspaceVibrationsResult({ good_angles: [{ start: 100, end: 300, energy: 1 }] });
     const option = polarAngleOption(r) as Loose;
     const [fill] = good(option, 0).children;
     expect(fill.shape.points[0][1]).toBeCloseTo(r.angles[100], 9);
-    expect(fill.shape.points[200][1]).toBeCloseTo(r.angles[300], 9);
-    expect(fill.shape.points).toHaveLength(2 * 201);
+    expect(fill.shape.points[199][1]).toBeCloseTo(r.angles[299], 9);
+    expect(fill.shape.points).toHaveLength(2 * 200);
   });
 
   it("keeps a zone that ends past the grid on the grid", () => {
@@ -383,8 +383,8 @@ describe("speedProfileOption", () => {
   it("shades one zone per good speed range, numbered with the green badge of its table row", () => {
     const r = vibrationsResult({
       good_speeds: [
-        { start: 0, end: 1, energy: 1 },
-        { start: 2, end: 3, energy: 2 },
+        { start: 0, end: 2, energy: 1 },
+        { start: 2, end: 4, energy: 2 },
       ],
     });
     const area = series(speedProfileOption(r))[0].markArea.data as Loose[][];
