@@ -103,6 +103,47 @@ pub(crate) fn euler_degrees(r: &Matrix) -> [f64; 3] {
     [roll.to_degrees(), pitch.to_degrees(), yaw.to_degrees()]
 }
 
+/// XYZ Euler angles of `r` relative to the nearest axis-aligned proper rotation.
+pub(crate) fn tilt_degrees(r: &Matrix) -> [f64; 3] {
+    let nearest = nearest_axis_aligned(r);
+    euler_degrees(&multiply(r, &transpose(&nearest)))
+}
+
+fn transpose(m: &Matrix) -> Matrix {
+    std::array::from_fn(|r| std::array::from_fn(|c| m[c][r]))
+}
+
+/// The signed permutation with determinant +1 closest to `r` in Frobenius distance.
+fn nearest_axis_aligned(r: &Matrix) -> Matrix {
+    const PERMUTATIONS: [([usize; 3], f64); 6] = [
+        ([0, 1, 2], 1.0),
+        ([0, 2, 1], -1.0),
+        ([1, 0, 2], -1.0),
+        ([1, 2, 0], 1.0),
+        ([2, 0, 1], 1.0),
+        ([2, 1, 0], -1.0),
+    ];
+    let mut best: Option<(f64, Matrix)> = None;
+    for (perm, parity) in PERMUTATIONS {
+        for bits in 0..8_u8 {
+            let signs: [f64; 3] =
+                std::array::from_fn(|i| if bits >> i & 1 == 1 { -1.0 } else { 1.0 });
+            if parity * signs[0] * signs[1] * signs[2] != 1.0 {
+                continue;
+            }
+            let score: f64 = (0..3).map(|i| signs[i] * r[i][perm[i]]).sum();
+            if best.as_ref().is_none_or(|(s, _)| score > *s) {
+                let mut p = [[0.0; 3]; 3];
+                for i in 0..3 {
+                    p[i][perm[i]] = signs[i];
+                }
+                best = Some((score, p));
+            }
+        }
+    }
+    best.expect("one proper signed permutation exists").1
+}
+
 fn multiply(a: &Matrix, b: &Matrix) -> Matrix {
     std::array::from_fn(|r| std::array::from_fn(|c| (0..3).map(|k| a[r][k] * b[k][c]).sum()))
 }
@@ -299,5 +340,34 @@ mod tests {
     fn euler_of_identity_is_zero() {
         let i = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
         assert_eq!(euler_degrees(&i), [0.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn tilt_of_an_axis_aligned_chip_is_zero() {
+        let aligned = [[0.0, 0.0, -1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]];
+        assert_eq!(euler_degrees(&aligned), [0.0, -90.0, 0.0]);
+        assert_eq!(tilt_degrees(&aligned), [0.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn tilt_reports_the_small_angle_behind_a_quarter_turn() {
+        let (c, s) = (2.0_f64.to_radians().cos(), 2.0_f64.to_radians().sin());
+        let tilted = [[0.0, 0.0, -1.0], [-s, c, 0.0], [c, s, 0.0]];
+        for (got, want) in euler_degrees(&tilted).into_iter().zip([90.0, -88.0, -90.0]) {
+            assert!(
+                (got - want).abs() < 1e-9,
+                "reference: got {got}, want {want}"
+            );
+        }
+        for (got, want) in tilt_degrees(&tilted).into_iter().zip([2.0, 0.0, 0.0]) {
+            assert!((got - want).abs() < 1e-9, "tilt: got {got}, want {want}");
+        }
+    }
+
+    #[test]
+    fn tilt_of_a_small_tilt_is_the_reference_euler() {
+        let (c, s) = (5.0_f64.to_radians().cos(), 5.0_f64.to_radians().sin());
+        let tilted = [[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]];
+        assert_eq!(tilt_degrees(&tilted), euler_degrees(&tilted));
     }
 }

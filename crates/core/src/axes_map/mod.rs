@@ -494,7 +494,11 @@ fn complete_outcome(
         (None, None)
     } else {
         let rotation = orientation::nearest_rotation(actual);
-        (Some(rotation), Some(orientation::euler_degrees(&rotation)))
+        let euler = match method {
+            segment::Method::Wobblescope => orientation::tilt_degrees(&rotation),
+            segment::Method::Reference => orientation::euler_degrees(&rotation),
+        };
+        (Some(rotation), Some(euler))
     };
 
     let axes: [AxisMatch; 3] = std::array::from_fn(|i| {
@@ -691,6 +695,42 @@ mod tests {
         assert_eq!(outcome.map.as_deref(), Some("-x, y, z"));
         assert_eq!(outcome.quality.status, QualityStatus::Ok);
         assert_eq!(outcome.quality.messages, ["Detection quality: GOOD"]);
+    }
+
+    #[test]
+    fn a_quarter_turn_chip_reports_its_tilt_not_its_mounting() {
+        let segments = [
+            segment([0.0, 0.0, -1.0], 0.9),
+            segment([0.0, 1.0, 0.0], 0.9),
+            segment([1.0, 0.0, 0.0], 0.9),
+        ];
+        let params = AxesMapParams {
+            speed: 80.0,
+            accel: 1500.0,
+            max_z_velocity: Some(15.0),
+            max_z_accel: Some(500.0),
+        };
+        let wobblescope = complete_outcome(
+            &segments,
+            None,
+            Mounting::Toolhead,
+            100.0,
+            9810.0,
+            &params,
+            Method::Wobblescope,
+        );
+        assert_eq!(wobblescope.euler_deg, Some([0.0, 0.0, 0.0]));
+        let reference = complete_outcome(
+            &segments,
+            None,
+            Mounting::Toolhead,
+            100.0,
+            9810.0,
+            &params,
+            Method::Reference,
+        );
+        assert_eq!(reference.euler_deg, Some([0.0, -90.0, 0.0]));
+        assert_eq!(wobblescope.rotation, reference.rotation);
     }
 }
 
