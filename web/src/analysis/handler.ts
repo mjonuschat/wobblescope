@@ -4,7 +4,10 @@ import type { Axis } from "@/lib/generated/Axis";
 import type { BeltsAnalysis } from "@/lib/generated/BeltsAnalysis";
 import type { FitParams } from "@/lib/generated/FitParams";
 import type { Recommendation } from "@/lib/generated/Recommendation";
+import type { Profile } from "@/lib/generated/Profile";
+import type { Selection } from "@/lib/generated/Selection";
 import type { SessionMeta } from "@/lib/generated/SessionMeta";
+import type { SourceChoice } from "@/lib/generated/SourceChoice";
 import type { Spectrogram } from "@/lib/generated/Spectrogram";
 import type { VibrationsAnalysis } from "@/lib/generated/VibrationsAnalysis";
 
@@ -25,6 +28,7 @@ export interface SessionHandle {
 export interface WasmModule {
   WasmSession: new (meta: SessionMeta) => SessionHandle;
   config_snippet(recommendation: Recommendation, axis: Axis, source: string): string;
+  select_recommendation(profile: Profile, choice: SourceChoice, x: Analysis | null, y: Analysis | null): Selection;
 }
 
 function describe(error: unknown): string {
@@ -96,6 +100,15 @@ export function createHandler(loadModule: () => Promise<WasmModule>) {
       return null;
     }
     try {
+      if (request.type === "select") {
+        loading ??= loadModule();
+        const module = await loading;
+        return {
+          type: "selection",
+          id: request.id,
+          result: module.select_recommendation(request.profile, request.choice, request.x, request.y),
+        };
+      }
       if (request.type === "spectrogram") {
         const { handle: session } = await open(request);
         return {

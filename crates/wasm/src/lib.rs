@@ -18,6 +18,7 @@ use wobblescope_core::fit::{
     Axis, FitParams, Recommendation, sweep_max_freq, sweep_max_shaper_freq,
 };
 use wobblescope_core::multichip::{Analysis, analyze};
+use wobblescope_core::selection::{Profile, Selection, SourceChoice, select};
 use wobblescope_core::spectrogram::{Spectrogram, spectrogram_of};
 use wobblescope_core::spectrum::{LiveSpectrum, Peak, Spectrum, top_peaks};
 use wobblescope_session::SessionError;
@@ -319,6 +320,16 @@ impl Live {
 /// (or `all chips`) in the header comment.
 pub fn config_snippet(recommendation: &Recommendation, axis: Axis, source: &str) -> String {
     recommendation.config_snippet(axis, source)
+}
+
+/// The profile's picks for both axes from the source `choice` names, as `core` selects them.
+pub fn select_recommendation(
+    profile: Profile,
+    choice: &SourceChoice,
+    x: Option<&Analysis>,
+    y: Option<&Analysis>,
+) -> Selection {
+    select(profile, choice, x, y)
 }
 
 /// Version of `core` that runs here.

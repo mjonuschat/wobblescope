@@ -3,7 +3,10 @@ import type { AxesMapChip } from "@/lib/generated/AxesMapChip";
 import type { Axis } from "@/lib/generated/Axis";
 import type { BeltsAnalysis } from "@/lib/generated/BeltsAnalysis";
 import type { FitParams } from "@/lib/generated/FitParams";
+import type { Profile } from "@/lib/generated/Profile";
+import type { Selection } from "@/lib/generated/Selection";
 import type { SessionMeta } from "@/lib/generated/SessionMeta";
+import type { SourceChoice } from "@/lib/generated/SourceChoice";
 import type { Spectrogram } from "@/lib/generated/Spectrogram";
 import type { VibrationsAnalysis } from "@/lib/generated/VibrationsAnalysis";
 
@@ -83,12 +86,23 @@ export interface ForgetRequest {
   sessionId: string;
 }
 
+/** The profile's picks from one source for both axes. It needs no session and no files. */
+export interface SelectRequest {
+  type: "select";
+  id: number;
+  profile: Profile;
+  choice: SourceChoice;
+  x: Analysis | null;
+  y: Analysis | null;
+}
+
 export type WorkerRequest =
   | AnalyzeRequest
   | SpectrogramRequest
   | BeltsRequest
   | AnalyzeAxesMapRequest
   | VibrationsRequest
+  | SelectRequest
   | ForgetRequest;
 
 export interface AnalysisResult {
@@ -111,4 +125,5 @@ export type WorkerResponse =
   | { type: "belts"; id: number; result: BeltsAnalysis }
   | { type: "axesMap"; id: number; result: AxesMapChip[] }
   | { type: "vibrations"; id: number; result: VibrationsAnalysis }
+  | { type: "selection"; id: number; result: Selection }
   | { type: "error"; id: number; message: string };

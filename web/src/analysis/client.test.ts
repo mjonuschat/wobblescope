@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import type { Selection } from "@/lib/generated/Selection";
 import { ApiClientError } from "@/lib/api/client";
 import type { OnBytes } from "@/lib/api/endpoints";
 import { analysis, defaultParams, spectrogram, twoAxisMeta } from "@/test/fixtures";
@@ -167,6 +168,26 @@ function setupWithDeferredFetch() {
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe("the analysis client", () => {
+  it("select posts a select request and resolves with the selection", async () => {
+    const { worker, client } = setup();
+    const x = analysis();
+    const pending = client.select({ profile: "performance", choice: { chip: "a" }, x, y: null });
+    const request = worker.posted.map((p) => p.message).find((m) => m.type === "select");
+    expect(request).toEqual({
+      type: "select",
+      id: expect.any(Number),
+      profile: "performance",
+      choice: { chip: "a" },
+      x,
+      y: null,
+    });
+    const selection: Selection = { profile: "performance", choice: { chip: "a" }, best_y: null, axes: [] };
+    worker.onmessage?.({
+      data: { type: "selection", id: request!.id, result: selection },
+    } as MessageEvent<WorkerResponse>);
+    await expect(pending).resolves.toEqual(selection);
+  });
+
   it("fetches only the files an axis needs and never a file twice", async () => {
     const { worker, fetchSample, client, job } = setup();
     const a = client.analyze(job());

@@ -5,6 +5,8 @@ use serde::Serialize;
 use serde_wasm_bindgen::Serializer;
 use wasm_bindgen::prelude::*;
 use wobblescope_core::fit::{Axis, FitParams, Recommendation};
+use wobblescope_core::multichip::Analysis;
+use wobblescope_core::selection::{Profile, SourceChoice};
 
 use crate::{Live, Session};
 
@@ -161,6 +163,27 @@ pub fn config_snippet(
     let recommendation: Recommendation = from_js("recommendation", recommendation)?;
     let axis: Axis = from_js("axis", axis)?;
     Ok(crate::config_snippet(&recommendation, axis, source))
+}
+
+/// The profile's `Selection` from the source `choice` names. `x` and `y` are each an `Analysis`
+/// or `null` for an axis that was not analysed.
+#[wasm_bindgen]
+pub fn select_recommendation(
+    profile: JsValue,
+    choice: JsValue,
+    x: JsValue,
+    y: JsValue,
+) -> Result<JsValue, JsError> {
+    let profile: Profile = from_js("profile", profile)?;
+    let choice: SourceChoice = from_js("choice", choice)?;
+    let x: Option<Analysis> = from_js("x analysis", x)?;
+    let y: Option<Analysis> = from_js("y analysis", y)?;
+    to_js(&crate::select_recommendation(
+        profile,
+        &choice,
+        x.as_ref(),
+        y.as_ref(),
+    ))
 }
 
 /// Version of `core` that runs in the browser.

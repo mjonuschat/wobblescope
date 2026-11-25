@@ -13,6 +13,7 @@ use wobblescope_core::eligibility::{Coverage, DatasetInput, Decision, Health};
 use wobblescope_core::fit::{Axis, FitParams};
 use wobblescope_core::multichip::analyze;
 use wobblescope_core::psd::CalibrationData;
+use wobblescope_core::selection::{Profile, SourceChoice, select};
 use wobblescope_core::spectrogram::spectrogram_of;
 use wobblescope_session::bridge::AxesMapChip;
 use wobblescope_session::codec::encode_samples;
@@ -20,7 +21,7 @@ use wobblescope_session::meta::{
     AXES_MAP_DIRECTIONS, AxesMapRun, ChipMeta, Outcome, ProbePoint, SegmentFile, SegmentMeta,
     SessionMeta, Source, SweepSettings, TimeDomain, TimeWindow, sample_file_name,
 };
-use wobblescope_wasm::{AnalyzeError, Session, config_snippet};
+use wobblescope_wasm::{AnalyzeError, Session, config_snippet, select_recommendation};
 
 struct Win {
     adxl: RawSamples,
@@ -268,6 +269,22 @@ parity_test! {
         let snippet = config_snippet(&best, Axis::X, "all chips");
         assert_eq!(snippet, best.config_snippet(Axis::X, "all chips"));
         assert!(snippet.starts_with("[input_shaper]"));
+    }
+}
+
+parity_test! {
+    fn select_recommendation_matches_core() {
+        let w = win();
+        let s = loaded(&w, two_chip_x_meta(&w, Health::Ok));
+        let a = s.analyze(Axis::X, &FitParams::default(), &[]).unwrap();
+        for profile in [Profile::Balanced, Profile::Performance, Profile::Rethonance] {
+            for choice in [SourceChoice::Combined, SourceChoice::BestY, SourceChoice::Chip("adxl345".to_owned())] {
+                assert_eq!(
+                    select_recommendation(profile, &choice, Some(&a), None),
+                    select(profile, &choice, Some(&a), None),
+                );
+            }
+        }
     }
 }
 

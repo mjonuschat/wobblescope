@@ -1,11 +1,11 @@
-import init, { WasmSession, config_snippet } from "../wasm/wobblescope_wasm.js";
+import init, { WasmSession, config_snippet, select_recommendation } from "../wasm/wobblescope_wasm.js";
 
 import { createHandler } from "./handler";
 import type { WorkerRequest } from "./protocol";
 
 const handle = createHandler(async () => {
   await init();
-  return { WasmSession, config_snippet };
+  return { WasmSession, config_snippet, select_recommendation };
 });
 
 self.onmessage = async (event: MessageEvent<WorkerRequest>) => {

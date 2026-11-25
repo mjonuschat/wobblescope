@@ -1,8 +1,12 @@
+import type { Analysis } from "@/lib/generated/Analysis";
 import type { AxesMapChip } from "@/lib/generated/AxesMapChip";
 import type { Axis } from "@/lib/generated/Axis";
 import type { BeltsAnalysis } from "@/lib/generated/BeltsAnalysis";
 import type { FitParams } from "@/lib/generated/FitParams";
+import type { Profile } from "@/lib/generated/Profile";
+import type { Selection } from "@/lib/generated/Selection";
 import type { SessionMeta } from "@/lib/generated/SessionMeta";
+import type { SourceChoice } from "@/lib/generated/SourceChoice";
 import type { Spectrogram } from "@/lib/generated/Spectrogram";
 import type { VibrationsAnalysis } from "@/lib/generated/VibrationsAnalysis";
 import {
@@ -76,6 +80,14 @@ export interface VibrationsJob {
   includeExcluded: boolean;
 }
 
+/** The profile and source whose picks are wanted, with the analysis of each axis. */
+export interface SelectJob {
+  profile: Profile;
+  choice: SourceChoice;
+  x: Analysis | null;
+  y: Analysis | null;
+}
+
 /** A queued request that a newer one replaced before it was sent. */
 export class SupersededError extends Error {
   constructor() {
@@ -115,6 +127,11 @@ export interface AnalysisClient {
    * analysis in the queue.
    */
   vibrations(job: VibrationsJob, signal?: AbortSignal): Promise<VibrationsAnalysis>;
+  /**
+   * The profile's picks from one source. It needs no files, so it is answered at once and does
+   * not wait in the queue behind an analysis.
+   */
+  select(job: SelectJob): Promise<Selection>;
   /** Drops what is held for a session id that may be written again. */
   forget(sessionId: string): void;
 }
@@ -125,7 +142,7 @@ interface Options {
   fetchResultSample?: typeof fetchResultSampleFile;
 }
 
-type Answer = AnalysisResult | Spectrogram | BeltsAnalysis | AxesMapChip[] | VibrationsAnalysis;
+type Answer = AnalysisResult | Spectrogram | BeltsAnalysis | AxesMapChip[] | VibrationsAnalysis | Selection;
 
 type Queued =
   | {
@@ -598,6 +615,13 @@ export function createAnalysisClient({
           return;
         }
         submit({ kind: "vibrations", job, signal, resolve, reject });
+      });
+    },
+    select(job) {
+      return new Promise<Selection>((resolve, reject) => {
+        const id = nextId++;
+        pending.set(id, { resolve: (answer) => resolve(answer as Selection), reject });
+        ensureWorker().postMessage({ type: "select", id, ...job }, []);
       });
     },
     forget(sessionId) {

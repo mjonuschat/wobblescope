@@ -69,6 +69,19 @@ function fakeModule(run: () => Analysis = analysis, runSpectrogram: () => Spectr
       }
     },
     config_snippet: (rec, axis, source) => `snippet ${rec.best.name} ${axis} ${source}`,
+    select_recommendation: (profile, choice, x, y) => ({
+      profile,
+      choice,
+      best_y: null,
+      axes: [x, y].map((a, i) => ({
+        axis: i === 0 ? "X" : "Y",
+        chip: null,
+        pick: null,
+        contributors: [],
+        snippet: null,
+        unavailable: a ? "no_recommendation" : "no_axis",
+      })),
+    }),
   } as WasmModule;
   return { module, sessions };
 }
@@ -105,6 +118,34 @@ function request(over: Partial<AnalyzeRequest> = {}): AnalyzeRequest {
 const bytes = (n: number) => new Uint8Array([n]).buffer;
 
 describe("the worker handler", () => {
+  it("answers a select request with the module's selection", async () => {
+    const { module, sessions } = fakeModule();
+    const handle = createHandler(async () => module);
+    const x = analysis();
+    const response = await handle({
+      type: "select",
+      id: 7,
+      profile: "rethonance",
+      choice: "best_y",
+      x,
+      y: null,
+    });
+    expect(response).toEqual({
+      type: "selection",
+      id: 7,
+      result: module.select_recommendation("rethonance", "best_y", x, null),
+    });
+    expect(sessions).toHaveLength(0);
+  });
+
+  it("analyze still returns its snippets", async () => {
+    const { module } = fakeModule();
+    const handle = createHandler(async () => module);
+    const response = await handle(request());
+    const result = (response as { result: { snippets: unknown } }).result;
+    expect(result.snippets).toMatchObject({ worstCase: "snippet mzv X all chips" });
+  });
+
   it("opens a new session when the same id comes back with another creation time", async () => {
     const { module, sessions } = fakeModule();
     const handle = createHandler(async () => module);
