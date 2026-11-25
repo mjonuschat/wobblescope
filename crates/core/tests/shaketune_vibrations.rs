@@ -9,7 +9,7 @@ use wobblescope_core::RawSamples;
 use wobblescope_core::peaks::detect_peaks_relative;
 use wobblescope_core::vibrations::{
     EnergyByAngleSpeed, Kinematics, PsdByAngleSpeed, StepInput, VibrationsParams, Zone,
-    analyze_chip, analyze_chip_as_reference, angle_powers, direction_speed_grid,
+    analyze_chip, analyze_chip_as_reference, angle_powers, direction_speed_grid_as_reference,
     estimate_damping_above, filter_and_split_zones_as_reference, low_energy_zones_as_reference,
     motor_profiles, speed_powers, step_psds, symmetry_as_reference,
 };
@@ -89,7 +89,7 @@ fn psd_by_angle(fixture: &Fixture) -> PsdByAngleSpeed {
 
 fn grid(fixture: &Fixture) -> wobblescope_core::vibrations::Grid {
     let k = Kinematics::parse(&fixture.kinematics).unwrap();
-    direction_speed_grid(&energy_by_angle(fixture), k, main_angles(fixture))
+    direction_speed_grid_as_reference(&energy_by_angle(fixture), k, main_angles(fixture))
 }
 
 fn assert_zones(label: &str, got: &[Zone], want: &[(usize, usize, f64)]) {

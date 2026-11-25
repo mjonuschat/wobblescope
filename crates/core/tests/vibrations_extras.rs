@@ -3,7 +3,8 @@ use std::f64::consts::TAU;
 use wobblescope_core::RawSamples;
 use wobblescope_core::vibrations::{
     EnergyByAngleSpeed, Kinematics, Model, StepInput, VibrationsParams, VibrationsResult,
-    analyze_chip, angle_powers, direction_speed_grid, speed_powers, step_psds, symmetry,
+    analyze_chip, angle_powers, direction_speed_grid, direction_speed_grid_as_reference,
+    low_energy_zones, low_energy_zones_circular, speed_powers, step_psds, symmetry,
     symmetry_as_reference,
 };
 
@@ -69,6 +70,46 @@ fn ramps(angle: f64, speed: f64) -> f64 {
     } else {
         (70.0 - speed) / 10.0
     }
+}
+
+#[test]
+fn the_grid_samples_each_direction_once_every_half_degree() {
+    let motor = steps(&MAIN, ramps);
+    let energy = energy_of(&motor);
+    let grid = direction_speed_grid(&energy, Kinematics::Cartesian, MAIN);
+    assert_eq!(grid.angles.len(), 720);
+    assert_eq!(grid.angles[0], 0.0);
+    assert_eq!(*grid.angles.last().unwrap(), 359.5);
+    assert!(grid.angles.windows(2).all(|w| w[1] - w[0] == 0.5));
+    assert_ne!(grid.data.first(), grid.data.last());
+
+    let reference = direction_speed_grid_as_reference(&energy, Kinematics::Cartesian, MAIN);
+    assert_eq!(*reference.angles.last().unwrap(), 360.0);
+    for (first, last) in reference.data[0].iter().zip(&reference.data[719]) {
+        assert!(
+            (first - last).abs() <= 1e-9 * first.abs().max(1.0),
+            "{first} vs {last}"
+        );
+    }
+
+    let got = analyze_chip(&motor, &params()).unwrap();
+    assert_eq!(got.angles, grid.angles);
+    assert_eq!(got.grid, grid.data);
+}
+
+#[test]
+fn a_good_angle_range_across_zero_degrees_is_one_zone() {
+    let mut power = vec![5.0; 720];
+    for value in power.iter_mut().take(20) {
+        *value = 1.0;
+    }
+    for value in power.iter_mut().skip(700) {
+        *value = 1.0;
+    }
+    let circular = low_energy_zones_circular(&power, 1.1);
+    assert_eq!(circular.len(), 1);
+    assert!(circular[0].end < circular[0].start, "{circular:?}");
+    assert_eq!(low_energy_zones(&power, 1.1).len(), 2);
 }
 
 #[test]

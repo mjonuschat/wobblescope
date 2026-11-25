@@ -34,17 +34,18 @@ pub fn motor_profiles(
 
 /// [`motor_profiles`] with the energy of each angle read from the row nearest that angle.
 ///
-/// `angle_energy` has a row for each of the angles `linspace(0, 360, n)`, so the row of an angle
-/// in degrees is `angle / 360 * (n - 1)`, rounded. Both `main` angles must be below 360.
+/// `angle_energy` has a row for each angle from 0 up to but not including 360, so the row of an
+/// angle in degrees is `angle / 360 * n`, rounded. Both `main` angles must be below 360.
 pub fn motor_profiles_by_angle(
     freqs: &[f64],
     psds: &PsdByAngleSpeed,
     angle_energy: &[f64],
     main: [f64; 2],
 ) -> (Vec<(f64, Vec<f64>)>, Vec<f64>) {
-    let last = angle_energy.len().saturating_sub(1) as f64;
+    debug_assert!(main.iter().all(|&a| a < 360.0), "main angles are below 360");
+    let rows = angle_energy.len() as f64;
     profiles(freqs, psds, angle_energy, main, |angle| {
-        (angle / 360.0 * last).round() as usize
+        (angle / 360.0 * rows).round() as usize
     })
 }
 

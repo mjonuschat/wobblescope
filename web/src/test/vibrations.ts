@@ -51,11 +51,11 @@ function linspace(start: number, stop: number, n: number): number[] {
 }
 
 /**
- * A vibrations result shaped like the real one: 720 angles from linspace(0, 360, 720), whose step of
- * 360/719 is not a round number, and speeds from linspace(10, 100, 7), which are not round either.
+ * A vibrations result shaped like the real one: 720 angles every half degree from 0 up to but not
+ * including 360, and speeds from linspace(10, 100, 7).
  */
 export function linspaceVibrationsResult(overrides: Partial<VibrationsResult> = {}): VibrationsResult {
-  const angles = linspace(0, 360, 720);
+  const angles = Array.from({ length: 720 }, (_, i) => i * 0.5);
   const speeds = linspace(10, 100, 7);
   return vibrationsResult({
     angles,

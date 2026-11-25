@@ -246,6 +246,31 @@ describe("polarAngleOption", () => {
     expect(fill.shape.points).toHaveLength(2 * 200);
   });
 
+  it("draws a zone that wraps across 0 degrees as one band through the seam", () => {
+    const r = vibrationsResult({ good_angles: [{ start: 7, end: 2, energy: 1 }] });
+    const option = polarAngleOption(r) as Loose;
+    const rim = option.radiusAxis.max;
+    const [fill, first, last] = good(option, 0).children;
+    expect(fill.shape.points).toEqual([
+      [rim, 315],
+      [rim, 360],
+      [rim, 0],
+      [rim, 45],
+      [r.angle_energy[1], 45],
+      [r.angle_energy[0], 0],
+      [r.angle_energy[8], 360],
+      [r.angle_energy[7], 315],
+    ]);
+    expect(first.shape.points).toEqual([
+      [r.angle_energy[7], 315],
+      [rim, 315],
+    ]);
+    expect(last.shape.points).toEqual([
+      [r.angle_energy[1], 45],
+      [rim, 45],
+    ]);
+  });
+
   it("keeps a zone that ends past the grid on the grid", () => {
     const r = vibrationsResult({ good_angles: [{ start: 7, end: 9, energy: 1 }] });
     const [fill] = good(polarAngleOption(r) as Loose, 0).children;

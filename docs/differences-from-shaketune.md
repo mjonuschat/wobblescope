@@ -239,6 +239,16 @@ two sides move in opposite ways, Shake&Tune produces no usable number for it, so
 reads as not available. Wobblescope shows 0% for that case instead: the two sides are as
 unlike as they can be. The figure always stays between 0% and 100%.
 
+### Why is a good angle range that crosses 0 degrees shown as one range?
+
+Shake&Tune counts 0 degrees and 360 degrees as two separate directions, even though they
+point the same way. A quiet stretch that crosses that point shows as two ranges, one at the
+end of the circle and one at the start.
+
+Wobblescope counts each direction once. A quiet stretch that crosses 0 degrees shows as one
+range, for example "350 to 10 degrees". The angles in between are the quietest directions to
+move in, just as with any other good angle range.
+
 ### Can I measure more directions than the two motor directions?
 
 Shake&Tune measures the two motor directions and computes every other angle from them.

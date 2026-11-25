@@ -67,6 +67,13 @@ describe("the vibrations summary", () => {
     expect(row.textContent).toContain("20.0");
   });
 
+  it("shows_a_good_angle_range_that_wraps_across_zero_degrees_as_one_range", () => {
+    render(<GoodAngleRanges result={vibrationsResult({ good_angles: [{ start: 7, end: 2, energy: 20 }] })} />);
+    const angles = screen.getByText("Good angle ranges").closest("section") as HTMLElement;
+    const row = within(angles).getAllByRole("row")[1];
+    expect(row.textContent).toContain("315 to 45");
+  });
+
   it("says_so_when_there_are_no_good_ranges", () => {
     render(
       <>

@@ -11,7 +11,7 @@ fn params() -> VibrationsParams {
 }
 
 fn grid(seed: f64) -> Grid {
-    let angles: Vec<f64> = (0..720).map(|i| i as f64 * 360.0 / 719.0).collect();
+    let angles: Vec<f64> = (0..720).map(|i| i as f64 * 360.0 / 720.0).collect();
     let speeds: Vec<f64> = (0..12).map(|i| 20.0 + i as f64 * 5.0).collect();
     let data = (0..720)
         .map(|a| {

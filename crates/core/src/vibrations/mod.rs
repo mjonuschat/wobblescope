@@ -18,7 +18,7 @@ pub use analysis::{
 pub use correct::{Measured, corrected_grid, corrected_value};
 pub use grid::{
     EnergyByAngleSpeed, Grid, Kinematics, Model, SpeedCurves, angle_powers, direction_speed_grid,
-    speed_powers, symmetry, symmetry_as_reference,
+    direction_speed_grid_as_reference, speed_powers, symmetry, symmetry_as_reference,
 };
 pub use holdout::{HoldoutScore, holdout_scores, median};
 pub use motor::{PsdByAngleSpeed, motor_profiles, motor_profiles_by_angle};
@@ -26,5 +26,5 @@ pub use steps::{StepInput, StepPsd, step_psds};
 pub use worst::worst_case;
 pub use zones::{
     Zone, filter_and_split_zones, filter_and_split_zones_as_reference, low_energy_zones,
-    low_energy_zones_as_reference,
+    low_energy_zones_as_reference, low_energy_zones_circular,
 };

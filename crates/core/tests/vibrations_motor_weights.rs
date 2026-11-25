@@ -31,7 +31,7 @@ fn psds() -> PsdByAngleSpeed {
 }
 
 fn row_of(angle: f64) -> usize {
-    (angle / 360.0 * (ROWS - 1) as f64).round() as usize
+    (angle / 360.0 * ROWS as f64).round() as usize
 }
 
 fn energy_with(rows: &[(usize, f64)]) -> Vec<f64> {

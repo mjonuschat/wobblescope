@@ -10,7 +10,8 @@ const MIN_ZONE_WIDTH: usize = 2;
 pub struct Zone {
     pub start: usize,
     /// Index one past the last sample of the zone, so a zone that runs to the end of the data
-    /// ends at the length of the data.
+    /// ends at the length of the data. In a zone that wraps across the end of a circular curve it
+    /// is in the first part of the curve, before `start`.
     pub end: usize,
     /// Mean of the samples from `start` up to but not including `end`, as a percentage of the
     /// curve's maximum.
@@ -39,13 +40,7 @@ pub fn low_energy_zones_as_reference(power: &[f64], threshold: f64) -> Vec<Zone>
     zones_below(power, threshold, true)
 }
 
-fn zones_below(power: &[f64], threshold: f64, reference: bool) -> Vec<Zone> {
-    if power.is_empty() {
-        return Vec::new();
-    }
-    let max = power.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    let limit = quiet_limit(power, threshold);
-
+fn valleys_below(power: &[f64], limit: f64, reference: bool) -> Vec<(usize, usize)> {
     let mut valleys: Vec<(usize, usize)> = Vec::new();
     let mut start = None;
     for (i, value) in power.iter().enumerate() {
@@ -68,22 +63,70 @@ fn zones_below(power: &[f64], threshold: f64, reference: bool) -> Vec<Zone> {
             },
         ));
     }
+    valleys
+}
 
-    let mut zones: Vec<Zone> = valleys
+fn zone_of(power: &[f64], max: f64, start: usize, end: usize) -> Option<Zone> {
+    let slice = &power[start..end];
+    let zone_mean = slice.iter().sum::<f64>() / slice.len() as f64;
+    (!zone_mean.is_nan()).then(|| Zone {
+        start,
+        end,
+        energy: zone_mean / max * 100.0,
+    })
+}
+
+fn zones_below(power: &[f64], threshold: f64, reference: bool) -> Vec<Zone> {
+    if power.is_empty() {
+        return Vec::new();
+    }
+    let max = power.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let limit = quiet_limit(power, threshold);
+    let mut zones: Vec<Zone> = valleys_below(power, limit, reference)
         .into_iter()
-        .filter_map(|(start, end)| {
-            if !reference && end - start < MIN_ZONE_WIDTH {
-                return None;
-            }
-            let slice = &power[start..end];
-            let zone_mean = slice.iter().sum::<f64>() / slice.len() as f64;
-            (!zone_mean.is_nan()).then(|| Zone {
-                start,
-                end,
-                energy: zone_mean / max * 100.0,
-            })
-        })
+        .filter(|(start, end)| reference || end - start >= MIN_ZONE_WIDTH)
+        .filter_map(|(start, end)| zone_of(power, max, start, end))
         .collect();
+    zones.sort_by(|a, b| a.energy.total_cmp(&b.energy));
+    zones
+}
+
+/// [`low_energy_zones`] on a circular curve, where the last sample sits next to the first.
+///
+/// A quiet stretch that runs across the seam is one zone: its `start` is in the last part of the
+/// curve and its `end` in the first, so `end` is before `start`. Its energy is the mean of the
+/// samples from `start` to the end of the curve and from the start of the curve up to `end`. A
+/// curve quiet everywhere stays the one zone [`low_energy_zones`] gives.
+pub fn low_energy_zones_circular(power: &[f64], threshold: f64) -> Vec<Zone> {
+    let max = power.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let limit = quiet_limit(power, threshold);
+    let valleys = valleys_below(power, limit, false);
+    let wraps =
+        valleys.len() >= 2 && valleys[0].0 == 0 && valleys[valleys.len() - 1].1 == power.len();
+    let mut zones: Vec<Zone> = Vec::new();
+    let inner = if wraps {
+        let (last_start, _) = valleys[valleys.len() - 1];
+        let first_end = valleys[0].1;
+        let sum: f64 =
+            power[last_start..].iter().sum::<f64>() + power[..first_end].iter().sum::<f64>();
+        let mean = sum / (power.len() - last_start + first_end) as f64;
+        if !mean.is_nan() {
+            zones.push(Zone {
+                start: last_start,
+                end: first_end,
+                energy: mean / max * 100.0,
+            });
+        }
+        &valleys[1..valleys.len() - 1]
+    } else {
+        &valleys[..]
+    };
+    zones.extend(
+        inner
+            .iter()
+            .filter(|(start, end)| end - start >= MIN_ZONE_WIDTH)
+            .filter_map(|&(start, end)| zone_of(power, max, start, end)),
+    );
     zones.sort_by(|a, b| a.energy.total_cmp(&b.energy));
     zones
 }
@@ -264,6 +307,32 @@ mod tests {
         let reference = filter_and_split_zones_as_reference(&speeds, &[zone], &[(5.0, 5)], 3);
         assert_eq!(reference.len(), 2);
         assert_eq!((reference[1].start, reference[1].end), (9, 10));
+    }
+
+    #[test]
+    fn a_quiet_stretch_across_the_seam_is_one_wrapping_zone() {
+        let power = [1.0, 1.0, 1.0, 5.0, 5.0, 5.0, 5.0, 1.0, 1.0];
+        let zones = low_energy_zones_circular(&power, 0.1);
+        assert_eq!(zones.len(), 1);
+        assert_eq!((zones[0].start, zones[0].end), (7, 3));
+        // The mean of the five quiet samples, as a percentage of the maximum.
+        assert!((zones[0].energy - 20.0).abs() < 1e-9, "{}", zones[0].energy);
+        assert_eq!(low_energy_zones(&power, 0.1).len(), 2);
+    }
+
+    #[test]
+    fn circular_zones_without_a_seam_crossing_match_the_linear_ones() {
+        let power = [5.0, 1.0, 1.0, 5.0, 5.0, 5.0, 5.0, 1.0, 1.0, 5.0];
+        assert_eq!(
+            low_energy_zones_circular(&power, 0.1),
+            low_energy_zones(&power, 0.1)
+        );
+        let flat = [2.0; 9];
+        assert_eq!(
+            low_energy_zones_circular(&flat, 1.1),
+            low_energy_zones(&flat, 1.1)
+        );
+        assert!(low_energy_zones_circular(&[], 0.7).is_empty());
     }
 
     #[test]

@@ -251,17 +251,23 @@ export function polarAngleOption(result: VibrationsResult, theme: ChartTheme = D
         const [x, y] = api.coord([r, angle]);
         return [x, y];
       };
-      const outer: number[][] = [];
-      const inner: number[][] = [];
-      for (let i = start; i <= end; i += 1) outer.push(point(rim, result.angles[i]));
-      for (let i = end; i >= start; i -= 1) inner.push(point(result.angle_energy[i], result.angles[i]));
+      // A zone that wraps across 0 degrees has its end before its start.
+      const indices: number[] = [];
+      if (end >= start) {
+        for (let i = start; i <= end; i += 1) indices.push(i);
+      } else {
+        for (let i = start; i < last; i += 1) indices.push(i);
+        for (let i = 0; i <= end; i += 1) indices.push(i);
+      }
+      const outer = indices.map((i) => point(rim, result.angles[i]));
+      const inner = [...indices].reverse().map((i) => point(result.angle_energy[i], result.angles[i]));
       const edge = (i: number) => ({
         type: "polyline",
         shape: { points: [point(result.angle_energy[i], result.angles[i]), point(rim, result.angles[i])] },
         style: { stroke: theme.danger, lineWidth: 1.5, lineDash: [2, 3], fill: "none" },
       });
       // The badge of the summary table row, in the middle of the band.
-      const middle = Math.round((start + end) / 2);
+      const middle = indices[Math.floor(indices.length / 2)] ?? start;
       const [x, y] = point((result.angle_energy[middle] + rim) / 2, result.angles[middle]);
       return {
         type: "group",
@@ -367,7 +373,7 @@ export function polarHeatmapOption(
       const radius = Math.hypot(dx, dy) / half;
       if (radius > 1) return null;
       const turn = (Math.atan2(dy, dx) + 2 * Math.PI) % (2 * Math.PI);
-      const row = Math.min(rows - 1, Math.round((turn / (2 * Math.PI)) * (rows - 1)));
+      const row = Math.min(rows - 1, Math.floor((turn / (2 * Math.PI)) * rows));
       // The radius axis starts at 0 mm/s, below the slowest measured speed, which the centre takes.
       const column = Math.max(0, Math.min(columns - 1, Math.round((radius * speedMax - speedMin) / speedStep)));
       return logs[row][column];
@@ -595,8 +601,8 @@ export function angularProfilesOption(
       type: "line",
       showSymbol: false,
       ...(hasStep ? { lineStyle: { type: "dashed" } } : {}),
-      // The rows are linspace(0, 360, n), a step of 360 / (n - 1) that is not exactly 0.5 degrees, so
-      // an angle such as 22.5 rarely has a row of its own and the nearest row stands in for it.
+      // The rows run every half degree from 0, so the preset angles have a row of their own; the
+      // nearest row stands in for any other result.
       data: fromGrid(angle),
     };
   });

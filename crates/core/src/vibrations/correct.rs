@@ -4,10 +4,9 @@
 //! scales it by a ratio, shifted by a small constant so a zero or tiny model cannot blow it up,
 //! and the ratio is interpolated across angle between the measured angles. The result is a
 //! continuous function equal to the measurement at every measured angle and speed. The grid is
-//! its sampling at the model's rows, so no row is forced to a measurement: a row lies within a
-//! quarter of a degree of a measured angle, not on it.
+//! its sampling at the model's rows.
 
-use super::grid::{Grid, Model, interpolated, row_angles};
+use super::grid::{Grid, Model, interpolated, row_angles, row_angles_as_reference};
 use crate::error::CoreError;
 
 /// Share of the largest energy of the chip that is added to model and measurement before their
@@ -170,8 +169,28 @@ pub fn corrected_grid(
     extras: &[Measured],
     motor: &[Measured],
 ) -> Result<Grid, CoreError> {
+    corrected_grid_at_angles(model, extras, motor, row_angles())
+}
+
+/// [`corrected_grid`] sampled at the angles Shake&Tune samples.
+///
+/// # Errors
+/// As [`corrected_value`].
+pub(crate) fn corrected_grid_as_reference(
+    model: &Model,
+    extras: &[Measured],
+    motor: &[Measured],
+) -> Result<Grid, CoreError> {
+    corrected_grid_at_angles(model, extras, motor, row_angles_as_reference())
+}
+
+fn corrected_grid_at_angles(
+    model: &Model,
+    extras: &[Measured],
+    motor: &[Measured],
+    angles: Vec<f64>,
+) -> Result<Grid, CoreError> {
     let correction = Correction::new(model, extras, motor)?;
-    let angles = row_angles();
     let speeds = model.speed_axis();
     let data = angles
         .iter()
@@ -257,7 +276,7 @@ mod tests {
             );
         }
         let grid = corrected_grid(&model, extras, &motor(&model)).unwrap();
-        assert!(![15.0, 22.5, 30.0].iter().any(|a| grid.angles.contains(a)));
+        assert_eq!(grid.angles, row_angles());
     }
 
     #[test]

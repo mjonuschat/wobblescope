@@ -3,16 +3,16 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::correct::{Measured, corrected_grid};
+use super::correct::{Measured, corrected_grid, corrected_grid_as_reference};
 use super::grid::{
-    EnergyByAngleSpeed, Grid, Kinematics, Model, angle_powers, direction_speed_grid, speed_powers,
-    symmetry, symmetry_as_reference,
+    EnergyByAngleSpeed, Grid, Kinematics, Model, angle_powers, direction_speed_grid,
+    direction_speed_grid_as_reference, speed_powers, symmetry, symmetry_as_reference,
 };
 use super::motor::{PsdByAngleSpeed, motor_profiles, motor_profiles_by_angle};
 use super::steps::{StepInput, step_psds};
 use super::zones::{
     Zone, filter_and_split_zones, filter_and_split_zones_as_reference, low_energy_zones,
-    low_energy_zones_as_reference,
+    low_energy_zones_as_reference, low_energy_zones_circular,
 };
 use crate::CORE_VERSION;
 use crate::error::CoreError;
@@ -166,7 +166,11 @@ pub(crate) fn derive(grid: &Grid, kinematics: Kinematics, reference: bool) -> Vi
         &peak_speed_indices,
         deletion_range,
     );
-    let good_angles = low_zones(&angle_energy, GOOD_ANGLES_THRESHOLD);
+    let good_angles = if reference {
+        low_zones(&angle_energy, GOOD_ANGLES_THRESHOLD)
+    } else {
+        low_energy_zones_circular(&angle_energy, GOOD_ANGLES_THRESHOLD)
+    };
     let symmetry_value = if reference {
         symmetry_as_reference(grid, main)
     } else {
@@ -268,7 +272,8 @@ pub fn analyze_chip(
     analyze(steps, p, false)
 }
 
-/// [`analyze_chip`] with Shake&Tune's motor weights, symmetry and zone bounds. For the tests that
+/// [`analyze_chip`] as Shake&Tune computes it: its angle grid, its good angle ranges and zone
+/// bounds, and the motor profile weighted as it weighs it, symmetry included. For the tests that
 /// compare the numbers with its own; the app does not use it.
 ///
 /// # Errors
@@ -327,12 +332,20 @@ fn analyze(
         .cloned()
         .collect();
 
-    let model_grid = direction_speed_grid(&motor_energy, p.kinematics, main);
+    let model_grid = if reference {
+        direction_speed_grid_as_reference(&motor_energy, p.kinematics, main)
+    } else {
+        direction_speed_grid(&motor_energy, p.kinematics, main)
+    };
     let mut result = if extras.is_empty() {
         derive(&model_grid, p.kinematics, reference)
     } else {
         let model = Model::new(&motor_energy, p.kinematics, main);
-        let corrected = corrected_grid(&model, &extras, &motor)?;
+        let corrected = if reference {
+            corrected_grid_as_reference(&model, &extras, &motor)?
+        } else {
+            corrected_grid(&model, &extras, &motor)?
+        };
         check_usable_grid(&corrected)?;
         let corrected_result = derive(&corrected, p.kinematics, reference);
         check_usable_figures(&corrected_result)?;
@@ -380,7 +393,7 @@ mod tests {
 
     fn usable() -> VibrationsResult {
         let speeds = linspace(20.0, 60.0, 12);
-        let angles = linspace(0.0, 360.0, 720);
+        let angles = (0..720).map(|i| i as f64 * 0.5).collect();
         let data = (0..720)
             .map(|a| {
                 (0..12)

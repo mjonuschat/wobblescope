@@ -40,7 +40,7 @@ impl Kinematics {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Grid {
-    /// 720 angles in degrees from 0 to 360.
+    /// 720 angles in degrees from 0 up to but not including 360.
     pub angles: Vec<f64>,
     /// `6 * N` speeds in mm/s from the lowest to the highest measured one, for `N` measured speeds.
     pub speeds: Vec<f64>,
@@ -140,19 +140,44 @@ impl Model {
     }
 }
 
-/// The 720 angles of the grid in degrees, `linspace(0, 360, 720)`, which contains both 0 and 360.
 pub(crate) fn row_angles() -> Vec<f64> {
+    (0..ANGLE_COUNT)
+        .map(|i| i as f64 * 360.0 / ANGLE_COUNT as f64)
+        .collect()
+}
+
+/// The grid angles as Shake&Tune samples them: `linspace(0, 360, 720)`, which contains both 0
+/// and 360.
+pub(crate) fn row_angles_as_reference() -> Vec<f64> {
     linspace(0.0, 360.0, ANGLE_COUNT)
 }
 
 /// Projects the energy measured on the two motor directions onto every direction of travel: the
 /// [`Model`] sampled at 720 angles and `6 * N` speeds.
 ///
-/// The angles are `linspace(0, 360, 720)`, which contains both 0 and 360, so the first row equals
-/// the last and the step is 0.5007 degrees.
+/// The angles run every half degree from 0 up to but not including 360, so no direction is
+/// sampled twice.
 pub fn direction_speed_grid(energy: &EnergyByAngleSpeed, k: Kinematics, main: [f64; 2]) -> Grid {
+    grid_at_angles(energy, k, main, row_angles())
+}
+
+/// [`direction_speed_grid`] with the angles Shake&Tune samples. For the tests that compare the
+/// numbers with its own; the app does not use it.
+pub fn direction_speed_grid_as_reference(
+    energy: &EnergyByAngleSpeed,
+    k: Kinematics,
+    main: [f64; 2],
+) -> Grid {
+    grid_at_angles(energy, k, main, row_angles_as_reference())
+}
+
+fn grid_at_angles(
+    energy: &EnergyByAngleSpeed,
+    k: Kinematics,
+    main: [f64; 2],
+    angles: Vec<f64>,
+) -> Grid {
     let model = Model::new(energy, k, main);
-    let angles = row_angles();
     let speeds = model.speed_axis();
     let data = angles
         .iter()
@@ -176,8 +201,7 @@ pub fn direction_speed_grid(energy: &EnergyByAngleSpeed, k: Kinematics, main: [f
 /// spacing), smoothed with a moving average of 15 rows.
 ///
 /// For the grid to read as circular, 9 rows from each end are copied to the other before the
-/// average and cut off after it. The grid holds both 0 and 360 degrees, so the copies repeat that
-/// row.
+/// average and cut off after it, so each end is smoothed with the rows across 0 degrees.
 pub fn angle_powers(grid: &Grid) -> Vec<f64> {
     let powers: Vec<f64> = grid
         .data
@@ -357,6 +381,25 @@ mod tests {
     #[test]
     fn symmetry_as_reference_of_anticorrelated_grid_is_nan() {
         assert!(symmetry_as_reference(&anticorrelated_grid(), [0.0, 90.0]).is_nan());
+    }
+
+    #[test]
+    fn row_angles_run_every_half_degree_without_repeating_zero() {
+        let angles = row_angles();
+        assert_eq!(angles.len(), ANGLE_COUNT);
+        assert_eq!(angles[0], 0.0);
+        assert_eq!(angles[1], 0.5);
+        assert_eq!(*angles.last().unwrap(), 359.5);
+        assert!(angles.windows(2).all(|w| w[1] - w[0] == 0.5));
+    }
+
+    #[test]
+    fn reference_row_angles_contain_both_zero_and_360() {
+        let angles = row_angles_as_reference();
+        assert_eq!(angles.len(), ANGLE_COUNT);
+        assert_eq!(angles[0], 0.0);
+        assert_eq!(*angles.last().unwrap(), 360.0);
+        assert!((angles[1] - 360.0 / 719.0).abs() < 1e-12);
     }
 
     #[test]

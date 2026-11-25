@@ -6,7 +6,8 @@
 export type Zone = { start: number, 
 /**
  * Index one past the last sample of the zone, so a zone that runs to the end of the data
- * ends at the length of the data.
+ * ends at the length of the data. In a zone that wraps across the end of a circular curve it
+ * is in the first part of the curve, before `start`.
  */
 end: number, 
 /**
