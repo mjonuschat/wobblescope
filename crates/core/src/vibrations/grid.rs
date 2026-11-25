@@ -266,14 +266,26 @@ fn corrcoef(x: &[f64], y: &[f64]) -> f64 {
 }
 
 /// How alike the grid looks on the two sides of the midpoint of the two motor angles, as a score
-/// of 10 to 100: `100 * correlation^0.75 + 10`.
+/// of 0 to 100: `100 * correlation^0.75 + 10`, clipped to that range.
 ///
 /// The two sections are the quarter turn (180 rows) before the midpoint and the one after it, in
-/// the same order, so one is the other rotated by 90 degrees and not mirrored. The score is
-/// capped at 100 but never raised to 0, because Shake&Tune calls `np.clip(0, 100, x)` with its
-/// arguments in the wrong order. An anti-correlated grid raises a negative number to a fractional
-/// power and gives NaN. Both are reproduced.
+/// the same order, so one is the other rotated by 90 degrees and not mirrored. A negative
+/// correlation scores 0. A flat section gives no correlation and the score is NaN.
 pub fn symmetry(grid: &Grid, main: [f64; 2]) -> f64 {
+    score(grid, main, false)
+}
+
+/// [`symmetry`] as Shake&Tune computes it. For the tests that compare the numbers with its
+/// own; the app does not use it.
+///
+/// The score is capped at 100 but never raised to 0, because Shake&Tune calls
+/// `np.clip(0, 100, x)` with its arguments in the wrong order. An anti-correlated grid raises
+/// a negative number to a fractional power and gives NaN.
+pub fn symmetry_as_reference(grid: &Grid, main: [f64; 2]) -> f64 {
+    score(grid, main, true)
+}
+
+fn score(grid: &Grid, main: [f64; 2], reference: bool) -> f64 {
     let total = grid.angles.len();
     let half = total / 2;
     let extended: Vec<&Vec<f64>> = grid.data[total - half..].iter().chain(&grid.data).collect();
@@ -285,11 +297,21 @@ pub fn symmetry(grid: &Grid, main: [f64; 2]) -> f64 {
     };
     let first = flatten(&extended[split - segment..split]);
     let second = flatten(&extended[split..split + segment]);
-    let biased = 100.0 * corrcoef(&first, &second).powf(0.75) + 10.0;
-    if biased.is_nan() {
+    let correlation = corrcoef(&first, &second);
+    if !reference && correlation < 0.0 {
+        return 0.0;
+    }
+    let biased = 100.0 * correlation.powf(0.75) + 10.0;
+    if reference {
+        if biased.is_nan() {
+            biased
+        } else {
+            biased.min(100.0)
+        }
+    } else if biased.is_nan() {
         biased
     } else {
-        biased.min(100.0)
+        biased.clamp(0.0, 100.0)
     }
 }
 
@@ -297,21 +319,44 @@ pub fn symmetry(grid: &Grid, main: [f64; 2]) -> f64 {
 mod tests {
     use super::*;
 
-    #[test]
-    fn symmetry_of_anticorrelated_grid_is_not_nan() {
+    fn anticorrelated_grid() -> Grid {
         // Section one is 0..180 down the rows, section two is its negation: correlation -1.
         let mut data = vec![vec![0.0]; ANGLE_COUNT];
         for k in 0..180 {
             data[(630 + k) % ANGLE_COUNT][0] = k as f64;
             data[90 + k][0] = -(k as f64);
         }
+        Grid {
+            angles: linspace(0.0, 360.0, ANGLE_COUNT),
+            speeds: vec![1.0],
+            data,
+        }
+    }
+
+    #[test]
+    fn symmetry_of_anticorrelated_grid_is_not_nan() {
+        assert_eq!(symmetry(&anticorrelated_grid(), [0.0, 90.0]), 0.0);
+    }
+
+    #[test]
+    fn symmetry_is_clipped_to_100() {
+        let mut data = vec![vec![0.0]; ANGLE_COUNT];
+        for k in 0..180 {
+            data[(630 + k) % ANGLE_COUNT][0] = k as f64;
+            data[90 + k][0] = k as f64;
+        }
         let grid = Grid {
             angles: linspace(0.0, 360.0, ANGLE_COUNT),
             speeds: vec![1.0],
             data,
         };
-        // Shake&Tune returns NaN here, and so does the port.
-        assert!(symmetry(&grid, [0.0, 90.0]).is_nan());
+        assert_eq!(symmetry(&grid, [0.0, 90.0]), 100.0);
+        assert_eq!(symmetry_as_reference(&grid, [0.0, 90.0]), 100.0);
+    }
+
+    #[test]
+    fn symmetry_as_reference_of_anticorrelated_grid_is_nan() {
+        assert!(symmetry_as_reference(&anticorrelated_grid(), [0.0, 90.0]).is_nan());
     }
 
     #[test]

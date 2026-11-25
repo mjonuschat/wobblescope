@@ -18,7 +18,7 @@ pub use analysis::{
 pub use correct::{Measured, corrected_grid, corrected_value};
 pub use grid::{
     EnergyByAngleSpeed, Grid, Kinematics, Model, SpeedCurves, angle_powers, direction_speed_grid,
-    speed_powers, symmetry,
+    speed_powers, symmetry, symmetry_as_reference,
 };
 pub use holdout::{HoldoutScore, holdout_scores, median};
 pub use motor::{PsdByAngleSpeed, motor_profiles, motor_profiles_by_angle};

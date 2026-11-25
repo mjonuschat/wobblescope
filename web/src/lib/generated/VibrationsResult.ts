@@ -30,7 +30,7 @@ peaks: Array<number>,
  */
 peak_speeds: Array<number>, good_speeds: Array<Zone>, good_angles: Array<Zone>, 
 /**
- * Symmetry score. `None` when Shake&Tune's value is NaN.
+ * Symmetry score. `None` when it cannot be scored.
  */
 symmetry: number | null, 
 /**

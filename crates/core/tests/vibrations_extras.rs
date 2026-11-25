@@ -4,6 +4,7 @@ use wobblescope_core::RawSamples;
 use wobblescope_core::vibrations::{
     EnergyByAngleSpeed, Kinematics, Model, StepInput, VibrationsParams, VibrationsResult,
     analyze_chip, angle_powers, direction_speed_grid, speed_powers, step_psds, symmetry,
+    symmetry_as_reference,
 };
 
 const SPEEDS: [f64; 5] = [20.0, 30.0, 40.0, 50.0, 60.0];
@@ -165,14 +166,15 @@ fn amplitude_for(target: f64) -> f64 {
 }
 
 #[test]
-fn a_corrected_grid_with_nan_symmetry_succeeds_with_symmetry_none() {
+fn a_corrected_grid_with_anticorrelated_symmetry_scores_zero() {
     let motor = steps(&MAIN, ramps);
     let motor_energy = energy_of(&motor);
     let plain = direction_speed_grid(&motor_energy, Kinematics::Cartesian, MAIN);
     assert!(
-        symmetry(&plain, MAIN).is_nan(),
-        "the fixture needs a NaN symmetry"
+        symmetry_as_reference(&plain, MAIN).is_nan(),
+        "the fixture needs a NaN reference symmetry"
     );
+    assert_eq!(symmetry(&plain, MAIN), 0.0);
     // Extras that measure what the model predicts leave the shape of the grid alone.
     let model = Model::new(&motor_energy, Kinematics::Cartesian, MAIN);
     let mut all = motor;
@@ -180,7 +182,7 @@ fn a_corrected_grid_with_nan_symmetry_succeeds_with_symmetry_none() {
         amplitude_for(model.value(angle, speed))
     }));
     let got: VibrationsResult = analyze_chip(&all, &params()).unwrap();
-    assert_eq!(got.symmetry, None);
+    assert_eq!(got.symmetry, Some(0.0));
     assert_eq!(got.grid.len(), 720);
 }
 

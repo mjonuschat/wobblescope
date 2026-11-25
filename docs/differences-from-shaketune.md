@@ -212,6 +212,13 @@ energy the printer shows at that angle. A lookup mistake makes it read the energ
 angle. Wobblescope reads it at each motor's own angle. The resonance frequency stays the same on
 the recordings tested, and the damping ratio moves a little.
 
+### Why does the symmetry figure show 0% when Shake&Tune shows nothing?
+
+The symmetry figure compares the vibration pattern on the two sides of the motors. When the
+two sides move in opposite ways, Shake&Tune produces no usable number for it, so the figure
+reads as not available. Wobblescope shows 0% for that case instead: the two sides are as
+unlike as they can be. The figure always stays between 0% and 100%.
+
 ### Can I measure more directions than the two motor directions?
 
 Shake&Tune measures the two motor directions and computes every other angle from them.

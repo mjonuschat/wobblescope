@@ -58,7 +58,7 @@ pub fn worst_case(
             }
         }
     }
-    let mut result = derive(&worst, p.kinematics);
+    let mut result = derive(&worst, p.kinematics, false);
     result.measured = common_measured(chips);
     Some(result)
 }

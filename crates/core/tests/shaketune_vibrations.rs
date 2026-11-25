@@ -11,7 +11,7 @@ use wobblescope_core::vibrations::{
     EnergyByAngleSpeed, Kinematics, PsdByAngleSpeed, StepInput, VibrationsParams, Zone,
     analyze_chip, analyze_chip_as_reference, angle_powers, direction_speed_grid,
     estimate_damping_above, filter_and_split_zones, low_energy_zones, motor_profiles, speed_powers,
-    step_psds, symmetry,
+    step_psds, symmetry_as_reference,
 };
 
 parity_test! {
@@ -232,7 +232,7 @@ parity_test! {
 parity_test! {
     fn symmetry_matches() {
         for (name, fixture) in fixtures() {
-            let got = symmetry(&grid(&fixture), main_angles(&fixture));
+            let got = symmetry_as_reference(&grid(&fixture), main_angles(&fixture));
             close(&format!("{name} symmetry"), got, fixture.symmetry_factor);
         }
     }

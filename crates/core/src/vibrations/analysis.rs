@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use super::correct::{Measured, corrected_grid};
 use super::grid::{
     EnergyByAngleSpeed, Grid, Kinematics, Model, angle_powers, direction_speed_grid, speed_powers,
-    symmetry,
+    symmetry, symmetry_as_reference,
 };
 use super::motor::{PsdByAngleSpeed, motor_profiles, motor_profiles_by_angle};
 use super::steps::{StepInput, step_psds};
@@ -105,7 +105,7 @@ pub struct VibrationsResult {
     pub peak_speeds: Vec<f64>,
     pub good_speeds: Vec<Zone>,
     pub good_angles: Vec<Zone>,
-    /// Symmetry score. `None` when Shake&Tune's value is NaN.
+    /// Symmetry score. `None` when it cannot be scored.
     pub symmetry: Option<f64>,
     /// The motor profile. `None` for a worst case and when no resonance can be found.
     pub motor: Option<MotorResult>,
@@ -120,7 +120,7 @@ pub struct VibrationsResult {
 ///
 /// The grid must have at least two speeds, as the speed step is read from the first two. Both
 /// callers check this before they call.
-pub(crate) fn derive(grid: &Grid, kinematics: Kinematics) -> VibrationsResult {
+pub(crate) fn derive(grid: &Grid, kinematics: Kinematics, reference: bool) -> VibrationsResult {
     debug_assert!(grid.speeds.len() >= 2, "callers check for two speeds");
     let main = kinematics.main_angles();
     let angle_energy = angle_powers(grid);
@@ -152,7 +152,12 @@ pub(crate) fn derive(grid: &Grid, kinematics: Kinematics) -> VibrationsResult {
         deletion_range,
     );
     let good_angles = low_energy_zones(&angle_energy, GOOD_ANGLES_THRESHOLD);
-    let symmetry = Some(symmetry(grid, main)).filter(|s| !s.is_nan());
+    let symmetry_value = if reference {
+        symmetry_as_reference(grid, main)
+    } else {
+        symmetry(grid, main)
+    };
+    let symmetry = Some(symmetry_value).filter(|s| !s.is_nan());
 
     VibrationsResult {
         steps: Vec::new(),
@@ -248,8 +253,8 @@ pub fn analyze_chip(
     analyze(steps, p, false)
 }
 
-/// [`analyze_chip`] with the motor profile weighted as Shake&Tune weighs it. For the tests that
-/// compare the numbers with its own; the app does not use it.
+/// [`analyze_chip`] as Shake&Tune computes it, motor weights and symmetry included. For the
+/// tests that compare the numbers with its own; the app does not use it.
 ///
 /// # Errors
 /// As [`analyze_chip`].
@@ -263,7 +268,7 @@ pub fn analyze_chip_as_reference(
 fn analyze(
     steps: &[StepInput],
     p: &VibrationsParams,
-    reference_weights: bool,
+    reference: bool,
 ) -> Result<VibrationsResult, CoreError> {
     let (freqs, step_psds) = step_psds(steps, p.max_freq)?;
     let main = p.kinematics.main_angles();
@@ -309,18 +314,18 @@ fn analyze(
 
     let model_grid = direction_speed_grid(&motor_energy, p.kinematics, main);
     let mut result = if extras.is_empty() {
-        derive(&model_grid, p.kinematics)
+        derive(&model_grid, p.kinematics, reference)
     } else {
         let model = Model::new(&motor_energy, p.kinematics, main);
         let corrected = corrected_grid(&model, &extras, &motor)?;
         check_usable_grid(&corrected)?;
-        let corrected_result = derive(&corrected, p.kinematics);
+        let corrected_result = derive(&corrected, p.kinematics, reference);
         check_usable_figures(&corrected_result)?;
         corrected_result
     };
     // The motor profile is weighted by the model grid's angular energy, extras or not.
     let model_angle_energy = angle_powers(&model_grid);
-    let (profiles, combined) = if reference_weights {
+    let (profiles, combined) = if reference {
         motor_profiles(&freqs, &psds, &model_angle_energy, main)
     } else {
         motor_profiles_by_angle(&freqs, &psds, &model_angle_energy, main)
@@ -375,6 +380,7 @@ mod tests {
                 data,
             },
             Kinematics::Cartesian,
+            false,
         )
     }
 
