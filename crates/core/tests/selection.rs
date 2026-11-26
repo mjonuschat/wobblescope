@@ -416,3 +416,64 @@ fn selection_round_trips_through_json() {
     let json = serde_json::to_string(&s).unwrap();
     assert_eq!(serde_json::from_str::<Selection>(&json).unwrap(), s);
 }
+
+const PROFILES: [Profile; 3] = [Profile::Balanced, Profile::Performance, Profile::Rethonance];
+
+/// Every choice a user can make: Combined, Best Y, a chip both axes have and one they lack.
+fn choices() -> [SourceChoice; 4] {
+    [
+        SourceChoice::Combined,
+        SourceChoice::BestY,
+        SourceChoice::Chip("A".into()),
+        SourceChoice::Chip("Gone".into()),
+    ]
+}
+
+/// Every combination of the axes being present: both, X only, Y only, none.
+fn availabilities() -> [(bool, bool); 4] {
+    [(true, true), (true, false), (false, true), (false, false)]
+}
+
+fn every_selection() -> Vec<(Profile, SourceChoice, (bool, bool), Selection)> {
+    let chips = || vec![chip("A", Some(GOOD), 0.0), chip("B", Some(BAD), 10.0)];
+    let x = analysis(chips(), Some(GOOD), None);
+    let y = analysis(chips(), Some(GOOD), None);
+    let mut all = vec![];
+    for profile in PROFILES {
+        for choice in choices() {
+            for (has_x, has_y) in availabilities() {
+                let s = select(profile, &choice, has_x.then_some(&x), has_y.then_some(&y));
+                all.push((profile, choice.clone(), (has_x, has_y), s));
+            }
+        }
+    }
+    all
+}
+
+#[test]
+fn every_axis_selection_is_either_picked_or_unavailable() {
+    for (profile, choice, present, s) in every_selection() {
+        assert_eq!(s.axes.len(), 2, "{profile:?} {choice:?} {present:?}");
+        for a in &s.axes {
+            let which = format!("{profile:?} {choice:?} {present:?} axis {:?}", a.axis);
+            assert_eq!(a.pick.is_some(), a.snippet.is_some(), "{which}");
+            assert_eq!(a.pick.is_some(), a.unavailable.is_none(), "{which}");
+        }
+    }
+}
+
+#[test]
+fn only_best_y_names_a_best_y_chip() {
+    for (profile, choice, present, s) in every_selection() {
+        let which = format!("{profile:?} {choice:?} {present:?}");
+        if choice == SourceChoice::BestY {
+            assert_eq!(
+                s.best_y.is_some(),
+                s.axes.iter().any(|a| a.chip.is_some()),
+                "{which}"
+            );
+        } else {
+            assert_eq!(s.best_y, None, "{which}");
+        }
+    }
+}
