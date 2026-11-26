@@ -36,7 +36,6 @@ interface Props {
   recommendation: Recommendation | null;
   /** What `core` picked for this axis and the `[input_shaper]` lines for it; null while pending. */
   axisSelection: AxisSelection | null;
-  /** True when the selection could not be computed. */
   selectionFailed?: boolean;
   datasetVibrations?: DatasetVibration[];
   probePoints?: ProbePoint[];
@@ -167,10 +166,10 @@ export function RecommendationCard({
   );
   return (
     <Panel title={title}>
-      {recommendation.best_at_search_limit && isBest && (
+      {recommendation.best_at_search_limit && (
         <Alert tone="warning" variant="inline" className="mb-3">
-          The best shaper, {formatHz(best.freq)} Hz, is the highest frequency tried. The real resonance may be higher.
-          Run the test again with a higher end frequency.
+          The best shaper for the lowest vibrations is at the highest frequency tried, {formatHz(best.freq)} Hz. The
+          real resonance may be higher. Run the test again with a higher end frequency.
         </Alert>
       )}
       <Shaper

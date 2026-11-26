@@ -5,7 +5,7 @@ import path from "node:path";
 import type { Direction } from "@/lib/generated/Direction";
 import type { SessionMeta } from "@/lib/generated/SessionMeta";
 import type { WasmModule } from "@/analysis/handler";
-import { config_snippet, initSync, WasmSession } from "../wasm/wobblescope_wasm.js";
+import { config_snippet, initSync, select_recommendation, WasmSession } from "../wasm/wobblescope_wasm.js";
 
 const RATE_HZ = 3200;
 const SAMPLES = 1920;
@@ -14,7 +14,7 @@ const PEAK = 80;
 /** The wasm build, started synchronously so tests run the real analysis. */
 export function realWasm(): WasmModule {
   initSync({ module: readFileSync(path.resolve(import.meta.dirname, "../wasm/wobblescope_wasm_bg.wasm")) });
-  return { WasmSession, config_snippet } as unknown as WasmModule;
+  return { WasmSession, config_snippet, select_recommendation } as unknown as WasmModule;
 }
 
 /** xxHash64 of `bytes` with seed 0; a zstd content checksum is its low 32 bits. */

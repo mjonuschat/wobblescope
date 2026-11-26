@@ -14,12 +14,12 @@ import { parseProfile, PROFILES, setDefaultProfile, useDefaultProfile } from "@/
 import { PreferencesMenu } from "@/ui-kit/PreferencesMenu";
 import { useTheme } from "@/ui-kit/ThemeProvider";
 
-/** The History tabs share one mounted layout, so the sessions and results lists count as one page. */
 const profileOptions = PROFILES.map((profile) => ({
   value: profile,
   label: profile.charAt(0).toUpperCase() + profile.slice(1),
 }));
 
+/** The History tabs share one mounted layout, so the sessions and results lists count as one page. */
 const pageKey = (path: string) => (/^\/(sessions|results)$/.test(path) ? "history" : path);
 
 export function RootLayout() {

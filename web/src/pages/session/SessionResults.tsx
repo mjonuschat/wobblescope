@@ -188,12 +188,13 @@ function Loaded({ id, meta, header }: { id: string; meta: SessionMeta; header: H
   const x = inputOf("X");
   const y = inputOf("Y");
   const { profile, choice, setProfile, setChoice } = useSessionSelection(id);
-  const { selection, pending, error } = useSelection({ profile, choice, x, y });
+  const { selection, pending, error, pendingAxes } = useSelection({ profile, choice, x, y });
   const chips = [
     ...new Set([x, y].flatMap((input) => (input.state === "ready" ? input.analysis.per_chip.map((c) => c.chip) : []))),
   ];
   // While an axis is pending its chips are not known yet, so a stored chip is not called unavailable.
-  if (pending && typeof choice === "object" && !chips.includes(choice.chip)) chips.push(choice.chip);
+  if ((pending || pendingAxes.length > 0) && typeof choice === "object" && !chips.includes(choice.chip))
+    chips.push(choice.chip);
 
   const save =
     axis === null ? null : (
@@ -204,6 +205,7 @@ function Loaded({ id, meta, header }: { id: string; meta: SessionMeta; header: H
         overrides={overrides}
         axes={axes.map((a) => ({ axis: a, result: queryOf(a).data ?? null, failed: queryOf(a).isError }))}
         selection={selection}
+        selectionFailed={error}
       />
     );
   const column = (a: Axis): PairColumn => ({

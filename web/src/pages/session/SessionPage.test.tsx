@@ -619,6 +619,17 @@ describe("the session view", () => {
     expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("tells why Save is disabled when the selection could not be computed", async () => {
+    fake.analyze.mockResolvedValue(result(analysis(), [SNIPPET, null]));
+    fake.select.mockRejectedValue(new Error("worker failed"));
+    serve();
+    renderRoute("/sessions/s1");
+    await screen.findAllByText("Could not compute the recommendation.");
+    fireEvent.focus(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("The recommendation could not be computed.")).toBeTruthy();
+    expect(screen.queryByText("The analysis is not ready.")).toBeNull();
+  });
+
   it("save stays disabled after a fit change until the selection for the new analyses arrives", async () => {
     fake.analyze
       .mockResolvedValueOnce(result(analysis(), [SNIPPET, null]))
@@ -638,6 +649,35 @@ describe("the session view", () => {
     expect(screen.queryByText("No recommendation for this axis.")).toBeNull();
     const next = await fakeSelect(fake.select.mock.calls.at(-1)![0]);
     act(() => release(next));
+    await waitFor(() =>
+      expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false),
+    );
+  });
+
+  it("shows the X recommendation while Y is still analysing", async () => {
+    fake.analyze.mockImplementation((job: { axis: string }) =>
+      job.axis === "Y" ? new Promise(() => {}) : Promise.resolve(result(analysis(), [SNIPPET, null])),
+    );
+    serve();
+    renderRoute("/sessions/s1");
+    expect(await screen.findByText("mzv at 48.2 Hz")).toBeTruthy();
+    expect(screen.queryByText("Choosing the recommendation…")).toBeNull();
+    expect(fake.select).toHaveBeenCalledWith(expect.objectContaining({ y: null }));
+  });
+
+  it("save stays disabled until both axes are done", async () => {
+    let releaseY: (value: AnalysisResult) => void = () => {};
+    fake.analyze.mockImplementation((job: { axis: string }) =>
+      job.axis === "Y"
+        ? new Promise((resolve) => (releaseY = resolve))
+        : Promise.resolve(result(analysis(), [SNIPPET, null])),
+    );
+    serve();
+    renderRoute("/sessions/s1");
+    await screen.findByText("mzv at 48.2 Hz");
+    await waitFor(() => expect(fake.select).toHaveBeenCalled());
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    act(() => releaseY(result(analysis(), [SNIPPET, null])));
     await waitFor(() =>
       expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false),
     );

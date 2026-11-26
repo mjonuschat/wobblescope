@@ -73,6 +73,20 @@ describe("RecommendationCard", () => {
     expect(screen.getByText(/higher end frequency/)).toBeTruthy();
   });
 
+  it("warns about the search limit when the profile picks another shaper", () => {
+    const rec = { ...recommendation(), best_at_search_limit: true };
+    const other = rec.all.find((c) => c.name !== rec.best.name || c.freq !== rec.best.freq)!;
+    render(
+      <RecommendationCard
+        title="t"
+        recommendation={rec}
+        axisSelection={pickOf(rec, null, { pick: { name: other.name, freq: other.freq } })}
+      />,
+    );
+    expect(screen.getByText(/highest frequency tried/)).toBeTruthy();
+    expect(screen.getByText(/higher end frequency/)).toBeTruthy();
+  });
+
   it("shows no warning when the best shaper is inside the range", () => {
     render(
       <RecommendationCard title="t" recommendation={recommendation()} axisSelection={pickOf(recommendation(), null)} />,

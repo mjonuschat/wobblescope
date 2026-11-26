@@ -29,7 +29,6 @@ interface Props {
   selection: Selection | null;
   /** True while an analysis or the selection is being computed. */
   pending: boolean;
-  /** True when the selection could not be computed. */
   selectionFailed?: boolean;
   onOverridesChange?: (overrides: string[]) => void;
   readOnly?: boolean;

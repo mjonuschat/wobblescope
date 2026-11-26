@@ -24,7 +24,7 @@ interface Props {
   pending: boolean;
   /** The message of a failed submit, when there is one. */
   error: string | null;
-  /** Called with the name as typed; an empty name means no label. */
+  /** Called with the trimmed name; an empty name means no label. */
   onSubmit: (name: string) => void;
 }
 

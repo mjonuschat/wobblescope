@@ -27,13 +27,15 @@ interface Props {
   axes: { axis: Axis; result: AnalysisResult | null; failed?: boolean }[];
   /** The profile and chip the user chose with their picks; null while they are being computed. */
   selection: Selection | null;
+  /** True when the selection could not be computed. */
+  selectionFailed?: boolean;
 }
 
 /**
  * A button that asks for a name in a dialog and then saves every axis of the session, as the worker
  * computed them, so the daemon keeps what the user saw.
  */
-export function SaveResultButton({ sessionId, meta, params, overrides, axes, selection }: Props) {
+export function SaveResultButton({ sessionId, meta, params, overrides, axes, selection, selectionFailed }: Props) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [savedKey, setSavedKey] = useState<string | null>(null);
@@ -91,7 +93,13 @@ export function SaveResultButton({ sessionId, meta, params, overrides, axes, sel
     skipped.length > 0
       ? `Saves axis ${body?.axes.map((a) => a.axis).join(", ")} only: the analysis of axis ${skipped.join(", ")} failed.`
       : null;
-  const unavailable = !body ? "The analysis is not ready." : saved ? "This analysis is already saved." : null;
+  const unavailable = !body
+    ? selectionFailed
+      ? "The recommendation could not be computed."
+      : "The analysis is not ready."
+    : saved
+      ? "This analysis is already saved."
+      : null;
   return (
     <>
       <Tooltip>

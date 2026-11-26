@@ -80,7 +80,6 @@ export interface VibrationsJob {
   includeExcluded: boolean;
 }
 
-/** The profile and source whose picks are wanted, with the analysis of each axis. */
 export interface SelectJob {
   profile: Profile;
   choice: SourceChoice;

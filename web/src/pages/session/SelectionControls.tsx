@@ -16,18 +16,15 @@ const PROFILE_LABELS: Record<Profile, string> = {
 interface Props {
   profile: Profile;
   choice: SourceChoice;
-  /** The chips the session offers, by name. */
   chips: string[];
   /** Names the chip behind Best Y once there is one. */
   selection: Selection | null;
   onProfile: (profile: Profile) => void;
   onChoice: (choice: SourceChoice) => void;
   disabled?: boolean;
-  /** True when the selection could not be computed. */
   selectionFailed?: boolean;
 }
 
-/** A choice as the value of a select item. */
 function itemValue(choice: SourceChoice): string {
   return typeof choice === "string" ? choice : `chip:${choice.chip}`;
 }
@@ -36,7 +33,6 @@ function choiceOf(value: string): SourceChoice {
   return value === "combined" || value === "best_y" ? value : { chip: value.slice("chip:".length) };
 }
 
-/** Profile as a segmented group, then Chip as a select. */
 export function SelectionControls({
   profile,
   choice,

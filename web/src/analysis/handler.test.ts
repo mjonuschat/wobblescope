@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { calibrationFile, calibrationMeta, realWasm } from "@/test/calibration";
 import { analysis, beltsAnalysis, defaultParams, spectrogram, twoAxisMeta, vibrationsAnalysis } from "@/test/fixtures";
 import type { Analysis } from "@/lib/generated/Analysis";
+import type { Selection } from "@/lib/generated/Selection";
 import type { SessionMeta } from "@/lib/generated/SessionMeta";
 import type { Spectrogram } from "@/lib/generated/Spectrogram";
 
@@ -292,5 +293,22 @@ describe("the worker handler", () => {
       ["a", "Analysed", "x, y, z"],
       ["b", "Analysed", "y, x, z"],
     ]);
+  });
+
+  it("selects_a_profile_pick_through_the_real_wasm_module", async () => {
+    const handle = createHandler(async () => realWasm());
+    const response = await handle({
+      type: "select",
+      id: 5,
+      profile: "performance",
+      choice: "combined",
+      x: analysis(),
+      y: null,
+    });
+    expect(response).toMatchObject({ type: "selection", id: 5 });
+    const [x, y] = (response as { result: Selection }).result.axes;
+    expect(x.pick).not.toBeNull();
+    expect(x.snippet).toContain(`shaper_type_x: ${x.pick?.name}`);
+    expect(y.unavailable).toBe("no_axis");
   });
 });

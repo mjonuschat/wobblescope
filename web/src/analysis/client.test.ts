@@ -188,6 +188,19 @@ describe("the analysis client", () => {
     await expect(pending).resolves.toEqual(selection);
   });
 
+  it("select resolves while an analysis is still pending", async () => {
+    const { worker, client, job } = setup();
+    void client.analyze(job()).catch(() => {});
+    await flush();
+    const pending = client.select({ profile: "balanced", choice: "combined", x: null, y: null });
+    const request = worker.posted.map((p) => p.message).find((m) => m.type === "select");
+    const selection: Selection = { profile: "balanced", choice: "combined", best_y: null, axes: [] };
+    worker.onmessage?.({
+      data: { type: "selection", id: request!.id, result: selection },
+    } as MessageEvent<WorkerResponse>);
+    await expect(pending).resolves.toEqual(selection);
+  });
+
   it("fetches only the files an axis needs and never a file twice", async () => {
     const { worker, fetchSample, client, job } = setup();
     const a = client.analyze(job());
