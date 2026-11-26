@@ -395,7 +395,7 @@ mod tests {
                 .collect()
         };
         let energy: EnergyByAngleSpeed = vec![(0.0, squares(1.0)), (90.0, squares(2.0))];
-        let model = Model::new(&energy, Kinematics::Cartesian, [0.0, 90.0]);
+        let model = Model::new_as_reference(&energy, Kinematics::Cartesian, [0.0, 90.0]);
         assert!(
             model.value(0.0, 20.0) < 0.0,
             "the fixture needs a negative model"

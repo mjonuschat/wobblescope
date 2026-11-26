@@ -340,10 +340,11 @@ fn analyze(
     let mut result = if extras.is_empty() {
         derive(&model_grid, p.kinematics, reference)
     } else {
-        let model = Model::new(&motor_energy, p.kinematics, main);
         let corrected = if reference {
+            let model = Model::new_as_reference(&motor_energy, p.kinematics, main);
             corrected_grid_as_reference(&model, &extras, &motor)?
         } else {
+            let model = Model::new(&motor_energy, p.kinematics, main);
             corrected_grid(&model, &extras, &motor)?
         };
         check_usable_grid(&corrected)?;

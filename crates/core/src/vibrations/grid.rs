@@ -78,13 +78,35 @@ pub struct Model {
     measured: Vec<f64>,
     /// The energy at each of `measured` for each motor angle, zero where the speed is missing.
     by_main: [Vec<f64>; 2],
+    /// Whether the modelled energy is raised to zero where the line through the two lowest
+    /// speeds, extended below them, would go negative.
+    clamp_zero: bool,
 }
 
 impl Model {
     /// `energy` must hold both `main` angles with at least two distinct speeds overall (the caller
     /// checks, as Shake&Tune does before this step). A speed missing at an angle counts as zero
     /// energy, as in Shake&Tune. Angles other than `main` are ignored.
+    ///
+    /// Below the lowest measured speed the energy continues along the line through the two
+    /// lowest, which can go below zero, so the modelled energy is never less than zero.
     pub fn new(energy: &EnergyByAngleSpeed, k: Kinematics, main: [f64; 2]) -> Model {
+        Self::build(energy, k, main, true)
+    }
+
+    /// [`Model::new`] as Shake&Tune computes it, with the modelled energy left negative where the
+    /// line goes below zero. For the tests that compare the numbers with its own; the app does not
+    /// use it.
+    pub fn new_as_reference(energy: &EnergyByAngleSpeed, k: Kinematics, main: [f64; 2]) -> Model {
+        Self::build(energy, k, main, false)
+    }
+
+    fn build(
+        energy: &EnergyByAngleSpeed,
+        k: Kinematics,
+        main: [f64; 2],
+        clamp_zero: bool,
+    ) -> Model {
         let mut measured: Vec<f64> = energy
             .iter()
             .filter(|(angle, _)| main.contains(angle))
@@ -108,6 +130,7 @@ impl Model {
             kinematics: k,
             measured,
             by_main,
+            clamp_zero,
         }
     }
 
@@ -119,8 +142,8 @@ impl Model {
         )
     }
 
-    /// The modelled energy at `angle_degrees` and `speed`. It is not clamped, so a speed below the
-    /// lowest measured one can give a negative value.
+    /// The modelled energy at `angle_degrees` and `speed`. Only a model from
+    /// [`Model::new_as_reference`] can give a negative value.
     pub fn value(&self, angle_degrees: f64, speed: f64) -> f64 {
         let radians = angle_degrees.to_radians();
         self.value_at(radians.sin(), radians.cos(), speed)
@@ -135,8 +158,13 @@ impl Model {
                 (speed * (cos - sin) * sqrt_2_inv).abs(),
             ),
         };
-        interpolated(&self.measured, &self.by_main[0], speed_1)
-            + interpolated(&self.measured, &self.by_main[1], speed_2)
+        let energy = interpolated(&self.measured, &self.by_main[0], speed_1)
+            + interpolated(&self.measured, &self.by_main[1], speed_2);
+        if self.clamp_zero {
+            energy.max(0.0)
+        } else {
+            energy
+        }
     }
 }
 
@@ -158,7 +186,7 @@ pub(crate) fn row_angles_as_reference() -> Vec<f64> {
 /// The angles run every half degree from 0 up to but not including 360, so no direction is
 /// sampled twice.
 pub fn direction_speed_grid(energy: &EnergyByAngleSpeed, k: Kinematics, main: [f64; 2]) -> Grid {
-    grid_at_angles(energy, k, main, row_angles())
+    grid_at_angles(Model::new(energy, k, main), row_angles())
 }
 
 /// [`direction_speed_grid`] with the angles Shake&Tune samples. For the tests that compare the
@@ -168,16 +196,13 @@ pub fn direction_speed_grid_as_reference(
     k: Kinematics,
     main: [f64; 2],
 ) -> Grid {
-    grid_at_angles(energy, k, main, row_angles_as_reference())
+    grid_at_angles(
+        Model::new_as_reference(energy, k, main),
+        row_angles_as_reference(),
+    )
 }
 
-fn grid_at_angles(
-    energy: &EnergyByAngleSpeed,
-    k: Kinematics,
-    main: [f64; 2],
-    angles: Vec<f64>,
-) -> Grid {
-    let model = Model::new(energy, k, main);
+fn grid_at_angles(model: Model, angles: Vec<f64>) -> Grid {
     let speeds = model.speed_axis();
     let data = angles
         .iter()
