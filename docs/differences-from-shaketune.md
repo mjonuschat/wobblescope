@@ -239,6 +239,13 @@ two sides move in opposite ways, Shake&Tune produces no usable number for it, so
 reads as not available. Wobblescope shows 0% for that case instead: the two sides are as
 unlike as they can be. The figure always stays between 0% and 100%.
 
+### Why does the vibrations surface never go below zero?
+
+Shake&Tune adds the two motor curves to find the energy of a direction at a speed. Below the
+lowest speed it measured, it extends the line through the two lowest points, and the total can
+go below zero. Negative energy then corrupts the sums, the minimum curve and the colour scale.
+Wobblescope raises a negative total to zero and leaves every other value as it is.
+
 ### Why is a good angle range that crosses 0 degrees shown as one range?
 
 Shake&Tune counts 0 degrees and 360 degrees as two separate directions, even though they
