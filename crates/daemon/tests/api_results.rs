@@ -555,3 +555,29 @@ async fn a_copy_body_without_a_selection_answers_400() {
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn copy_refuses_a_body_with_an_analysis_field() {
+    let (_d, s) = one_session();
+    let app = app(Some(s));
+    let id = save(&app).await;
+    let mut body = copy_body();
+    body["analysis"] = save_body(CREATED, "0.1.0")["axes"][0]["analysis"].clone();
+    let (status, _, out) = send(&app, ui_post(&format!("/api/results/{id}/copy"), &body)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(parse(&out)["error"], "invalid_request");
+    let (_, list) = json(&app, "GET", "/api/results").await;
+    assert_eq!(list["results"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn copy_refuses_a_body_over_the_limit() {
+    let (_d, s) = one_session();
+    let app = app(Some(s));
+    let id = save(&app).await;
+    let mut body = copy_body();
+    body["label"] = json!("x".repeat(1024 * 1024 + 1));
+    let (status, _, out) = send(&app, ui_post(&format!("/api/results/{id}/copy"), &body)).await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(parse(&out)["error"], "too_large");
+}

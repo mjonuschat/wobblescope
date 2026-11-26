@@ -564,12 +564,19 @@ impl Storage {
         let (meta_len, sample_sizes) = original.payload_sizes().map_err(|e| read_error(id, e))?;
 
         let (reservation, record) = self.reserve_result(now, |new_id| {
+            // Version 2 kept the Balanced or Combined snippet in the axes; the selection holds it now.
+            let mut axes = original.record().axes.clone();
+            for axis in &mut axes {
+                axis.snippets.worst_case = None;
+                axis.snippets.worst_case_performance = None;
+            }
             let record = ResultRecord {
                 version: RESULT_VERSION,
                 id: new_id.to_owned(),
                 created_at: iso_utc(now),
                 label: request.label.clone(),
                 daemon_version: env!("CARGO_PKG_VERSION").to_owned(),
+                axes,
                 selection: Some(request.selection.clone()),
                 manifest: Default::default(),
                 ..original.record().clone()

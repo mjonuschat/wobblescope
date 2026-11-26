@@ -14,7 +14,6 @@ worst_case: string | null,
 per_chip: Array<Array<string> | null>, 
 /**
  * The snippet of the worst-case recommendation's "for performance" shaper, when it has one.
- * Version 2 stored the Balanced or Combined snippet in `worst_case`; later records leave
- * `worst_case` and this field `None` and keep the snippet in `selection`.
+ * Only version 2 records fill this field; see `worst_case`.
  */
 worst_case_performance?: string | null, };

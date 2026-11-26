@@ -421,6 +421,19 @@ fn a_version_2_record_without_a_selection_still_opens() {
 }
 
 #[test]
+fn a_record_without_a_selection_serializes_without_the_field() {
+    let dir = TempDir::new().unwrap();
+    let entries = good_entries();
+    let mut value = serde_json::to_value(record(manifest_of(&entries))).unwrap();
+    value["version"] = 2.into();
+    value.as_object_mut().unwrap().remove("selection");
+    let path = hostile_with_record(dir.path(), &entries, serde_json::to_vec(&value).unwrap());
+    let record = ResultFile::open(&path).unwrap().record().clone();
+    let sent = serde_json::to_value(&record).unwrap();
+    assert!(!sent.as_object().unwrap().contains_key("selection"));
+}
+
+#[test]
 fn a_newer_version_than_the_daemon_knows_is_refused() {
     let dir = TempDir::new().unwrap();
     let entries = good_entries();

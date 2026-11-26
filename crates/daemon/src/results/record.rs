@@ -30,8 +30,7 @@ pub struct Snippets {
     /// snippet of each shaper in that recommendation's `all`, in the same order.
     pub per_chip: Vec<Option<Vec<String>>>,
     /// The snippet of the worst-case recommendation's "for performance" shaper, when it has one.
-    /// Version 2 stored the Balanced or Combined snippet in `worst_case`; later records leave
-    /// `worst_case` and this field `None` and keep the snippet in `selection`.
+    /// Only version 2 records fill this field; see `worst_case`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worst_case_performance: Option<String>,
 }
@@ -62,7 +61,7 @@ pub struct ResultRecord {
     pub axes: Vec<AxisSnapshot>,
     /// The recommendation the user saved; `None` for version 1 and 2 records and for saves
     /// that sent none.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub selection: Option<Selection>,
     /// SHA-256 of every other entry in the zip, as lowercase hex, keyed by entry name.

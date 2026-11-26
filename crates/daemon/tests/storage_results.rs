@@ -707,6 +707,39 @@ fn copying_a_version_2_result_writes_version_3() {
 }
 
 #[test]
+fn a_copy_of_a_version_2_result_drops_its_balanced_snippet() {
+    let (dir, storage) = with_session(u64::MAX / 4, plenty());
+    let id = save(&storage);
+    let path = zip_path(dir.path(), &id);
+    let mut record = storage.result(&id).unwrap().record;
+    record.version = 2;
+    record.selection = None;
+    record.axes[0].snippets.worst_case = Some("[input_shaper] balanced".to_owned());
+    record.axes[0].snippets.worst_case_performance = Some("[input_shaper] performance".to_owned());
+    record.axes[0].snippets.per_chip = vec![Some(vec!["per chip".to_owned()])];
+    let meta = fs::read(sessions_dir(dir.path()).join("s1").join("meta.json")).unwrap();
+    let samples: Vec<(String, PathBuf)> = ["c0-s0.zst", "c1-s0.zst"]
+        .iter()
+        .map(|n| ((*n).to_owned(), sessions_dir(dir.path()).join("s1").join(n)))
+        .collect();
+    write_result(&path, &record, &meta, &samples).unwrap();
+
+    let copy = storage
+        .copy_result(&id, copy_request("after"), now())
+        .unwrap();
+
+    let snippets = &storage.result(&copy.id).unwrap().record.axes[0].snippets;
+    assert_eq!(snippets.worst_case, None);
+    assert_eq!(snippets.worst_case_performance, None);
+    assert_eq!(snippets.per_chip, record.axes[0].snippets.per_chip);
+    let original = &storage.result(&id).unwrap().record.axes[0].snippets;
+    assert_eq!(
+        original.worst_case.as_deref(),
+        Some("[input_shaper] balanced")
+    );
+}
+
+#[test]
 fn a_copy_verifies_and_serves_its_samples() {
     let (dir, storage) = with_session(u64::MAX / 4, plenty());
     let original = save(&storage);
