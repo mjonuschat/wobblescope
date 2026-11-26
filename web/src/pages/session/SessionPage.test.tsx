@@ -56,8 +56,11 @@ function serve(meta = twoAxisMeta()) {
   );
 }
 
+/** A chip tab's name, with the note that its data supplies the recommendation when it does. */
+const chipTabName = (label: string) => new RegExp(`^(Supplies the recommendation\\s*)?${label}$`);
+
 async function chipCard(name: string) {
-  fireEvent.click(await screen.findByRole("tab", { name: chipLabel(name) }));
+  fireEvent.click(await screen.findByRole("tab", { name: chipTabName(chipLabel(name)) }));
   return screen.findByRole("region", { name: `Chip ${name}` });
 }
 
@@ -66,6 +69,7 @@ function clipboard(value: unknown) {
 }
 
 beforeEach(() => {
+  act(() => setResultsLayout("tabs"));
   fake.analyze.mockReset();
   fake.spectrogram.mockReset();
   fake.select.mockReset();
@@ -77,6 +81,7 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
+const profileSelect = () => screen.findByRole("combobox", { name: "Profile" });
 const chipSelect = () => screen.findByRole("combobox", { name: "Chip" });
 
 async function chooseChip(name: string) {
@@ -102,8 +107,9 @@ describe("the session view", () => {
     renderRoute("/sessions/s1");
     expect((await screen.findAllByText(/shaper_type_x: mzv/)).length).toBeGreaterThan(0);
     const worst = screen.getByRole("region", { name: "Recommended input shaper" });
-    fireEvent.click(within(worst).getByRole("button", { name: "Copy" }));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith(SNIPPET));
+    fireEvent.click(await within(worst).findByRole("button", { name: "Copy" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining("shaper_type_y: mzv")));
+    expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/^\[input_shaper\]\nshaper_type_x: mzv/));
     expect(await screen.findByText("Copied")).toBeTruthy();
   });
 
@@ -116,7 +122,7 @@ describe("the session view", () => {
     serve();
     renderRoute("/sessions/s1");
     const worst = await screen.findByRole("region", { name: "Recommended input shaper" });
-    fireEvent.click(within(worst).getByRole("button", { name: "Copy" }));
+    fireEvent.click(await within(worst).findByRole("button", { name: "Copy" }));
     expect(await screen.findByText(/Copy failed/)).toBeTruthy();
     expect(worst.textContent).toContain("shaper_type_x: mzv");
   });
@@ -133,17 +139,44 @@ describe("the session view", () => {
     expect(screen.getByRole("region", { name: "Recommended input shaper" }).textContent).toContain("mzv at 48.2 Hz");
   });
 
-  it("lists the chips of the data quality panel on one line, separated by a mid dot", async () => {
+  it("renders nothing when all data is good", async () => {
     const a = analysis();
     a.eligibility.decisions = [decision("a", "Included"), decision("b", "Included")];
     fake.analyze.mockResolvedValue(result(a, [SNIPPET, null]));
     serve();
     renderRoute("/sessions/s1");
-    const panel = await screen.findByRole("region", { name: "Data quality" });
-    const list = panel.querySelector("ul") as HTMLElement;
-    expect(list.className).toContain("flex-wrap");
-    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
-    expect(list.textContent?.match(/·/g)).toHaveLength(1);
+    await chipCard("a");
+    expect(screen.queryByRole("group", { name: /Data quality/ })).toBeNull();
+    expect(screen.queryByText(/Good data/)).toBeNull();
+  });
+
+  it("shows only the chips that need attention", async () => {
+    const a = analysis();
+    a.eligibility.decisions = [decision("a", "Included"), decision("b", "Excluded", ["degraded capture health"])];
+    fake.analyze.mockResolvedValue(result(a, [SNIPPET, null]));
+    serve();
+    renderRoute("/sessions/s1");
+    const block = await screen.findByRole("group", { name: /Data quality/ });
+    expect(block.textContent).toContain("b: Left out");
+    expect(block.textContent).not.toContain("a:");
+    expect(block.textContent).not.toContain("Good data");
+  });
+
+  it("passes both axes to the Session panel of the live page", async () => {
+    const a = analysis();
+    a.eligibility.decisions = [
+      decision("adxl345", "Included"),
+      decision("lis2dw ebb36", "Excluded", ["degraded capture health"]),
+    ];
+    fake.analyze.mockResolvedValue(result(a, [SNIPPET, null]));
+    serve();
+    renderRoute("/sessions/s1");
+    await screen.findByRole("columnheader", { name: "Used in" });
+    await waitFor(() => {
+      const row = screen.getAllByRole("row").find((r) => r.textContent?.includes("lis2dw ebb36"));
+      expect(row?.textContent).toContain("X Left out");
+      expect(row?.textContent).toContain("Y Left out");
+    });
   });
 
   it("shows the spectrogram panel under the chip panel with its map, hides it on All chips and makes each chip its own map", async () => {
@@ -161,7 +194,7 @@ describe("the session view", () => {
     expect(chip.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(await within(panel).findByRole("img", { name: "Spectrogram of adxl345" })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("tab", { name: "LIS2DW EBB36" }));
+    fireEvent.click(screen.getByRole("tab", { name: chipTabName("LIS2DW EBB36") }));
     const other = await screen.findByRole("region", { name: "Spectrogram" });
     expect(await within(other).findByRole("img", { name: "Spectrogram of lis2dw ebb36" })).toBeTruthy();
     expect(fake.spectrogram.mock.calls.map((c) => c[0].chip)).toEqual(["adxl345", "lis2dw ebb36"]);
@@ -259,7 +292,7 @@ describe("the session view", () => {
     fake.analyze.mockResolvedValue(result(a, [null, null]));
     serve();
     renderRoute("/sessions/s1");
-    expect(await screen.findByText(/No recommendation for this axis/)).toBeTruthy();
+    expect((await screen.findAllByText(/No recommendation for this axis/)).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/The capture is incomplete: tail/).length).toBeGreaterThan(0);
     expect(screen.queryByText(/shaper_type_x/)).toBeNull();
   });
@@ -273,7 +306,7 @@ describe("the session view", () => {
     fake.analyze.mockResolvedValue(result(a, [SNIPPET, null]));
     serve();
     renderRoute("/sessions/s1");
-    const panel = await screen.findByRole("region", { name: "Data quality" });
+    const panel = await screen.findByRole("group", { name: /Data quality/ });
     expect(panel.textContent).toContain("Could not be analysed: timestamps are not finite and strictly increasing");
     expect((await chipCard("b")).textContent).toContain(
       "No recommendation for this chip: timestamps are not finite and strictly increasing",
@@ -294,7 +327,7 @@ describe("the session view", () => {
     fake.analyze.mockResolvedValue(result(a, [null, null]));
     serve();
     renderRoute("/sessions/s1");
-    expect(await screen.findByText(/No recommendation for this axis/)).toBeTruthy();
+    expect((await screen.findAllByText(/No recommendation for this axis/)).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/too few samples: have 0/).length).toBeGreaterThan(0);
     expect((await chipCard("b")).querySelector('[role="img"]')).toBeTruthy();
   });
@@ -308,7 +341,7 @@ describe("the session view", () => {
     serve();
     renderRoute("/sessions/s1");
     const box = await screen.findByRole("checkbox", { name: /Include b anyway/ });
-    expect(screen.getByRole("region", { name: "Data quality" }).textContent).toContain("395 Hz");
+    expect(screen.getByRole("group", { name: /Data quality/ }).textContent).toContain("395 Hz");
     fireEvent.click(box);
     await waitFor(() => expect(callsFor("X")).toHaveLength(2));
     expect(callsFor("X")[1][0].overrides).toEqual(["b"]);
@@ -332,7 +365,7 @@ describe("the session view", () => {
     renderRoute("/sessions/s1");
     fireEvent.click(await screen.findByRole("checkbox", { name: /Include b anyway/ }));
     await waitFor(() =>
-      expect(screen.getByRole("region", { name: "Data quality" }).textContent).toContain(
+      expect(screen.getByRole("group", { name: /Data quality/ }).textContent).toContain(
         "Could not be analysed: flat signal",
       ),
     );
@@ -357,9 +390,9 @@ describe("the session view", () => {
     meta.chips = meta.chips.map((c) => ({ ...c, health: "Degraded" }));
     serve(meta);
     renderRoute("/sessions/s1");
-    const quality = await screen.findByRole("region", { name: "Data quality" });
-    expect(quality.textContent).toContain("Good data");
-    expect(quality.textContent).not.toContain("Left out");
+    await chipCard("adxl345");
+    expect(screen.queryByRole("group", { name: /Data quality/ })).toBeNull();
+    expect(screen.queryByText(/Left out/)).toBeNull();
   });
 
   it("shows one chip at a time, with a tab for each chip", async () => {
@@ -369,7 +402,7 @@ describe("the session view", () => {
     const first = await screen.findByRole("region", { name: "Chip a" });
     expect(first).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Chip b" })).toBeNull();
-    fireEvent.click(screen.getByRole("tab", { name: "B" }));
+    fireEvent.click(screen.getByRole("tab", { name: chipTabName("B") }));
     expect(await screen.findByRole("region", { name: "Chip b" })).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Chip a" })).toBeNull();
   });
@@ -382,7 +415,7 @@ describe("the session view", () => {
     serve();
     renderRoute("/sessions/s1");
     await screen.findByRole("region", { name: "Chip adxl345" });
-    expect(screen.getByRole("tab", { name: "ADXL345" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: chipTabName("ADXL345") })).toBeTruthy();
   });
 
   it("expands the chart and table in a dialog and closes it again", async () => {
@@ -404,14 +437,18 @@ describe("the session view", () => {
     fake.analyze.mockResolvedValue(result(analysis(), [SNIPPET, SNIPPET]));
     serve();
     renderRoute("/sessions/s1");
-    const tabs = await screen.findAllByRole("tab", { name: /^(A|B|All chips)$/ });
-    expect(tabs.map((t) => t.textContent)).toEqual(["A", "B", "All chips"]);
+    const tabs = await screen.findAllByRole("tab", { name: /^(Supplies the recommendation\s*)?(A|B)$|^All chips$/ });
+    expect(tabs.map((t) => t.textContent?.replace(/^Supplies the recommendation\s*/, ""))).toEqual([
+      "A",
+      "B",
+      "All chips",
+    ]);
     fireEvent.click(tabs[2]);
     const all = await screen.findByRole("region", { name: "All chips" });
     expect(all.textContent).toContain("adds the chips together");
     expect(all.textContent).toContain("only for looking");
     expect(screen.queryByRole("region", { name: "Chip a" })).toBeNull();
-    fireEvent.click(screen.getByRole("tab", { name: "A" }));
+    fireEvent.click(screen.getByRole("tab", { name: chipTabName("A") }));
     expect(await screen.findByRole("region", { name: "Chip a" })).toBeTruthy();
   });
 
@@ -545,7 +582,7 @@ describe("the session view", () => {
     serve();
     renderRoute("/sessions/s1");
     await waitFor(async () => expect(within(await chipSelect()).getByText("Best Y (a)")).toBeTruthy());
-    expect(screen.getByRole("button", { name: "Rethonance" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(await profileSelect()).getByText("Rethonance")).toBeTruthy();
     await waitFor(() => expect(fake.select).toHaveBeenCalledWith(expect.objectContaining({ choice: "best_y" })));
   });
 
@@ -570,7 +607,7 @@ describe("the session view", () => {
     serve();
     renderRoute("/sessions/s1");
     await chooseChip("b");
-    expect(await screen.findByText("No recommendation for this axis.")).toBeTruthy();
+    expect(await screen.findAllByText("No recommendation for this axis.")).toHaveLength(2);
   });
 
   it("saving sends the selection and its picks", async () => {
@@ -661,7 +698,10 @@ describe("the session view", () => {
     serve();
     renderRoute("/sessions/s1");
     expect(await screen.findByText("mzv at 48.2 Hz")).toBeTruthy();
-    expect(screen.queryByText("Choosing the recommendation…")).toBeNull();
+    expect(within(screen.getByRole("group", { name: "Axis Y" })).getByRole("status").textContent).toBe(
+      "Choosing the recommendation…",
+    );
+    expect(screen.queryByText("This session has no results for this axis.")).toBeNull();
     expect(fake.select).toHaveBeenCalledWith(expect.objectContaining({ y: null }));
   });
 
@@ -870,21 +910,102 @@ describe("the session view", () => {
     });
   });
 
+  it("shows both axes in one panel in the tabs layout", async () => {
+    fake.analyze.mockResolvedValue(result(analysis(), [SNIPPET, null]));
+    serve();
+    renderRoute("/sessions/s1");
+    const panel = await screen.findByRole("region", { name: "Recommended input shaper" });
+    await waitFor(() => expect(within(panel).getAllByText("mzv at 48.2 Hz")).toHaveLength(2));
+    expect(screen.getAllByRole("region", { name: "Recommended input shaper" })).toHaveLength(1);
+    const tab = screen.getByRole("tab", { name: "Axis X" });
+    expect(panel.compareDocumentPosition(tab) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Axis Y" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Axis Y" }));
+    await screen.findByRole("tab", { name: "Axis Y", selected: true });
+    expect(within(panel).getAllByText("mzv at 48.2 Hz")).toHaveLength(2);
+  });
+
+  describe("the chip tabs that supply the recommendation", () => {
+    const supplies = (label: string) =>
+      screen.queryByRole("tab", { name: new RegExp(`^Supplies the recommendation\\s*${label}$`) });
+
+    it("marks every contributor of Combined", async () => {
+      fake.analyze.mockResolvedValue(result(analysis(), [SNIPPET, SNIPPET]));
+      serve();
+      renderRoute("/sessions/s1");
+      await waitFor(() => expect(supplies("A")).toBeTruthy());
+      expect(supplies("B")).toBeTruthy();
+    });
+
+    it("marks the chip Best Y chose", async () => {
+      act(() => setDefaultProfile("rethonance"));
+      fake.analyze.mockResolvedValue(result(analysis(), [SNIPPET, SNIPPET]));
+      serve();
+      renderRoute("/sessions/s1");
+      await waitFor(() => expect(supplies("A")).toBeTruthy());
+      expect(supplies("B")).toBeNull();
+    });
+
+    it("marks a chosen chip", async () => {
+      fake.analyze.mockResolvedValue(result(analysis(), [SNIPPET, SNIPPET]));
+      serve();
+      renderRoute("/sessions/s1");
+      await chooseChip("a");
+      await waitFor(() => expect(supplies("B")).toBeNull());
+      expect(supplies("A")).toBeTruthy();
+    });
+
+    it("the chip tabs still do not change the recommendation", async () => {
+      fake.analyze.mockResolvedValue(result(analysis(), [SNIPPET, SNIPPET]));
+      serve();
+      renderRoute("/sessions/s1");
+      await chooseChip("a");
+      await waitFor(() => expect(supplies("B")).toBeNull());
+      const before = screen.getByRole("region", { name: "Recommended input shaper" }).textContent;
+      fireEvent.click(screen.getByRole("tab", { name: /^B$/ }));
+      await screen.findByRole("region", { name: "Chip b" });
+      expect(screen.getByRole("region", { name: "Recommended input shaper" }).textContent).toBe(before);
+      expect(supplies("A")).toBeTruthy();
+    });
+  });
+
   describe("side by side", () => {
     afterEach(() => act(() => setResultsLayout("tabs")));
 
-    it("shows both axes with no axis tabs, one config for both and one fit settings form", async () => {
+    it("shows both axes in one panel side by side", async () => {
       act(() => setResultsLayout("side-by-side"));
       fake.analyze.mockResolvedValue(result(analysis(), [SNIPPET, null]));
       serve();
       renderRoute("/sessions/s1");
-      expect(await screen.findAllByRole("region", { name: "Recommended input shaper" })).toHaveLength(2);
+      const panel = await screen.findByRole("region", { name: "Recommended input shaper" });
+      expect(screen.getAllByRole("region", { name: "Recommended input shaper" })).toHaveLength(1);
+      await waitFor(() => expect(within(panel).getAllByText("mzv at 48.2 Hz")).toHaveLength(2));
       expect(screen.queryByRole("tab", { name: "Axis X" })).toBeNull();
       expect(screen.getAllByText("Axis X").length).toBeGreaterThan(0);
       expect(screen.getAllByText("Axis Y").length).toBeGreaterThan(0);
-      const both = within(screen.getByRole("region", { name: "Config for both axes" }));
-      expect(both.getByText(/shaper_type_x: mzv/)).toBeTruthy();
+      const config = within(panel).getByText(/shaper_type_x: mzv/, { selector: "pre" });
+      expect(config.textContent).toContain("shaper_type_y: mzv");
+      expect(config.textContent?.match(/\[input_shaper\]/g)).toHaveLength(1);
       expect(screen.getAllByLabelText(/Square corner velocity/)).toHaveLength(1);
+    });
+
+    it("opens side by side when no layout was chosen", async () => {
+      act(() => setResultsLayout("side-by-side"));
+      window.localStorage.clear();
+      fake.analyze.mockResolvedValue(result(analysis(), [SNIPPET, null]));
+      serve();
+      renderRoute("/sessions/s1");
+      await screen.findByRole("region", { name: "Recommended input shaper" });
+      expect(screen.queryByRole("tab", { name: "Axis X" })).toBeNull();
+    });
+
+    it("keeps tabs for someone who chose them", async () => {
+      act(() => setResultsLayout("tabs"));
+      fake.analyze.mockResolvedValue(result(analysis(), [SNIPPET, null]));
+      serve();
+      renderRoute("/sessions/s1");
+      await screen.findByRole("region", { name: "Recommended input shaper" });
+      expect(screen.getByRole("tab", { name: "Axis X" })).toBeTruthy();
     });
 
     it("puts X first whatever order the axes were recorded in", async () => {
@@ -909,10 +1030,10 @@ describe("the session view", () => {
       });
       serve();
       renderRoute("/sessions/s1");
-      const tab = await screen.findByRole("tab", { name: chipLabel("b") });
+      const tab = await screen.findByRole("tab", { name: chipTabName(chipLabel("b")) });
       fireEvent.mouseDown(tab);
       fireEvent.click(tab);
-      expect(await screen.findByRole("tab", { name: chipLabel("b"), selected: true })).toBeTruthy();
+      expect(await screen.findByRole("tab", { name: chipTabName(chipLabel("b")), selected: true })).toBeTruthy();
       expect(screen.getAllByRole("region", { name: "Chip b" })).toHaveLength(1);
     });
 
@@ -924,7 +1045,7 @@ describe("the session view", () => {
       serve(meta);
       renderRoute("/sessions/s1");
       expect(await screen.findByRole("tab", { name: "Axis X" })).toBeTruthy();
-      expect(screen.queryByRole("region", { name: "Config for both axes" })).toBeNull();
+      expect(screen.queryByRole("group", { name: "Axis Y" })).toBeNull();
     });
 
     it("applies the fit settings to both axes", async () => {

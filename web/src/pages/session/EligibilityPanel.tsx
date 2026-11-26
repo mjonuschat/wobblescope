@@ -1,6 +1,5 @@
 import { CircleCheckIcon, OctagonXIcon, TriangleAlertIcon } from "lucide-react";
 
-import { Panel } from "@/ui-kit/Panel";
 import { pointLabel } from "@/components/charts/options";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
@@ -37,11 +36,21 @@ export function verdict(d: DatasetDecision): { tone: Tone; headline: string; det
   return { tone: "good", headline: "Good data", detail: "" };
 }
 
-const TONES = {
+export const TONES = {
   good: { Icon: CircleCheckIcon, className: "text-success" },
   warn: { Icon: TriangleAlertIcon, className: "text-warning" },
   bad: { Icon: OctagonXIcon, className: "text-destructive" },
 } as const;
+
+/** Whether a decision needs the user's eye: a chip left out, included on request, or dropped. */
+function needsAttention(d: DatasetDecision): boolean {
+  return d.decision !== "Included" || d.dropped !== null;
+}
+
+/** Whether the data of this axis holds anything to show; good data on every chip shows nothing. */
+export function hasDataIssues(analysis: Analysis): boolean {
+  return analysis.eligibility.decisions.some(needsAttention) || analysis.failures.length > 0;
+}
 
 export function EligibilityPanel({
   analysis,
@@ -49,15 +58,18 @@ export function EligibilityPanel({
   overrides,
   onOverridesChange,
   readOnly = false,
+  label,
 }: {
   analysis: Analysis;
   probePoints: ProbePoint[];
   overrides: string[];
   onOverridesChange?: (overrides: string[]) => void;
   readOnly?: boolean;
+  /** Names the block when more than one is on the page, such as "Axis X". */
+  label?: string;
 }) {
+  if (!hasDataIssues(analysis)) return null;
   const { decisions } = analysis.eligibility;
-  if (decisions.length === 0 && analysis.failures.length === 0) return null;
   const manyPoints = new Set(decisions.map((d) => d.point)).size > 1;
   const overridableChips = overridable(analysis);
   // The override is per chip, so its checkbox sits under the chip's first decision that needs it.
@@ -66,35 +78,23 @@ export function EligibilityPanel({
     if (d.decision !== "Included" && !checkboxAt.has(d.chip)) checkboxAt.set(d.chip, index);
   });
   return (
-    <Panel title="Data quality">
-      <ul className="flex flex-wrap items-start gap-x-3 gap-y-3">
-        {decisions.map((d, index) => {
-          const { tone, headline, detail } = verdict(d);
-          const { Icon, className } = TONES[tone];
-          return (
-            <li key={`${d.chip}-${d.point}`} className="flex items-start gap-3">
-              {index > 0 && (
-                <span aria-hidden="true" className="text-muted-foreground">
-                  ·
-                </span>
-              )}
-              <Icon aria-hidden="true" className={`mt-0.5 size-5 shrink-0 ${className}`} />
-              <div className="space-y-0.5">
+    <fieldset className="min-w-0" aria-label={label ? `Data quality, ${label}` : "Data quality"}>
+      <Alert tone="warning" variant="inline">
+        <ul className="space-y-2">
+          {decisions.map((d, index) => {
+            if (!needsAttention(d)) return null;
+            const { headline, detail } = verdict(d);
+            return (
+              <li key={`${d.chip}-${d.point}`} className="space-y-0.5">
                 <p>
                   <span className="font-mono font-medium">{d.chip}</span>
-                  {manyPoints && (
-                    <span className="text-sm text-muted-foreground"> at {pointLabel(d.point, probePoints)}</span>
-                  )}
-                  : {headline}
+                  {manyPoints && <span className="text-muted-foreground"> at {pointLabel(d.point, probePoints)}</span>}:{" "}
+                  {d.decision === "Included" ? "Included" : headline}
                 </p>
-                {detail && <p className="text-sm text-muted-foreground">{detail}</p>}
-                {d.dropped !== null && (
-                  <Alert tone="warning" variant="inline">
-                    Could not be analysed: {d.dropped}
-                  </Alert>
-                )}
+                {detail && <p className="text-muted-foreground">{detail}</p>}
+                {d.dropped !== null && <p>Could not be analysed: {d.dropped}</p>}
                 {checkboxAt.get(d.chip) === index && (
-                  <div className="flex items-center gap-2 pt-1 text-sm">
+                  <div className="flex items-center gap-2 pt-1 text-foreground">
                     <Checkbox
                       id={`include-${d.chip}`}
                       checked={overridableChips.get(d.chip)?.overridden ?? false}
@@ -108,20 +108,16 @@ export function EligibilityPanel({
                     </Label>
                   </div>
                 )}
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-      {analysis.failures.length > 0 && (
-        <ul className="space-y-1 text-sm text-destructive">
+              </li>
+            );
+          })}
           {analysis.failures.map((f) => (
             <li key={`${f.chip}-${f.point}`}>
               {f.chip} at {pointLabel(f.point, probePoints)} could not be processed: {f.error}
             </li>
           ))}
         </ul>
-      )}
-    </Panel>
+      </Alert>
+    </fieldset>
   );
 }

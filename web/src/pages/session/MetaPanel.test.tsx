@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { calibrationMeta } from "@/test/calibration";
-import { twoAxisMeta } from "@/test/fixtures";
+import { analysis, decision, twoAxisMeta } from "@/test/fixtures";
 
 import { MetaPanel } from "./MetaPanel";
 
@@ -337,5 +337,51 @@ describe("the session details", () => {
     expect(screen.queryByText("Square corner velocity")).toBeNull();
     expect(screen.queryByText("Damping ratio X")).toBeNull();
     expect(screen.queryByText("Damping ratio Y")).toBeNull();
+  });
+
+  describe("the Used in column", () => {
+    const used = (chipRow: number) => {
+      const cells = within(screen.getAllByRole("row")[chipRow]).getAllByRole("cell");
+      return cells[cells.length - 1].textContent;
+    };
+
+    it("Used in column shows Used, Left out, Included at your request and Could not be analysed per axis", () => {
+      const x = analysis();
+      x.eligibility.decisions = [
+        decision("adxl345", "Included"),
+        decision("lis2dw ebb36", "Excluded", ["degraded capture health"]),
+      ];
+      const y = analysis();
+      y.eligibility.decisions = [
+        decision("adxl345", "Overridden", ["degraded capture health"]),
+        decision("lis2dw ebb36", "Included", [], "flat signal"),
+      ];
+      render(
+        <MetaPanel
+          meta={twoAxisMeta()}
+          analyses={[
+            { axis: "X", analysis: x },
+            { axis: "Y", analysis: y },
+          ]}
+        />,
+      );
+      expect(screen.getByRole("columnheader", { name: "Used in" })).toBeTruthy();
+      expect(used(1)).toBe("X UsedY Included at your request");
+      expect(used(2)).toBe("X Left outY Could not be analysed");
+    });
+
+    it("Used in shows a dash without analyses", () => {
+      render(<MetaPanel meta={twoAxisMeta()} />);
+      expect(used(1)).toBe("–");
+      expect(used(2)).toBe("–");
+    });
+
+    it("shows a dash for a chip with no decision on the axis", () => {
+      const x = analysis();
+      x.eligibility.decisions = [decision("adxl345", "Included")];
+      render(<MetaPanel meta={twoAxisMeta()} analyses={[{ axis: "X", analysis: x }]} />);
+      expect(used(1)).toBe("X Used");
+      expect(used(2)).toBe("–");
+    });
   });
 });

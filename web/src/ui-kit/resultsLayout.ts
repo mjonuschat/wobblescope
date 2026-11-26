@@ -6,13 +6,14 @@ export const RESULTS_LAYOUTS: readonly ResultsLayout[] = ["tabs", "side-by-side"
 
 const KEY = "wobblescope-results-layout";
 
+/** Side by side unless the person chose tabs. */
 export function parseLayout(value: unknown): ResultsLayout {
-  return value === "side-by-side" ? value : "tabs";
+  return value === "tabs" ? value : "side-by-side";
 }
 
 const listeners = new Set<() => void>();
 /** What a browser that refuses storage access (privacy mode) keeps until the page closes. */
-let fallback: ResultsLayout = "tabs";
+let fallback: ResultsLayout = "side-by-side";
 
 function read(): ResultsLayout {
   try {
@@ -46,5 +47,5 @@ function subscribe(listener: () => void): () => void {
 }
 
 export function useResultsLayout(): ResultsLayout {
-  return useSyncExternalStore(subscribe, read, () => "tabs");
+  return useSyncExternalStore(subscribe, read, () => "side-by-side");
 }

@@ -9,7 +9,6 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useSession } from "@/lib/api/queries";
 import type { Axis } from "@/lib/generated/Axis";
 import type { FitParams } from "@/lib/generated/FitParams";
-import type { Selection } from "@/lib/generated/Selection";
 import type { SessionMeta } from "@/lib/generated/SessionMeta";
 
 import { AxesMapResults } from "./AxesMapResults";
@@ -21,7 +20,8 @@ import { BeltResults } from "./belts/BeltResults";
 import { UnsupportedDirections } from "./belts/UnsupportedDirections";
 import { VibrationsResults } from "./vibrations/VibrationsResults";
 import { SaveResultButton } from "./SaveResultDialog";
-import { SelectionControls } from "./SelectionControls";
+import { RecommendationPanel } from "./RecommendationPanel";
+import { recommendedChips } from "./recommendedChips";
 import { sessionAxes } from "./axes";
 import { baselineFor, baselineForAxes } from "./fit";
 import { useSessionSelection } from "./selectionStore";
@@ -57,9 +57,7 @@ function AnalysisView({
   axis,
   meta,
   overrides,
-  selection,
-  pending,
-  selectionFailed,
+  recommendedChips,
   onOverridesChange,
 }: {
   sessionId: string;
@@ -67,9 +65,7 @@ function AnalysisView({
   axis: Axis;
   meta: SessionMeta;
   overrides: string[];
-  selection: Selection | null;
-  pending: boolean;
-  selectionFailed: boolean;
+  recommendedChips: string[];
   onOverridesChange: (overrides: string[]) => void;
 }) {
   const placeholder = analysisPlaceholder(query, axis);
@@ -80,9 +76,7 @@ function AnalysisView({
       meta={meta}
       overrides={overrides}
       source={{ sessionId, axis }}
-      selection={selection}
-      pending={pending}
-      selectionFailed={selectionFailed}
+      recommendedChips={recommendedChips}
       onOverridesChange={onOverridesChange}
     />
   );
@@ -196,6 +190,8 @@ function Loaded({ id, meta, header }: { id: string; meta: SessionMeta; header: H
   if ((pending || pendingAxes.length > 0) && typeof choice === "object" && !chips.includes(choice.chip))
     chips.push(choice.chip);
 
+  const supplying = recommendedChips(selection);
+
   const save =
     axis === null ? null : (
       <SaveResultButton
@@ -222,23 +218,28 @@ function Loaded({ id, meta, header }: { id: string; meta: SessionMeta; header: H
         <p className="text-sm">This session has no recordings to analyse.</p>
       ) : (
         <>
-          <SelectionControls
+          <RecommendationPanel
+            axes={axes.map((a) => ({
+              axis: a,
+              analysis: queryOf(a).data?.analysis ?? null,
+              analysing: queryOf(a).isPending,
+            }))}
             profile={profile}
             choice={choice}
             chips={chips}
             selection={selection}
+            pending={pending}
             selectionFailed={error}
             onProfile={setProfile}
             onChoice={setChoice}
+            probePoints={meta.probe_points}
           />
           {together ? (
             <AxisPairResults
               columns={[column(axes[0]), column(axes[1])]}
               meta={meta}
               overrides={overrides}
-              selection={selection}
-              pending={pending}
-              selectionFailed={error}
+              recommendedChips={supplying}
               onOverridesChange={setOverrides}
             />
           ) : (
@@ -258,9 +259,7 @@ function Loaded({ id, meta, header }: { id: string; meta: SessionMeta; header: H
                 axis={axis}
                 meta={meta}
                 overrides={overrides}
-                selection={selection}
-                pending={pending}
-                selectionFailed={error}
+                recommendedChips={supplying}
                 onOverridesChange={setOverrides}
               />
             </>
@@ -274,7 +273,15 @@ function Loaded({ id, meta, header }: { id: string; meta: SessionMeta; header: H
           />
         </>
       )}
-      <MetaPanel meta={meta} analysis={query.data?.analysis ?? null} />
+      <MetaPanel
+        meta={meta}
+        analysis={query.data?.analysis ?? null}
+        analyses={(["X", "Y"] as Axis[]).flatMap((a) => {
+          if (!axes.includes(a)) return [];
+          const ready = queryOf(a).data?.analysis;
+          return ready ? [{ axis: a, analysis: ready }] : [];
+        })}
+      />
     </div>
   );
 }

@@ -6,6 +6,7 @@ import { Panel } from "@/ui-kit/Panel";
 import { pointLabel } from "@/components/charts/options";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatTime } from "@/lib/format";
+import type { Axis } from "@/lib/generated/Axis";
 import type { Analysis } from "@/lib/generated/Analysis";
 import type { Outcome } from "@/lib/generated/Outcome";
 import type { SessionMeta } from "@/lib/generated/SessionMeta";
@@ -13,6 +14,7 @@ import type { SessionMeta } from "@/lib/generated/SessionMeta";
 import { formatMap } from "./axesMapFormat";
 import { angleLabel, RESOLUTIONS } from "@/pages/run/planning";
 import { directionLabel } from "./belts/UnsupportedDirections";
+import { TONES } from "./EligibilityPanel";
 import { effectiveSettings } from "./fit";
 import { subheadingClass } from "@/ui-kit/CardLabel";
 
@@ -94,7 +96,49 @@ function degradedSegments(meta: SessionMeta) {
   );
 }
 
-export function MetaPanel({ meta, analysis = null }: { meta: SessionMeta; analysis?: Analysis | null }) {
+/** How one axis used a chip, or `null` when the axis holds no dataset of the chip. */
+function chipUse(analysis: Analysis, chip: string): { text: string; tone: keyof typeof TONES } | null {
+  const own = analysis.eligibility.decisions.filter((d) => d.chip === chip);
+  if (own.length === 0) return null;
+  if (own.some((d) => d.decision === "Excluded")) return { text: "Left out", tone: "bad" };
+  if (own.some((d) => d.dropped !== null)) return { text: "Could not be analysed", tone: "warn" };
+  if (own.some((d) => d.decision === "Overridden")) return { text: "Included at your request", tone: "warn" };
+  return { text: "Used", tone: "good" };
+}
+
+function UsedIn({ analyses, chip }: { analyses: { axis: Axis; analysis: Analysis }[]; chip: string }) {
+  const uses = analyses.flatMap(({ axis, analysis }) => {
+    const use = chipUse(analysis, chip);
+    return use ? [{ axis, ...use }] : [];
+  });
+  if (uses.length === 0) return <>–</>;
+  return (
+    <ul className="space-y-0.5">
+      {uses.map(({ axis, text, tone }) => {
+        const { Icon, className } = TONES[tone];
+        return (
+          <li key={axis} className="flex items-center gap-2">
+            <Icon aria-hidden="true" className={`size-4 shrink-0 ${className}`} />
+            <span>
+              <span className="font-mono text-muted-foreground">{axis}</span> {text}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+export function MetaPanel({
+  meta,
+  analysis = null,
+  analyses = [],
+}: {
+  meta: SessionMeta;
+  analysis?: Analysis | null;
+  /** The analysis of each axis, which says how every chip was used. */
+  analyses?: { axis: Axis; analysis: Analysis }[];
+}) {
   const fit = analysis ? effectiveSettings(analysis) : null;
   const s = meta.settings;
   const degraded = degradedSegments(meta);
@@ -190,6 +234,7 @@ export function MetaPanel({ meta, analysis = null }: { meta: SessionMeta; analys
             <TableHead>Axes map</TableHead>
             <TableHead>Rate (nominal / observed)</TableHead>
             <TableHead>Health</TableHead>
+            <TableHead>Used in</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -206,6 +251,9 @@ export function MetaPanel({ meta, analysis = null }: { meta: SessionMeta; analys
                 {c.health_notes.length > 0 && (
                   <span className="text-muted-foreground"> ({c.health_notes.join("; ")})</span>
                 )}
+              </TableCell>
+              <TableCell className="whitespace-normal">
+                <UsedIn analyses={analyses} chip={c.name} />
               </TableCell>
             </TableRow>
           ))}

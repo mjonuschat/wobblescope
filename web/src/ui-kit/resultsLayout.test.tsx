@@ -7,7 +7,7 @@ import { ThemeProvider } from "./ThemeProvider";
 
 afterEach(() => {
   window.localStorage.clear();
-  act(() => setResultsLayout("tabs"));
+  act(() => setResultsLayout("side-by-side"));
   window.localStorage.clear();
 });
 
@@ -16,10 +16,16 @@ function Probe() {
 }
 
 describe("the results layout", () => {
-  it("is Tabs unless the stored value says otherwise", () => {
-    expect(parseLayout(null)).toBe("tabs");
-    expect(parseLayout("nonsense")).toBe("tabs");
-    expect(parseLayout("side-by-side")).toBe("side-by-side");
+  it("is Side by side unless the stored value says Tabs", () => {
+    expect(parseLayout(null)).toBe("side-by-side");
+    expect(parseLayout("nonsense")).toBe("side-by-side");
+    expect(parseLayout("tabs")).toBe("tabs");
+    render(<Probe />);
+    expect(screen.getByText("side-by-side")).toBeTruthy();
+  });
+
+  it("keeps Tabs for someone who chose it", () => {
+    window.localStorage.setItem("wobblescope-results-layout", "tabs");
     render(<Probe />);
     expect(screen.getByText("tabs")).toBeTruthy();
   });
@@ -43,11 +49,11 @@ describe("the preferences menu", () => {
     fireEvent.click(screen.getByRole("button", { name: "Preferences" }));
   }
 
-  it("offers the theme and the results layout, with Tabs chosen by default", async () => {
+  it("offers the theme and the results layout, with Side by side chosen by default", async () => {
     open();
     expect(await screen.findByRole("menuitemradio", { name: "Dark" })).toBeTruthy();
-    expect(screen.getByRole("menuitemradio", { name: "Tabs" }).getAttribute("aria-checked")).toBe("true");
-    expect(screen.getByRole("menuitemradio", { name: "Side by side" }).getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByRole("menuitemradio", { name: "Side by side" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("menuitemradio", { name: "Tabs" }).getAttribute("aria-checked")).toBe("false");
   });
 
   it("changes the layout", async () => {

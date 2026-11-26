@@ -30,19 +30,32 @@ function setup(over: Partial<Parameters<typeof SelectionControls>[0]> = {}) {
   return { onProfile, onChoice };
 }
 
+const profile = () => screen.getByRole("combobox", { name: "Profile" });
 const chip = () => screen.getByRole("combobox", { name: "Chip" });
 
 describe("SelectionControls", () => {
   it("puts Profile before Chip", () => {
     setup();
-    const profile = screen.getByRole("group", { name: "Profile" });
-    expect(profile.compareDocumentPosition(chip()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(
-      within(profile)
-        .getAllByRole("button")
-        .map((b) => b.textContent),
-    ).toEqual(["Balanced", "Performance", "Rethonance"]);
-    expect(within(profile).getByRole("button", { name: "Balanced" }).getAttribute("aria-pressed")).toBe("true");
+    expect(profile().compareDocumentPosition(chip()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(profile()).getByText("Balanced")).toBeTruthy();
+  });
+
+  it("profile is a select whose options carry a description", () => {
+    setup();
+    fireEvent.click(profile());
+    const options = screen.getAllByRole("option");
+    expect(options.map((o) => o.textContent)).toEqual([
+      "BalancedLowest vibrations and smoothing",
+      "PerformanceHighest acceleration under 5% vibrations",
+      "RethonanceLeast vibrations, never ZV",
+    ]);
+  });
+
+  it("gives both selects the same height and minimum width", () => {
+    setup();
+    expect(profile().className).toContain("min-w-40");
+    expect(chip().className).toContain("min-w-40");
+    expect(profile().getAttribute("data-size")).toBe(chip().getAttribute("data-size"));
   });
 
   it("shows Best Y with the chosen chip", () => {
@@ -84,16 +97,18 @@ describe("SelectionControls", () => {
     expect(onChoice).not.toHaveBeenCalled();
   });
 
-  it("changing the profile calls onProfile only", () => {
+  it("changing the profile calls onProfile only", async () => {
     const { onProfile, onChoice } = setup();
-    fireEvent.click(screen.getByRole("button", { name: "Rethonance" }));
-    expect(onProfile).toHaveBeenCalledWith("rethonance");
+    fireEvent.click(profile());
+    fireEvent.keyDown(screen.getByRole("option", { name: /Rethonance/ }), { key: "Enter" });
+    await waitFor(() => expect(onProfile).toHaveBeenCalledWith("rethonance"));
     expect(onChoice).not.toHaveBeenCalled();
   });
 
   it("disables both controls", () => {
     setup({ disabled: true });
-    expect((screen.getByRole("button", { name: "Performance" }) as HTMLButtonElement).disabled).toBe(true);
-    expect(chip().hasAttribute("disabled") || chip().getAttribute("aria-disabled") === "true").toBe(true);
+    for (const control of [profile(), chip()]) {
+      expect(control.hasAttribute("disabled") || control.getAttribute("aria-disabled") === "true").toBe(true);
+    }
   });
 });

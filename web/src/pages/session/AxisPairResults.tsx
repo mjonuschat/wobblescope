@@ -6,18 +6,14 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { chipLabel } from "@/lib/format";
 import type { Axis } from "@/lib/generated/Axis";
 import type { ChipAnalysis } from "@/lib/generated/ChipAnalysis";
-import type { Selection } from "@/lib/generated/Selection";
 import type { SessionMeta } from "@/lib/generated/SessionMeta";
 import { subheadingClass } from "@/ui-kit/CardLabel";
-import { Panel } from "@/ui-kit/Panel";
 
 import { ChipResult } from "./ChipResult";
 import { CombinedResult } from "./CombinedResult";
-import { EligibilityPanel } from "./EligibilityPanel";
-import { pairSnippet } from "./pairSnippet";
-import { RecommendationCard, SnippetBlock } from "./RecommendationCard";
+import { EligibilityPanel, hasDataIssues } from "./EligibilityPanel";
+import { SuppliesRecommendation } from "./recommendedChips";
 import { effectiveSettings } from "./fit";
-import { axisSelectionOf, selectedRecommendation } from "./selectedRecommendation";
 import { type SpectrogramSource, SpectrogramPanel } from "./SpectrogramPanel";
 
 const ALL_CHIPS = "*all-chips*";
@@ -35,11 +31,8 @@ interface Props {
   columns: PairColumn[];
   meta: SessionMeta;
   overrides: string[];
-  /** The recommendation to show; null until the first one is computed. */
-  selection: Selection | null;
-  /** True while an analysis or the selection is being computed. */
-  pending: boolean;
-  selectionFailed?: boolean;
+  /** The chips whose data supplies the recommendation; their tabs are marked. */
+  recommendedChips: string[];
   onOverridesChange?: (overrides: string[]) => void;
   readOnly?: boolean;
 }
@@ -73,9 +66,7 @@ export function AxisPairResults({
   columns: given,
   meta,
   overrides,
-  selection,
-  pending,
-  selectionFailed,
+  recommendedChips,
   onOverridesChange,
   readOnly,
 }: Props) {
@@ -116,14 +107,12 @@ export function AxisPairResults({
   );
   const combinedScale = combinedMax > 0 ? combinedMax * 1.05 : undefined;
 
-  const axisSelections = columns.map((c) => axisSelectionOf(selection, c.axis, pending));
-  const snippet = pairSnippet(axisSelections[0]?.snippet ?? null, axisSelections[1]?.snippet ?? null);
-
   const chipTabs = chipNames.length > 0 && (
     <Tabs value={activeName ?? ""} onValueChange={setChipName}>
       <TabsList variant="line">
         {chipNames.map((name) => (
           <TabsTrigger key={name} value={name} className="after:bg-primary">
+            {recommendedChips.includes(name) && <SuppliesRecommendation />}
             {chipLabel(name)}
           </TabsTrigger>
         ))}
@@ -151,26 +140,19 @@ export function AxisPairResults({
           const { analysis, snippets } = result;
           const chosen = shown[i];
           return [
-            <Cell key={`${axis}-recommendation`} order={rowOrder(0, i)} axis={axis}>
-              <RecommendationCard
-                title="Recommended input shaper"
-                recommendation={selectedRecommendation(analysis, axisSelections[i])}
-                axisSelection={axisSelections[i]}
-                selectionFailed={selectionFailed}
-                datasetVibrations={axisSelections[i]?.chip === null ? analysis.worst_case_vibrations : []}
-                probePoints={meta.probe_points}
-              />
+            <Cell key={`${axis}-quality`} order={rowOrder(0, i)} axis={axis}>
+              {hasDataIssues(analysis) && (
+                <EligibilityPanel
+                  label={`Axis ${axis}`}
+                  analysis={analysis}
+                  probePoints={meta.probe_points}
+                  overrides={overrides}
+                  onOverridesChange={onOverridesChange}
+                  readOnly={readOnly}
+                />
+              )}
             </Cell>,
-            <Cell key={`${axis}-quality`} order={rowOrder(2, i)} axis={axis}>
-              <EligibilityPanel
-                analysis={analysis}
-                probePoints={meta.probe_points}
-                overrides={overrides}
-                onOverridesChange={onOverridesChange}
-                readOnly={readOnly}
-              />
-            </Cell>,
-            <Cell key={`${axis}-resonance`} order={rowOrder(4, i)} axis={axis}>
+            <Cell key={`${axis}-resonance`} order={rowOrder(2, i)} axis={axis}>
               {showAll && analysis.summed ? (
                 <CombinedResult
                   summed={analysis.summed}
@@ -193,7 +175,7 @@ export function AxisPairResults({
                 )
               )}
             </Cell>,
-            <Cell key={`${axis}-spectrogram`} order={rowOrder(5, i)} axis={axis}>
+            <Cell key={`${axis}-spectrogram`} order={rowOrder(3, i)} axis={axis}>
               {!showAll && chosen && (
                 <SpectrogramPanel
                   key={chosen.chip.chip}
@@ -206,15 +188,8 @@ export function AxisPairResults({
             </Cell>,
           ];
         })}
-        {snippet && (
-          <div className="min-w-0 @min-[1200px]:col-span-2" style={{ order: rowOrder(1, 0) }}>
-            <Panel title="Config for both axes">
-              <SnippetBlock text={snippet} />
-            </Panel>
-          </div>
-        )}
         {chipTabs && (
-          <div className="min-w-0 @min-[1200px]:col-span-2" style={{ order: rowOrder(3, 0) }}>
+          <div className="min-w-0 @min-[1200px]:col-span-2" style={{ order: rowOrder(1, 0) }}>
             {chipTabs}
           </div>
         )}

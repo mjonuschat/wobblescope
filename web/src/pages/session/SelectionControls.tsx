@@ -1,16 +1,21 @@
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { Profile } from "@/lib/generated/Profile";
 import type { Selection } from "@/lib/generated/Selection";
 import type { SourceChoice } from "@/lib/generated/SourceChoice";
 
 import { PROFILES } from "./selectionStore";
 
-const PROFILE_LABELS: Record<Profile, string> = {
+export const PROFILE_LABELS: Record<Profile, string> = {
   balanced: "Balanced",
   performance: "Performance",
   rethonance: "Rethonance",
+};
+
+const PROFILE_DESCRIPTIONS: Record<Profile, string> = {
+  balanced: "Lowest vibrations and smoothing",
+  performance: "Highest acceleration under 5% vibrations",
+  rethonance: "Least vibrations, never ZV",
 };
 
 interface Props {
@@ -22,7 +27,6 @@ interface Props {
   onProfile: (profile: Profile) => void;
   onChoice: (choice: SourceChoice) => void;
   disabled?: boolean;
-  selectionFailed?: boolean;
 }
 
 function itemValue(choice: SourceChoice): string {
@@ -33,16 +37,7 @@ function choiceOf(value: string): SourceChoice {
   return value === "combined" || value === "best_y" ? value : { chip: value.slice("chip:".length) };
 }
 
-export function SelectionControls({
-  profile,
-  choice,
-  chips,
-  selection,
-  onProfile,
-  onChoice,
-  disabled,
-  selectionFailed,
-}: Props) {
+export function SelectionControls({ profile, choice, chips, selection, onProfile, onChoice, disabled }: Props) {
   const bestY = selection?.best_y ? `Best Y (${selection.best_y})` : "Best Y";
   const items = [
     { value: "combined", label: "Combined" },
@@ -53,31 +48,36 @@ export function SelectionControls({
   if (typeof choice === "object" && !chips.includes(choice.chip)) {
     items.push({ value: itemValue(choice), label: `${choice.chip} (unavailable)` });
   }
+  const profileItems = PROFILES.map((p) => ({ value: p, label: PROFILE_LABELS[p] }));
   return (
-    <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-      <div className="flex items-center gap-2">
-        <span id="selection-profile" className="text-sm text-muted-foreground">
-          Profile
-        </span>
-        <ToggleGroup
-          aria-labelledby="selection-profile"
-          variant="outline"
-          spacing={0}
-          value={[profile]}
+    <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+      <div className="flex items-center gap-3">
+        <Label htmlFor="selection-profile">Profile</Label>
+        <Select
+          items={profileItems}
+          value={profile}
           disabled={disabled}
-          onValueChange={(next) => {
-            const picked = PROFILES.find((p) => next.includes(p) && p !== profile);
-            if (picked) onProfile(picked);
+          onValueChange={(value) => {
+            const picked = PROFILES.find((p) => p === value);
+            if (picked && picked !== profile) onProfile(picked);
           }}
         >
-          {PROFILES.map((p) => (
-            <ToggleGroupItem key={p} value={p}>
-              {PROFILE_LABELS[p]}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
+          <SelectTrigger id="selection-profile" size="default" className="min-w-40">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent alignItemWithTrigger={false} className="min-w-72">
+            {profileItems.map((item) => (
+              <SelectItem key={item.value} value={item.value} label={item.label}>
+                <span className="flex flex-col">
+                  <span>{item.label}</span>
+                  <span className="text-xs text-muted-foreground">{PROFILE_DESCRIPTIONS[item.value]}</span>
+                </span>
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-3">
         <Label htmlFor="selection-chip">Chip</Label>
         <Select
           items={items}
@@ -99,11 +99,6 @@ export function SelectionControls({
           </SelectContent>
         </Select>
       </div>
-      {selectionFailed && (
-        <p role="alert" className="text-sm text-destructive">
-          Could not compute the recommendation.
-        </p>
-      )}
     </div>
   );
 }

@@ -37,7 +37,7 @@ export function Field({ label, hint, className, children }: FieldProps) {
           label
         )}
       </dt>
-      <dd className="font-mono text-sm">{children}</dd>
+      <dd className="font-mono text-sm tabular-nums">{children}</dd>
     </div>
   );
 }

@@ -1,6 +1,8 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { setResultsLayout } from "@/ui-kit/resultsLayout";
 
 import { createQueryClient } from "@/lib/api/queries";
 import type { SessionKind } from "@/lib/generated/SessionKind";
@@ -57,6 +59,7 @@ function renderResults() {
 }
 
 beforeEach(() => {
+  act(() => setResultsLayout("tabs"));
   fake.analyze.mockReset();
   fake.belts.mockReset();
   fake.vibrations.mockReset();
@@ -84,7 +87,7 @@ describe("the session results", () => {
     serve("axes", twoAxisMeta());
     renderResults();
     const tab = await screen.findByRole("tab", { name: "Axis X" });
-    const profile = screen.getByRole("group", { name: "Profile" });
+    const profile = screen.getByRole("combobox", { name: "Profile" });
     expect(profile.compareDocumentPosition(tab) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 

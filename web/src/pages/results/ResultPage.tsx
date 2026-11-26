@@ -24,7 +24,8 @@ import { AxisPairResults } from "../session/AxisPairResults";
 import { AxisResults } from "../session/AxisResults";
 import { MetaPanel } from "../session/MetaPanel";
 import { ResultNameDialog } from "../session/ResultNameDialog";
-import { SelectionControls } from "../session/SelectionControls";
+import { RecommendationPanel } from "../session/RecommendationPanel";
+import { recommendedChips } from "../session/recommendedChips";
 import { defaultChoice } from "../session/selectionStore";
 import { type AxisInput, useSelection } from "../session/useSelection";
 import { compareAnalyses } from "./compare";
@@ -116,12 +117,12 @@ function PairView({
   rid,
   detail,
   axes,
-  shown,
+  supplying,
 }: {
   rid: string;
   detail: ResultDetail;
   axes: [AxisSnapshot, AxisSnapshot];
-  shown: Shown;
+  supplying: string[];
 }) {
   return (
     <div className="space-y-4">
@@ -143,9 +144,7 @@ function PairView({
         ]}
         meta={detail.meta}
         overrides={detail.record.overrides}
-        selection={shown.selection}
-        pending={shown.pending}
-        selectionFailed={shown.error}
+        recommendedChips={supplying}
         readOnly
       />
     </div>
@@ -156,12 +155,12 @@ function AxisView({
   rid,
   detail,
   axis,
-  shown,
+  supplying,
 }: {
   rid: string;
   detail: ResultDetail;
   axis: AxisSnapshot;
-  shown: Shown;
+  supplying: string[];
 }) {
   const { record, meta } = detail;
   const result = resultOf(axis);
@@ -173,9 +172,7 @@ function AxisView({
         meta={meta}
         overrides={record.overrides}
         source={{ sessionId: `result:${rid}`, resultId: rid, axis: axis.axis }}
-        selection={shown.selection}
-        pending={shown.pending}
-        selectionFailed={shown.error}
+        recommendedChips={supplying}
         readOnly
       />
     </div>
@@ -322,17 +319,6 @@ function ResultContent({ rid, detail }: { rid: string; detail: ResultDetail }) {
       ? ([record.axes[0], record.axes[1]] as [AxisSnapshot, AxisSnapshot])
       : null;
 
-  const controls = (
-    <SelectionControls
-      profile={profile}
-      choice={choice}
-      chips={chips}
-      selection={selection}
-      selectionFailed={error}
-      onProfile={(next) => setPicked({ profile: next, choice: defaultChoice(next) })}
-      onChoice={(next) => setPicked({ profile, choice: next })}
-    />
-  );
   const exploring = explored !== null && (
     <div className="flex flex-wrap items-center gap-3">
       <p className="text-sm text-muted-foreground">Not saved</p>
@@ -342,6 +328,22 @@ function ResultContent({ rid, detail }: { rid: string; detail: ResultDetail }) {
       <SaveAsNewButton rid={rid} defaultLabel={record.label} selection={selection} />
     </div>
   );
+  const panel = (
+    <RecommendationPanel
+      axes={record.axes.map((a) => ({ axis: a.axis, analysis: a.analysis }))}
+      profile={profile}
+      choice={choice}
+      chips={chips}
+      selection={selection}
+      pending={shown.pending}
+      selectionFailed={error}
+      onProfile={(next) => setPicked({ profile: next, choice: defaultChoice(next) })}
+      onChoice={(next) => setPicked({ profile, choice: next })}
+      probePoints={meta.probe_points}
+      actions={exploring}
+    />
+  );
+  const supplying = recommendedChips(selection);
 
   return (
     <div className={`mx-auto space-y-6 ${pair ? "max-w-[1600px]" : "max-w-5xl"}`}>
@@ -360,19 +362,17 @@ function ResultContent({ rid, detail }: { rid: string; detail: ResultDetail }) {
         </Link>
         , core {record.core_version}
       </p>
-      <MetaPanel meta={meta} />
+      <MetaPanel meta={meta} analyses={record.axes.map((a) => ({ axis: a.axis, analysis: a.analysis }))} />
       {axis === undefined ? (
         <p className="text-sm">This result holds no analysed axis.</p>
       ) : pair ? (
         <>
-          {controls}
-          {exploring}
-          <PairView rid={rid} detail={detail} axes={pair} shown={shown} />
+          {panel}
+          <PairView rid={rid} detail={detail} axes={pair} supplying={supplying} />
         </>
       ) : (
         <>
-          {controls}
-          {exploring}
+          {panel}
           <Tabs value={axis.axis} onValueChange={(value) => setSelected(value as Axis)}>
             <TabsList variant="line" className={axisTabsListClass}>
               {axes.map((a) => (
@@ -382,7 +382,7 @@ function ResultContent({ rid, detail }: { rid: string; detail: ResultDetail }) {
               ))}
             </TabsList>
           </Tabs>
-          <AxisView key={axis.axis} rid={rid} detail={detail} axis={axis} shown={shown} />
+          <AxisView key={axis.axis} rid={rid} detail={detail} axis={axis} supplying={supplying} />
         </>
       )}
     </div>

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AnalysisResult } from "@/analysis/protocol";
 import type { Analysis } from "@/lib/generated/Analysis";
 import type { CopyRequest } from "@/lib/generated/CopyRequest";
-import { analysis, candidate, recommendation, spectrogram } from "@/test/fixtures";
+import { analysis, candidate, decision, recommendation, spectrogram } from "@/test/fixtures";
 import { fakeSelect } from "@/test/selection";
 import { renderRoute } from "@/test/render";
 import { SAVED_SNIPPET, resultDetail, resultSummary } from "@/test/results";
@@ -45,6 +45,7 @@ function serve(detail = resultDetail()) {
 }
 
 beforeEach(() => {
+  act(() => setResultsLayout("tabs"));
   fake.analyze.mockReset();
   fake.spectrogram.mockReset();
   fake.select.mockReset();
@@ -93,6 +94,20 @@ describe("the result page", () => {
     renderRoute("/results/r1");
     const box = await screen.findByRole("checkbox", { name: /Include b anyway/ });
     expect(box.hasAttribute("disabled") || box.getAttribute("aria-disabled") === "true").toBe(true);
+  });
+
+  it("ResultPage and the live page both pass both axes to the Session panel", async () => {
+    const detail = resultDetail();
+    detail.record.axes[0].analysis.eligibility.decisions = [decision("adxl345", "Included")];
+    const y = analysis();
+    y.eligibility.decisions = [decision("adxl345", "Excluded", ["degraded capture health"])];
+    detail.record.axes.push({ ...detail.record.axes[0], axis: "Y", analysis: y });
+    fake.analyze.mockImplementation(pending);
+    serve(detail);
+    renderRoute("/results/r1");
+    const row = (await screen.findAllByRole("row")).find((r) => within(r).queryByText("adxl345")) as HTMLElement;
+    expect(row.textContent).toContain("X Used");
+    expect(row.textContent).toContain("Y Left out");
   });
 
   it("warns when the saved core version differs from the re-analysis", async () => {
@@ -191,11 +206,13 @@ describe("the result page", () => {
       fake.analyze.mockImplementation(pending);
       serve(detail);
       renderRoute("/results/r1");
-      expect(await screen.findAllByRole("region", { name: "Recommended input shaper" })).toHaveLength(2);
+      const panel = await screen.findByRole("region", { name: "Recommended input shaper" });
+      expect(screen.getAllByRole("region", { name: "Recommended input shaper" })).toHaveLength(1);
       expect(screen.queryByRole("tab", { name: "Axis Y" })).toBeNull();
-      const both = screen.getByRole("region", { name: "Config for both axes" });
-      expect(both.textContent).toContain("shaper_type_x: mzv");
-      expect(both.textContent).toContain("shaper_type_y: ei");
+      expect(panel.textContent).toContain("mzv at 48.2 Hz");
+      expect(panel.textContent).toContain("ei at 60.0 Hz");
+      const config = within(panel).getByText(/shaper_type_x: mzv/, { selector: "pre" });
+      expect(config.textContent).toContain("shaper_type_y: ei");
     });
 
     it("keeps the tabs for a result of one axis", async () => {
@@ -256,6 +273,11 @@ describe("the result page", () => {
 
 describe("a reopened result", () => {
   const chipSelect = () => screen.findByRole("combobox", { name: "Chip" });
+  const profileSelect = () => screen.findByRole("combobox", { name: "Profile" });
+  async function chooseProfile(name: RegExp) {
+    fireEvent.click(await profileSelect());
+    fireEvent.keyDown(await screen.findByRole("option", { name }), { key: "Enter" });
+  }
   async function chooseChip(name: string) {
     fireEvent.click(await chipSelect());
     fireEvent.keyDown(await screen.findByRole("option", { name }), { key: "Enter" });
@@ -271,7 +293,7 @@ describe("a reopened result", () => {
     serve();
     renderRoute("/results/r1");
     expect((await screen.findAllByText(/shaper_type_x: mzv/)).length).toBeGreaterThan(0);
-    expect(screen.getByRole("button", { name: "Balanced" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(await profileSelect()).getByText("Balanced")).toBeTruthy();
     expect(within(await chipSelect()).getByText("Combined")).toBeTruthy();
     expect(screen.queryByText(/damping_ratio_x/)).toBeNull();
     expect(notSaved()).toBeNull();
@@ -301,9 +323,19 @@ describe("a reopened result", () => {
     serve(detail);
     renderRoute("/results/r1");
     expect((await screen.findAllByText(/stored: yes/)).length).toBeGreaterThan(0);
-    expect(screen.getByRole("button", { name: "Performance" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(await profileSelect()).getByText("Performance")).toBeTruthy();
     expect(within(await chipSelect()).getByText("a")).toBeTruthy();
     expect(fake.select).not.toHaveBeenCalled();
+  });
+
+  it("ResultPage keeps Not saved, Back to saved and Save as new in the panel", async () => {
+    serve();
+    renderRoute("/results/r1");
+    await chooseChip("a");
+    const panel = await screen.findByRole("region", { name: "Recommended input shaper" });
+    expect(within(panel).getByText("Not saved")).toBeTruthy();
+    expect(within(panel).getByRole("button", { name: "Back to saved" })).toBeTruthy();
+    expect(within(panel).getByRole("button", { name: "Save as new" })).toBeTruthy();
   });
 
   it("changing a control recomputes on the stored analysis and shows Not saved", async () => {
@@ -370,10 +402,10 @@ describe("a reopened result", () => {
     serve(detail);
     renderRoute("/results/r1");
     expect((await screen.findAllByText(/shaper_type_x: mzv/)).length).toBeGreaterThan(0);
-    expect(screen.getByRole("button", { name: "Balanced" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(await profileSelect()).getByText("Balanced")).toBeTruthy();
     expect(within(await chipSelect()).getByText("Combined")).toBeTruthy();
     expect(fake.select).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Performance" }));
+    await chooseProfile(/Performance/);
     expect(await screen.findByText("Not saved")).toBeTruthy();
     expect(fake.select).toHaveBeenLastCalledWith(expect.objectContaining({ profile: "performance" }));
   });

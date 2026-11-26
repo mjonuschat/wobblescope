@@ -2,17 +2,15 @@ import { useState } from "react";
 
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { chipLabel } from "@/lib/format";
-import type { Selection } from "@/lib/generated/Selection";
 import type { SessionMeta } from "@/lib/generated/SessionMeta";
 import type { AnalysisResult } from "@/analysis/protocol";
 
 import { ChipResult } from "./ChipResult";
 import { CombinedResult } from "./CombinedResult";
 import { EligibilityPanel } from "./EligibilityPanel";
-import { RecommendationCard } from "./RecommendationCard";
+import { SuppliesRecommendation } from "./recommendedChips";
 import { type SpectrogramSource, SpectrogramPanel } from "./SpectrogramPanel";
 import { effectiveSettings } from "./fit";
-import { axisSelectionOf, selectedRecommendation } from "./selectedRecommendation";
 
 const ALL_CHIPS = "*all-chips*";
 
@@ -25,28 +23,14 @@ interface Props {
   overrides: string[];
   /** Where the samples come from, for the spectrogram. */
   source: SpectrogramSource;
-  /** The recommendation to show; null until the first one is computed. */
-  selection: Selection | null;
-  /** True while an analysis or the selection is being computed. */
-  pending: boolean;
-  selectionFailed?: boolean;
+  /** The chips whose data supplies the recommendation; their tabs are marked. */
+  recommendedChips: string[];
   onOverridesChange?: (overrides: string[]) => void;
   readOnly?: boolean;
 }
 
-export function AxisResults({
-  result,
-  meta,
-  overrides,
-  source,
-  selection,
-  pending,
-  selectionFailed,
-  onOverridesChange,
-  readOnly,
-}: Props) {
+export function AxisResults({ result, meta, overrides, source, recommendedChips, onOverridesChange, readOnly }: Props) {
   const { analysis, snippets } = result;
-  const axisSelection = axisSelectionOf(selection, source.axis, pending);
   const settings = effectiveSettings(analysis);
   const maxFreq = settings?.max_freq ?? 200;
   // The chip whose chart and table show. A name that is not in this axis's analysis gives way to the first.
@@ -64,6 +48,7 @@ export function AxisResults({
       <TabsList variant="line">
         {analysis.per_chip.map((c) => (
           <TabsTrigger key={c.chip} value={c.chip} className="after:bg-primary">
+            {recommendedChips.includes(c.chip) && <SuppliesRecommendation />}
             {chipLabel(c.chip)}
           </TabsTrigger>
         ))}
@@ -77,14 +62,6 @@ export function AxisResults({
   );
   return (
     <div className="space-y-4">
-      <RecommendationCard
-        title="Recommended input shaper"
-        recommendation={selectedRecommendation(analysis, axisSelection)}
-        axisSelection={axisSelection}
-        selectionFailed={selectionFailed}
-        datasetVibrations={axisSelection?.chip === null ? analysis.worst_case_vibrations : []}
-        probePoints={meta.probe_points}
-      />
       <EligibilityPanel
         analysis={analysis}
         probePoints={meta.probe_points}
