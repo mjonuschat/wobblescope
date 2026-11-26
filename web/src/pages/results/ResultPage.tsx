@@ -1,5 +1,6 @@
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
+import { toast } from "sonner";
 
 import type { AnalysisResult } from "@/analysis/protocol";
 import { useSessionAnalysis } from "@/analysis/useSessionAnalysis";
@@ -10,9 +11,10 @@ import { axisTabClass, axisTabsListClass } from "@/ui-kit/axisTabs";
 import { Waiting } from "@/components/Waiting";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useResult } from "@/lib/api/queries";
+import { useCopyResult, useResult } from "@/lib/api/queries";
 import { formatTime } from "@/lib/format";
 import type { Axis } from "@/lib/generated/Axis";
+import type { AxisSelection } from "@/lib/generated/AxisSelection";
 import type { Profile } from "@/lib/generated/Profile";
 import type { ResultDetail } from "@/lib/generated/ResultDetail";
 import type { Selection } from "@/lib/generated/Selection";
@@ -21,6 +23,7 @@ import type { SourceChoice } from "@/lib/generated/SourceChoice";
 import { AxisPairResults } from "../session/AxisPairResults";
 import { AxisResults } from "../session/AxisResults";
 import { MetaPanel } from "../session/MetaPanel";
+import { ResultNameDialog } from "../session/ResultNameDialog";
 import { SelectionControls } from "../session/SelectionControls";
 import { defaultChoice } from "../session/selectionStore";
 import { type AxisInput, useSelection } from "../session/useSelection";
@@ -179,6 +182,95 @@ function AxisView({
   );
 }
 
+/**
+ * The selection a record from before profiles was saved with: Balanced with Combined, which is
+ * the worst case it stored for each axis.
+ */
+function legacySelection(axes: AxisSnapshot[]): Selection {
+  const ofAxis = (axis: Axis): AxisSelection => {
+    const saved = axes.find((a) => a.axis === axis);
+    if (!saved) return { axis, chip: null, pick: null, contributors: [], snippet: null, unavailable: "no_axis" };
+    const { worst_case: worst } = saved.analysis;
+    const snippet = saved.snippets.worst_case;
+    if (!worst || snippet === null) {
+      return { axis, chip: null, pick: null, contributors: [], snippet: null, unavailable: "no_recommendation" };
+    }
+    return {
+      axis,
+      chip: null,
+      pick: { name: worst.best.name, freq: worst.best.freq },
+      contributors: [],
+      snippet,
+      unavailable: null,
+    };
+  };
+  return { profile: "balanced", choice: "combined", best_y: null, axes: [ofAxis("X"), ofAxis("Y")] };
+}
+
+interface Explored {
+  profile: Profile;
+  choice: SourceChoice;
+}
+
+/** Offers to write the explored selection as a new result, leaving the saved one alone. */
+function SaveAsNewButton({
+  rid,
+  defaultLabel,
+  selection,
+}: {
+  rid: string;
+  defaultLabel: string | null;
+  /** The explored selection; null while it is being computed or when it failed. */
+  selection: Selection | null;
+}) {
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const copy = useCopyResult();
+
+  function close(next: boolean) {
+    setOpen(next);
+    if (!next) copy.reset();
+  }
+
+  function submit(name: string) {
+    if (selection === null || copy.isPending) return;
+    const label = name === "" ? null : name;
+    copy.mutate(
+      { rid, body: { label, selection } },
+      {
+        onSuccess: (summary) => {
+          close(false);
+          toast.success(`Saved as ${label ?? summary.id}`, {
+            action: {
+              label: "Open",
+              onClick: () => void navigate({ to: "/results/$rid", params: { rid: summary.id } }),
+            },
+          });
+        },
+      },
+    );
+  }
+
+  return (
+    <>
+      <Button type="button" variant="outline" disabled={selection === null} onClick={() => setOpen(true)}>
+        Save as new
+      </Button>
+      <ResultNameDialog
+        open={open}
+        onOpenChange={close}
+        title="Save as new result"
+        description="Writes this recommendation as a new result. The saved result stays as it is."
+        defaultName={defaultLabel ?? ""}
+        submitLabel="Save"
+        pending={copy.isPending}
+        error={copy.isError ? copy.error.message : null}
+        onSubmit={submit}
+      />
+    </>
+  );
+}
+
 export function ResultPage({ rid }: { rid: string }) {
   const query = useResult(rid);
 
@@ -202,16 +294,26 @@ export function ResultPage({ rid }: { rid: string }) {
 function ResultContent({ rid, detail }: { rid: string; detail: ResultDetail }) {
   const [selected, setSelected] = useState<Axis | null>(null);
   const layout = useResultsLayout();
-  // The profile and chip are not stored yet; they apply to what is on screen only.
-  const [profile, setProfile] = useState<Profile>("balanced");
-  const [choice, setChoice] = useState<SourceChoice>("combined");
   const { record, meta } = detail;
+  const saved = record.selection ?? legacySelection(record.axes);
+  // What the user picked on top of the saved selection; null while the controls match it.
+  const [picked, setPicked] = useState<Explored | null>(null);
+  const explored =
+    picked !== null &&
+    (picked.profile !== saved.profile || JSON.stringify(picked.choice) !== JSON.stringify(saved.choice))
+      ? picked
+      : null;
+  const profile = explored?.profile ?? saved.profile;
+  const choice = explored?.choice ?? saved.choice;
   const inputOf = (a: Axis): AxisInput => {
-    const saved = record.axes.find((s) => s.axis === a);
-    return saved ? { state: "ready", analysis: saved.analysis } : { state: "absent" };
+    // The saved picks are shown as stored, so nothing is computed until the controls move.
+    if (explored === null) return { state: "pending" };
+    const snapshot = record.axes.find((s) => s.axis === a);
+    return snapshot ? { state: "ready", analysis: snapshot.analysis } : { state: "absent" };
   };
-  const { selection, pending, error } = useSelection({ profile, choice, x: inputOf("X"), y: inputOf("Y") });
-  const shown: Shown = { selection, pending, error };
+  const computed = useSelection({ profile, choice, x: inputOf("X"), y: inputOf("Y") });
+  const shown: Shown = explored === null ? { selection: saved, pending: false, error: false } : computed;
+  const { selection, error } = shown;
   const chips = [...new Set(record.axes.flatMap((a) => a.analysis.per_chip.map((c) => c.chip)))];
   const axes = record.axes.map((a) => a.axis);
   const axis = record.axes.find((a) => a.axis === selected) ?? record.axes[0];
@@ -227,12 +329,18 @@ function ResultContent({ rid, detail }: { rid: string; detail: ResultDetail }) {
       chips={chips}
       selection={selection}
       selectionFailed={error}
-      onProfile={(next) => {
-        setProfile(next);
-        setChoice(defaultChoice(next));
-      }}
-      onChoice={setChoice}
+      onProfile={(next) => setPicked({ profile: next, choice: defaultChoice(next) })}
+      onChoice={(next) => setPicked({ profile, choice: next })}
     />
+  );
+  const exploring = explored !== null && (
+    <div className="flex flex-wrap items-center gap-3">
+      <p className="text-sm text-muted-foreground">Not saved</p>
+      <Button type="button" variant="outline" onClick={() => setPicked(null)}>
+        Back to saved
+      </Button>
+      <SaveAsNewButton rid={rid} defaultLabel={record.label} selection={selection} />
+    </div>
   );
 
   return (
@@ -258,11 +366,13 @@ function ResultContent({ rid, detail }: { rid: string; detail: ResultDetail }) {
       ) : pair ? (
         <>
           {controls}
+          {exploring}
           <PairView rid={rid} detail={detail} axes={pair} shown={shown} />
         </>
       ) : (
         <>
           {controls}
+          {exploring}
           <Tabs value={axis.axis} onValueChange={(value) => setSelected(value as Axis)}>
             <TabsList variant="line" className={axisTabsListClass}>
               {axes.map((a) => (

@@ -11,6 +11,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { Axis } from "@/lib/generated/Axis";
 import type { FitParams } from "@/lib/generated/FitParams";
 import type { HomeAxes } from "@/lib/generated/HomeAxes";
+import type { CopyRequest } from "@/lib/generated/CopyRequest";
 import type { SaveRequest } from "@/lib/generated/SaveRequest";
 import type { SessionDetail } from "@/lib/generated/SessionDetail";
 import type { AxesMapRequest } from "@/lib/generated/AxesMapRequest";
@@ -45,6 +46,7 @@ import {
   levelPrinter,
   preparePrinter,
   pinSession,
+  copyResult,
   saveResult,
   startAxesMap,
   startVibrations,
@@ -374,6 +376,17 @@ export function useSaveResult() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ sessionId, body }: { sessionId: string; body: SaveRequest }) => saveResult(sessionId, body),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.results });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.storage });
+    },
+  });
+}
+
+export function useCopyResult() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ rid, body }: { rid: string; body: CopyRequest }) => copyResult(rid, body),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.results });
       void queryClient.invalidateQueries({ queryKey: queryKeys.storage });

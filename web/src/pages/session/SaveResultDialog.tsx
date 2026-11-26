@@ -1,20 +1,10 @@
 import { useNavigate } from "@tanstack/react-router";
 import { SaveIcon } from "lucide-react";
-import { type FormEvent, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import type { AnalysisResult } from "@/analysis/protocol";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useSaveResult } from "@/lib/api/queries";
 import type { Axis } from "@/lib/generated/Axis";
@@ -22,6 +12,8 @@ import type { FitParams } from "@/lib/generated/FitParams";
 import type { SaveRequest } from "@/lib/generated/SaveRequest";
 import type { Selection } from "@/lib/generated/Selection";
 import type { SessionMeta } from "@/lib/generated/SessionMeta";
+
+import { ResultNameDialog } from "./ResultNameDialog";
 
 interface Props {
   sessionId: string;
@@ -44,7 +36,6 @@ interface Props {
 export function SaveResultButton({ sessionId, meta, params, overrides, axes, selection }: Props) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
-  const [name, setName] = useState("");
   const [savedKey, setSavedKey] = useState<string | null>(null);
   const save = useSaveResult();
 
@@ -76,16 +67,13 @@ export function SaveResultButton({ sessionId, meta, params, overrides, axes, sel
     if (!next) save.reset();
   }
 
-  function submit(event: FormEvent) {
-    event.preventDefault();
+  function submit(trimmed: string) {
     if (!body || key === null || save.isPending) return;
-    const trimmed = name.trim();
     save.mutate(
       { sessionId, body: { ...body, label: trimmed === "" ? null : trimmed } },
       {
         onSuccess: (summary) => {
           setSavedKey(key);
-          setName("");
           close(false);
           toast.success(`Saved as ${trimmed === "" ? summary.id : trimmed}`, {
             action: {
@@ -121,41 +109,16 @@ export function SaveResultButton({ sessionId, meta, params, overrides, axes, sel
         </TooltipTrigger>
         <TooltipContent side="bottom">{unavailable ?? partial ?? "Save result"}</TooltipContent>
       </Tooltip>
-      <Dialog open={open} onOpenChange={close}>
-        <DialogContent>
-          <form onSubmit={submit} className="grid gap-4">
-            <DialogHeader>
-              <DialogTitle>Save result</DialogTitle>
-              <DialogDescription>
-                Keeps this analysis and its recordings on the printer's disk, outside the storage limit.
-              </DialogDescription>
-            </DialogHeader>
-            <div className="space-y-1">
-              <Label htmlFor="save-result-name">Name</Label>
-              <Input
-                id="save-result-name"
-                value={name}
-                placeholder="Optional, such as after belt swap"
-                autoFocus
-                onChange={(event) => setName(event.target.value)}
-              />
-            </div>
-            {save.isError && (
-              <p role="alert" className="text-sm text-destructive">
-                {save.error.message}
-              </p>
-            )}
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => close(false)} disabled={save.isPending}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={save.isPending}>
-                {save.isPending ? "Saving…" : "Save"}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <ResultNameDialog
+        open={open}
+        onOpenChange={close}
+        title="Save result"
+        description="Keeps this analysis and its recordings on the printer's disk, outside the storage limit."
+        submitLabel="Save"
+        pending={save.isPending}
+        error={save.isError ? save.error.message : null}
+        onSubmit={submit}
+      />
     </>
   );
 }

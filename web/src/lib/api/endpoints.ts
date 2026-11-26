@@ -7,6 +7,7 @@ import type { HomeAxes } from "@/lib/generated/HomeAxes";
 import type { Homed } from "@/lib/generated/Homed";
 import type { Levelled } from "@/lib/generated/Levelled";
 import type { Prepared } from "@/lib/generated/Prepared";
+import type { CopyRequest } from "@/lib/generated/CopyRequest";
 import type { Mode } from "@/lib/generated/Mode";
 import type { Overrides } from "@/lib/generated/Overrides";
 import type { MotorRegisters } from "@/lib/generated/MotorRegisters";
@@ -173,6 +174,15 @@ export async function fetchSample(
 
 export function saveResult(sessionId: string, body: SaveRequest) {
   return apiJson<ResultSummary>(`sessions/${encodeURIComponent(sessionId)}/results`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+/** Writes a new result from a saved one, with its own label and recommendation. */
+export function copyResult(rid: string, body: CopyRequest) {
+  return apiJson<ResultSummary>(`results/${encodeURIComponent(rid)}/copy`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),

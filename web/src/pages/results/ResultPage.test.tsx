@@ -1,12 +1,13 @@
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AnalysisResult } from "@/analysis/protocol";
 import type { Analysis } from "@/lib/generated/Analysis";
+import type { CopyRequest } from "@/lib/generated/CopyRequest";
 import { analysis, candidate, recommendation, spectrogram } from "@/test/fixtures";
 import { fakeSelect } from "@/test/selection";
 import { renderRoute } from "@/test/render";
-import { resultDetail } from "@/test/results";
+import { SAVED_SNIPPET, resultDetail, resultSummary } from "@/test/results";
 import { stubApiWithStatus as stubApi } from "@/test/status";
 import { setResultsLayout } from "@/ui-kit/resultsLayout";
 
@@ -34,10 +35,12 @@ function fresh(a: Analysis): AnalysisResult {
 }
 
 function serve(detail = resultDetail()) {
-  return stubApi(({ url }) =>
-    url.pathname.endsWith("/results/r1")
-      ? { body: detail }
-      : { status: 404, body: { error: "not_found", message: "no such result" } },
+  return stubApi(({ url, method }) =>
+    url.pathname.endsWith("/results/r1/copy") && method === "POST"
+      ? { status: 201, body: resultSummary("r2", { label: "copy" }) }
+      : url.pathname.endsWith("/results/r1")
+        ? { body: detail }
+        : { status: 404, body: { error: "not_found", message: "no such result" } },
   );
 }
 
@@ -160,7 +163,7 @@ describe("the result page", () => {
     detail.record.axes.push({
       ...detail.record.axes[0],
       axis: "Y",
-      snippets: { worst_case: null, per_chip: [["y snippet"], null] },
+      snippets: { worst_case: SAVED_SNIPPET.replaceAll("_x", "_y"), per_chip: [["y snippet"], null] },
     });
     fake.analyze.mockImplementation(pending);
     serve(detail);
@@ -183,7 +186,7 @@ describe("the result page", () => {
         ...detail.record.axes[0],
         axis: "Y",
         analysis: y,
-        snippets: { worst_case: null, per_chip: [["y snippet"], null] },
+        snippets: { worst_case: "shaper_type_y: ei\nshaper_freq_y: 60.0\n", per_chip: [["y snippet"], null] },
       });
       fake.analyze.mockImplementation(pending);
       serve(detail);
@@ -247,6 +250,195 @@ describe("the result page", () => {
       expect(screen.getByText("1 MiB")).toBeTruthy();
       const progress = screen.getByRole("progressbar", { name: "Download progress" });
       expect(progress.hasAttribute("aria-valuenow")).toBe(false);
+    });
+  });
+});
+
+describe("a reopened result", () => {
+  const chipSelect = () => screen.findByRole("combobox", { name: "Chip" });
+  async function chooseChip(name: string) {
+    fireEvent.click(await chipSelect());
+    fireEvent.keyDown(await screen.findByRole("option", { name }), { key: "Enter" });
+  }
+  const notSaved = () => screen.queryByText("Not saved");
+  const saveAsNew = () => screen.queryByRole("button", { name: "Save as new" });
+
+  beforeEach(() => {
+    fake.analyze.mockImplementation(pending);
+  });
+
+  it("opens on the saved selection without recomputing", async () => {
+    serve();
+    renderRoute("/results/r1");
+    expect((await screen.findAllByText(/shaper_type_x: mzv/)).length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "Balanced" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(await chipSelect()).getByText("Combined")).toBeTruthy();
+    expect(screen.queryByText(/damping_ratio_x/)).toBeNull();
+    expect(notSaved()).toBeNull();
+    expect(saveAsNew()).toBeNull();
+    expect(fake.select).not.toHaveBeenCalled();
+  });
+
+  it("opens on the stored selection of a version 3 record", async () => {
+    const detail = resultDetail();
+    detail.record.version = 3;
+    detail.record.selection = {
+      profile: "performance",
+      choice: { chip: "a" },
+      best_y: null,
+      axes: [
+        {
+          axis: "X",
+          chip: "a",
+          pick: { name: "mzv", freq: 48.2 },
+          contributors: [],
+          snippet: "[input_shaper]\nstored: yes\n",
+          unavailable: null,
+        },
+        { axis: "Y", chip: "a", pick: null, contributors: [], snippet: null, unavailable: "no_axis" },
+      ],
+    };
+    serve(detail);
+    renderRoute("/results/r1");
+    expect((await screen.findAllByText(/stored: yes/)).length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "Performance" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(await chipSelect()).getByText("a")).toBeTruthy();
+    expect(fake.select).not.toHaveBeenCalled();
+  });
+
+  it("changing a control recomputes on the stored analysis and shows Not saved", async () => {
+    const detail = resultDetail();
+    serve(detail);
+    renderRoute("/results/r1");
+    await chooseChip("a");
+    expect(await screen.findByText("Not saved")).toBeTruthy();
+    expect((await screen.findAllByText(/damping_ratio_x/)).length).toBeGreaterThan(0);
+    expect(fake.select).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        profile: "balanced",
+        choice: { chip: "a" },
+        x: detail.record.axes[0].analysis,
+        y: null,
+      }),
+    );
+    expect(screen.getByRole("button", { name: "Back to saved" })).toBeTruthy();
+    expect(saveAsNew()).toBeTruthy();
+  });
+
+  it("returning the controls to the saved choice by hand shows the stored picks again", async () => {
+    serve();
+    renderRoute("/results/r1");
+    await chooseChip("a");
+    expect((await screen.findAllByText(/damping_ratio_x/)).length).toBeGreaterThan(0);
+    fake.select.mockClear();
+    await chooseChip("Combined");
+    await waitFor(() => expect(notSaved()).toBeNull());
+    expect(screen.queryByText(/damping_ratio_x/)).toBeNull();
+    expect(screen.getAllByText(/shaper_type_x: mzv/).length).toBeGreaterThan(0);
+    expect(saveAsNew()).toBeNull();
+    expect(fake.select).not.toHaveBeenCalled();
+  });
+
+  it("Back to saved restores the stored picks and hides the notice", async () => {
+    serve();
+    renderRoute("/results/r1");
+    await chooseChip("a");
+    fireEvent.click(await screen.findByRole("button", { name: "Back to saved" }));
+    await waitFor(() => expect(notSaved()).toBeNull());
+    expect(screen.queryByRole("button", { name: "Back to saved" })).toBeNull();
+    expect(screen.queryByText(/damping_ratio_x/)).toBeNull();
+    expect(within(await chipSelect()).getByText("Combined")).toBeTruthy();
+    expect(saveAsNew()).toBeNull();
+  });
+
+  it("the explored choice is not remembered after leaving the page", async () => {
+    serve();
+    const first = renderRoute("/results/r1");
+    await chooseChip("a");
+    await screen.findByText("Not saved");
+    cleanup();
+    first.client.clear();
+    renderRoute("/results/r1");
+    expect(within(await chipSelect()).getByText("Combined")).toBeTruthy();
+    expect(notSaved()).toBeNull();
+    expect(Object.keys(window.localStorage).filter((key) => key.includes("selection"))).toEqual([]);
+  });
+
+  it("a version 2 result opens as Balanced with Combined and can be explored", async () => {
+    const detail = resultDetail();
+    detail.record.version = 2;
+    serve(detail);
+    renderRoute("/results/r1");
+    expect((await screen.findAllByText(/shaper_type_x: mzv/)).length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "Balanced" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(await chipSelect()).getByText("Combined")).toBeTruthy();
+    expect(fake.select).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Performance" }));
+    expect(await screen.findByText("Not saved")).toBeTruthy();
+    expect(fake.select).toHaveBeenLastCalledWith(expect.objectContaining({ profile: "performance" }));
+  });
+
+  describe("Save as new", () => {
+    it("is offered only when the choice differs", async () => {
+      serve();
+      renderRoute("/results/r1");
+      await chipSelect();
+      expect(saveAsNew()).toBeNull();
+      await chooseChip("a");
+      expect(await screen.findByRole("button", { name: "Save as new" })).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Back to saved" }));
+      await waitFor(() => expect(saveAsNew()).toBeNull());
+    });
+
+    it("is disabled while the explored selection is pending", async () => {
+      fake.select.mockImplementation(() => new Promise(() => {}));
+      serve();
+      renderRoute("/results/r1");
+      await chooseChip("a");
+      const button = (await screen.findByRole("button", { name: "Save as new" })) as HTMLButtonElement;
+      expect(button.disabled).toBe(true);
+    });
+
+    it("posts the label and selection", async () => {
+      const calls = serve();
+      renderRoute("/results/r1");
+      await chooseChip("a");
+      const button = (await screen.findByRole("button", { name: "Save as new" })) as HTMLButtonElement;
+      await waitFor(() => expect(button.disabled).toBe(false));
+      fireEvent.click(button);
+      const name = (await screen.findByLabelText("Name")) as HTMLInputElement;
+      expect(name.value).toBe("after belts");
+      fireEvent.change(name, { target: { value: "chip a" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(await screen.findByText("Saved as chip a")).toBeTruthy();
+      const post = calls.find((c) => c.method === "POST")!;
+      expect(post.url.pathname).toMatch(/\/results\/r1\/copy$/);
+      const expected: CopyRequest = {
+        label: "chip a",
+        selection: await fakeSelect({
+          profile: "balanced",
+          choice: { chip: "a" },
+          x: resultDetail().record.axes[0].analysis,
+          y: null,
+        }),
+      };
+      expect(JSON.parse(post.body as string)).toEqual(expected);
+      expect(screen.getByRole("button", { name: "Open" })).toBeTruthy();
+    });
+
+    it("never replaces the original", async () => {
+      const calls = serve();
+      renderRoute("/results/r1");
+      await chooseChip("a");
+      const button = (await screen.findByRole("button", { name: "Save as new" })) as HTMLButtonElement;
+      await waitFor(() => expect(button.disabled).toBe(false));
+      fireEvent.click(button);
+      fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+      await screen.findByText(/Saved as/);
+      expect(
+        calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.url.pathname.replace(/^.*\/api/, "")}`),
+      ).toEqual(["POST /results/r1/copy"]);
+      expect(screen.getByText("Not saved")).toBeTruthy();
     });
   });
 });

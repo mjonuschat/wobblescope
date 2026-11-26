@@ -1,3 +1,4 @@
+import type { CopyRequest } from "@/lib/generated/CopyRequest";
 import type { SaveRequest } from "@/lib/generated/SaveRequest";
 import { describe, expect, it, vi } from "vitest";
 
@@ -15,6 +16,7 @@ import {
   importGroup,
   listSessions,
   pinSession,
+  copyResult,
   saveResult,
   startAxesMap,
   startTest,
@@ -151,6 +153,17 @@ describe("endpoints", () => {
     const body = { label: "after belt swap" } as unknown as SaveRequest;
     await saveResult("s 1", body);
     expect(http.url()).toMatch(/\/api\/sessions\/s%201\/results$/);
+    expect(http.init().method).toBe("POST");
+    expect(http.init().body).toBe(JSON.stringify(body));
+    expect(new Headers(http.init().headers).get("Content-Type")).toBe("application/json");
+    expect(http.header(0, "X-Wobblescope-Client")).toBe("1");
+  });
+
+  it("copyResult posts to the copy route", async () => {
+    const http = stubFetch({ status: 201, body: { id: "r2" } });
+    const body = { label: "copy", selection: {} } as unknown as CopyRequest;
+    await copyResult("r 1", body);
+    expect(http.url()).toMatch(/\/api\/results\/r%201\/copy$/);
     expect(http.init().method).toBe("POST");
     expect(http.init().body).toBe(JSON.stringify(body));
     expect(new Headers(http.init().headers).get("Content-Type")).toBe("application/json");

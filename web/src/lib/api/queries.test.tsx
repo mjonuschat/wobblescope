@@ -12,6 +12,7 @@ import { stubFetch } from "@/test/http";
 import {
   createQueryClient,
   queryKeys,
+  useCopyResult,
   useDeleteResult,
   useDeleteSession,
   useImportGroups,
@@ -83,6 +84,16 @@ describe("query hooks", () => {
     expect(forget).toHaveBeenCalledWith("s1");
     expect(client.getQueryState(queryKeys.sessionList({ pinned: true }))?.isInvalidated).toBe(true);
     expect(client.getQueryState(queryKeys.storage)?.isInvalidated).toBe(true);
+  });
+
+  it("useCopyResult refreshes the result list", async () => {
+    const { client, wrapper } = setup();
+    const http = stubFetch({ status: 201, body: { id: "r2" } });
+    client.setQueryData(queryKeys.results, { results: [] });
+    const { result } = renderHook(() => useCopyResult(), { wrapper });
+    await act(() => result.current.mutateAsync({ rid: "r1", body: { label: "copy", selection: {} as never } }));
+    expect(http.url()).toMatch(/\/api\/results\/r1\/copy$/);
+    expect(client.getQueryState(queryKeys.results)?.isInvalidated).toBe(true);
   });
 
   it("reaches the error state after one attempt on a JSON 404", async () => {
