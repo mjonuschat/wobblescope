@@ -106,6 +106,7 @@ function resultOf(axis: AxisSnapshot): AnalysisResult {
 interface Shown {
   selection: Selection | null;
   pending: boolean;
+  error: boolean;
 }
 
 function PairView({
@@ -141,6 +142,7 @@ function PairView({
         overrides={detail.record.overrides}
         selection={shown.selection}
         pending={shown.pending}
+        selectionFailed={shown.error}
         readOnly
       />
     </div>
@@ -170,6 +172,7 @@ function AxisView({
         source={{ sessionId: `result:${rid}`, resultId: rid, axis: axis.axis }}
         selection={shown.selection}
         pending={shown.pending}
+        selectionFailed={shown.error}
         readOnly
       />
     </div>
@@ -207,8 +210,8 @@ function ResultContent({ rid, detail }: { rid: string; detail: ResultDetail }) {
     const saved = record.axes.find((s) => s.axis === a);
     return saved ? { state: "ready", analysis: saved.analysis } : { state: "absent" };
   };
-  const { selection, pending } = useSelection({ profile, choice, x: inputOf("X"), y: inputOf("Y") });
-  const shown: Shown = { selection, pending };
+  const { selection, pending, error } = useSelection({ profile, choice, x: inputOf("X"), y: inputOf("Y") });
+  const shown: Shown = { selection, pending, error };
   const chips = [...new Set(record.axes.flatMap((a) => a.analysis.per_chip.map((c) => c.chip)))];
   const axes = record.axes.map((a) => a.axis);
   const axis = record.axes.find((a) => a.axis === selected) ?? record.axes[0];
@@ -223,6 +226,7 @@ function ResultContent({ rid, detail }: { rid: string; detail: ResultDetail }) {
       choice={choice}
       chips={chips}
       selection={selection}
+      selectionFailed={error}
       onProfile={(next) => {
         setProfile(next);
         setChoice(defaultChoice(next));

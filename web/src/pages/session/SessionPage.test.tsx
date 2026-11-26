@@ -609,6 +609,40 @@ describe("the session view", () => {
     expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("save is disabled and the card says so when the selection cannot be computed", async () => {
+    fake.analyze.mockResolvedValue(result(analysis(), [SNIPPET, null]));
+    fake.select.mockRejectedValue(new Error("worker failed"));
+    serve();
+    renderRoute("/sessions/s1");
+    expect((await screen.findAllByText("Could not compute the recommendation.")).length).toBeGreaterThan(0);
+    expect(screen.queryByText("Choosing the recommendation…")).toBeNull();
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("save stays disabled after a fit change until the selection for the new analyses arrives", async () => {
+    fake.analyze
+      .mockResolvedValueOnce(result(analysis(), [SNIPPET, null]))
+      .mockResolvedValueOnce(result(analysis(), [SNIPPET, null]))
+      .mockResolvedValue(result(analysis(), [SNIPPET, null]));
+    serve();
+    renderRoute("/sessions/s1");
+    const save = await screen.findByRole("button", { name: "Save" });
+    await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(false));
+    let release: (value: Awaited<ReturnType<typeof fakeSelect>>) => void = () => {};
+    fake.select.mockImplementation(() => new Promise((resolve) => (release = resolve)));
+    fireEvent.change(screen.getByLabelText(/Maximum corner rounding/), { target: { value: "0.1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(callsFor("X")).toHaveLength(2));
+    await waitFor(() => expect(fake.select).toHaveBeenCalled());
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText("No recommendation for this axis.")).toBeNull();
+    const next = await fakeSelect(fake.select.mock.calls.at(-1)![0]);
+    act(() => release(next));
+    await waitFor(() =>
+      expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false),
+    );
+  });
+
   it("Best Y says no chip has usable X and Y results for a session with one axis", async () => {
     act(() => setDefaultProfile("rethonance"));
     fake.analyze.mockResolvedValue(result(analysis(), [SNIPPET, null]));

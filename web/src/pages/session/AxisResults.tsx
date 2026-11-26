@@ -29,6 +29,8 @@ interface Props {
   selection: Selection | null;
   /** True while an analysis or the selection is being computed. */
   pending: boolean;
+  /** True when the selection could not be computed. */
+  selectionFailed?: boolean;
   onOverridesChange?: (overrides: string[]) => void;
   readOnly?: boolean;
 }
@@ -40,6 +42,7 @@ export function AxisResults({
   source,
   selection,
   pending,
+  selectionFailed,
   onOverridesChange,
   readOnly,
 }: Props) {
@@ -79,6 +82,7 @@ export function AxisResults({
         title="Recommended input shaper"
         recommendation={selectedRecommendation(analysis, axisSelection)}
         axisSelection={axisSelection}
+        selectionFailed={selectionFailed}
         datasetVibrations={axisSelection?.chip === null ? analysis.worst_case_vibrations : []}
         probePoints={meta.probe_points}
       />

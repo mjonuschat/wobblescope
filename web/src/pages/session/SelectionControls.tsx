@@ -23,6 +23,8 @@ interface Props {
   onProfile: (profile: Profile) => void;
   onChoice: (choice: SourceChoice) => void;
   disabled?: boolean;
+  /** True when the selection could not be computed. */
+  selectionFailed?: boolean;
 }
 
 /** A choice as the value of a select item. */
@@ -35,7 +37,16 @@ function choiceOf(value: string): SourceChoice {
 }
 
 /** Profile as a segmented group, then Chip as a select. */
-export function SelectionControls({ profile, choice, chips, selection, onProfile, onChoice, disabled }: Props) {
+export function SelectionControls({
+  profile,
+  choice,
+  chips,
+  selection,
+  onProfile,
+  onChoice,
+  disabled,
+  selectionFailed,
+}: Props) {
   const bestY = selection?.best_y ? `Best Y (${selection.best_y})` : "Best Y";
   const items = [
     { value: "combined", label: "Combined" },
@@ -92,6 +103,11 @@ export function SelectionControls({ profile, choice, chips, selection, onProfile
           </SelectContent>
         </Select>
       </div>
+      {selectionFailed && (
+        <p role="alert" className="text-sm text-destructive">
+          Could not compute the recommendation.
+        </p>
+      )}
     </div>
   );
 }

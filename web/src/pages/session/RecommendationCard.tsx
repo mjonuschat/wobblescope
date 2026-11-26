@@ -36,6 +36,8 @@ interface Props {
   recommendation: Recommendation | null;
   /** What `core` picked for this axis and the `[input_shaper]` lines for it; null while pending. */
   axisSelection: AxisSelection | null;
+  /** True when the selection could not be computed. */
+  selectionFailed?: boolean;
   datasetVibrations?: DatasetVibration[];
   probePoints?: ProbePoint[];
 }
@@ -106,9 +108,19 @@ export function RecommendationCard({
   title,
   recommendation,
   axisSelection,
+  selectionFailed = false,
   datasetVibrations = [],
   probePoints = [],
 }: Props) {
+  if (axisSelection === null && selectionFailed) {
+    return (
+      <Panel title={title}>
+        <p role="alert" className="text-sm">
+          Could not compute the recommendation.
+        </p>
+      </Panel>
+    );
+  }
   if (axisSelection === null) {
     return (
       <Panel title={title}>

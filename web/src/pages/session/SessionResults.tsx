@@ -9,10 +9,8 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useSession } from "@/lib/api/queries";
 import type { Axis } from "@/lib/generated/Axis";
 import type { FitParams } from "@/lib/generated/FitParams";
-import type { Profile } from "@/lib/generated/Profile";
 import type { Selection } from "@/lib/generated/Selection";
 import type { SessionMeta } from "@/lib/generated/SessionMeta";
-import type { SourceChoice } from "@/lib/generated/SourceChoice";
 
 import { AxesMapResults } from "./AxesMapResults";
 import { AxisPairResults, type PairColumn } from "./AxisPairResults";
@@ -61,6 +59,7 @@ function AnalysisView({
   overrides,
   selection,
   pending,
+  selectionFailed,
   onOverridesChange,
 }: {
   sessionId: string;
@@ -70,6 +69,7 @@ function AnalysisView({
   overrides: string[];
   selection: Selection | null;
   pending: boolean;
+  selectionFailed: boolean;
   onOverridesChange: (overrides: string[]) => void;
 }) {
   const placeholder = analysisPlaceholder(query, axis);
@@ -82,6 +82,7 @@ function AnalysisView({
       source={{ sessionId, axis }}
       selection={selection}
       pending={pending}
+      selectionFailed={selectionFailed}
       onOverridesChange={onOverridesChange}
     />
   );
@@ -153,11 +154,6 @@ const defaultHeader: Header = (save, summary) =>
     <div className="flex justify-end">{save}</div>
   ) : null;
 
-/** True when `selection` was computed for this profile and choice, not for the ones before. */
-function sameChoice(selection: Selection, profile: Profile, choice: SourceChoice): boolean {
-  return selection.profile === profile && JSON.stringify(selection.choice) === JSON.stringify(choice);
-}
-
 function Loaded({ id, meta, header }: { id: string; meta: SessionMeta; header: Header }) {
   const layout = useResultsLayout();
   const [selected, setSelected] = useState<Axis | null>(null);
@@ -192,7 +188,7 @@ function Loaded({ id, meta, header }: { id: string; meta: SessionMeta; header: H
   const x = inputOf("X");
   const y = inputOf("Y");
   const { profile, choice, setProfile, setChoice } = useSessionSelection(id);
-  const { selection, pending } = useSelection({ profile, choice, x, y });
+  const { selection, pending, error } = useSelection({ profile, choice, x, y });
   const chips = [
     ...new Set([x, y].flatMap((input) => (input.state === "ready" ? input.analysis.per_chip.map((c) => c.chip) : []))),
   ];
@@ -207,7 +203,7 @@ function Loaded({ id, meta, header }: { id: string; meta: SessionMeta; header: H
         params={params}
         overrides={overrides}
         axes={axes.map((a) => ({ axis: a, result: queryOf(a).data ?? null, failed: queryOf(a).isError }))}
-        selection={selection && !pending && sameChoice(selection, profile, choice) ? selection : null}
+        selection={selection}
       />
     );
   const column = (a: Axis): PairColumn => ({
@@ -229,6 +225,7 @@ function Loaded({ id, meta, header }: { id: string; meta: SessionMeta; header: H
             choice={choice}
             chips={chips}
             selection={selection}
+            selectionFailed={error}
             onProfile={setProfile}
             onChoice={setChoice}
           />
@@ -239,6 +236,7 @@ function Loaded({ id, meta, header }: { id: string; meta: SessionMeta; header: H
               overrides={overrides}
               selection={selection}
               pending={pending}
+              selectionFailed={error}
               onOverridesChange={setOverrides}
             />
           ) : (
@@ -260,6 +258,7 @@ function Loaded({ id, meta, header }: { id: string; meta: SessionMeta; header: H
                 overrides={overrides}
                 selection={selection}
                 pending={pending}
+                selectionFailed={error}
                 onOverridesChange={setOverrides}
               />
             </>

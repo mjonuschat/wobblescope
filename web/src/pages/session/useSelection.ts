@@ -19,13 +19,27 @@ interface Args {
 
 const analysisOf = (input: AxisInput): Analysis | null => (input.state === "ready" ? input.analysis : null);
 
+/** What a selection or a failure was computed for. Analyses compare by identity. */
+interface Inputs {
+  profile: Profile;
+  choiceKey: string;
+  x: Analysis | null;
+  y: Analysis | null;
+}
+
+type Outcome = { inputs: Inputs; selection: Selection } | { inputs: Inputs; error: true };
+
+const sameInputs = (a: Inputs, b: Inputs) =>
+  a.profile === b.profile && a.choiceKey === b.choiceKey && a.x === b.x && a.y === b.y;
+
 /**
  * The profile's picks from the chosen source for both axes, computed by the worker once neither
- * axis is pending. The previous selection stays while a new one is computed. `pending` holds
- * while an axis is pending and until the first selection arrives.
+ * axis is pending. `selection` is only ever one computed for exactly the current profile, choice
+ * and analyses; while those differ from it, `pending` holds. A failed computation sets `error`
+ * until the inputs change.
  */
 export function useSelection({ profile, choice, x, y, client = getAnalysisClient() }: Args) {
-  const [selection, setSelection] = useState<Selection | null>(null);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
   const waiting = x.state === "pending" || y.state === "pending";
   const xAnalysis = analysisOf(x);
   const yAnalysis = analysisOf(y);
@@ -36,17 +50,23 @@ export function useSelection({ profile, choice, x, y, client = getAnalysisClient
   useEffect(() => {
     if (waiting) return;
     let current = true;
+    const inputs: Inputs = { profile, choiceKey, x: xAnalysis, y: yAnalysis };
     client.select({ profile, choice, x: xAnalysis, y: yAnalysis }).then(
-      (next) => {
-        if (current) setSelection(next);
+      (selection) => {
+        if (current) setOutcome({ inputs, selection });
       },
-      // The worker answers `select` from memory; a failure leaves the previous selection.
-      () => {},
+      () => {
+        if (current) setOutcome({ inputs, error: true });
+      },
     );
     return () => {
       current = false;
     };
   }, [client, waiting, profile, choiceKey, xAnalysis, yAnalysis]);
 
-  return { selection, pending: waiting || selection === null };
+  const matching =
+    outcome && sameInputs(outcome.inputs, { profile, choiceKey, x: xAnalysis, y: yAnalysis }) ? outcome : null;
+  const selection = !waiting && matching && "selection" in matching ? matching.selection : null;
+  const error = !waiting && matching !== null && "error" in matching;
+  return { selection, pending: !error && selection === null, error };
 }
