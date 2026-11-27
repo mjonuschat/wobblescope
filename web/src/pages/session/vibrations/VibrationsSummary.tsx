@@ -121,5 +121,18 @@ export function GoodAngleRanges({ result }: { result: VibrationsResult }) {
 }
 
 export function VibrationsSummary({ result }: { result: VibrationsResult }) {
-  return <GoodSpeedRanges result={result} />;
+  return (
+    <div className="space-y-3">
+      <GoodSpeedRanges result={result} />
+      {result.analysed_up_to !== null && (
+        <div className="space-y-1">
+          <h3 className={heading}>{`Analysed up to ${round1(result.analysed_up_to)} mm/s`}</h3>
+          <p className="text-sm text-muted-foreground">
+            Faster steps have too little constant-speed motion at this stroke to analyse. A longer stroke reaches higher
+            speeds.
+          </p>
+        </div>
+      )}
+    </div>
+  );
 }

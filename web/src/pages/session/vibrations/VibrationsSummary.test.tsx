@@ -16,6 +16,17 @@ describe("the vibrations summary", () => {
     expect(section.className).not.toContain("md:");
   });
 
+  it("says_up_to_which_speed_the_analysis_goes_when_it_stops_early", () => {
+    render(<VibrationsSummary result={vibrationsResult({ analysed_up_to: 146 })} />);
+    expect(screen.getByText("Analysed up to 146 mm/s")).toBeTruthy();
+    expect(screen.getByText(/too little constant-speed motion/i)).toBeTruthy();
+  });
+
+  it("says_nothing_about_where_the_analysis_stops_when_it_covers_every_speed", () => {
+    render(<VibrationsSummary result={vibrationsResult({ analysed_up_to: null })} />);
+    expect(screen.queryByText(/Analysed up to/)).toBeNull();
+  });
+
   it("no_longer_lists_the_speeds_to_avoid_as_the_heatmap_labels_them", () => {
     render(<VibrationsSummary result={vibrationsResult()} />);
     expect(screen.queryByText("Speeds to avoid")).toBeNull();
