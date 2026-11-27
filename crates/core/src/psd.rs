@@ -231,6 +231,7 @@ impl CalibrationData {
         let mut sums = [vec![0.0; bins], vec![0.0; bins], vec![0.0; bins]];
         let mut total = 0usize;
         for r in stretches {
+            let mut stretch_windows = 0usize;
             if r.start > r.end || r.end > n {
                 return Err(CoreError::InvalidParameter(format!(
                     "stretch {}..{} is outside the {n} samples",
@@ -243,13 +244,14 @@ impl CalibrationData {
                     need: nfft,
                 });
             }
-            total += window_count(r.len(), nfft);
             for (sum, col) in sums.iter_mut().zip([&s.x, &s.y, &s.z]) {
-                let (acc, _) = welch_sum(&col[r.clone()], fs, nfft, &window);
+                let (acc, windows) = welch_sum(&col[r.clone()], fs, nfft, &window);
+                stretch_windows = windows;
                 for (a, b) in sum.iter_mut().zip(&acc) {
                     *a += b;
                 }
             }
+            total += stretch_windows;
         }
         let [psd_x, psd_y, psd_z] =
             sums.map(|v| v.iter().map(|p| p / total as f64).collect::<Vec<f64>>());
@@ -296,7 +298,6 @@ impl CalibrationData {
 }
 
 #[cfg(test)]
-#[allow(clippy::single_range_in_vec_init)] // a one-stretch slice is what the tests pass
 mod tests {
     use super::*;
 
@@ -329,7 +330,9 @@ mod tests {
     fn one_stretch_equals_the_whole_recording_psd() {
         let s = recording(3 * NFFT, |i| 1.0 + (i % 7) as f64);
         let whole = CalibrationData::from_samples("w", &s).unwrap();
-        let one = CalibrationData::from_stretches("w", &s, &[0..s.len()], NFFT).unwrap();
+        let one =
+            CalibrationData::from_stretches("w", &s, std::slice::from_ref(&(0..s.len())), NFFT)
+                .unwrap();
         assert_close(&whole.psd_sum, &one.psd_sum);
         assert_close(&whole.psd_x, &one.psd_x);
         assert_close(&whole.freq_bins, &one.freq_bins);
@@ -340,7 +343,7 @@ mod tests {
         let s = recording(1200, |i| if i < 600 { 1.0 } else { 4.0 });
         let a = 0..600;
         let b = 600..1200;
-        let windows = |r: &Range<usize>| (r.len() - NFFT / 2) / (NFFT / 2);
+        let windows = |r: &Range<usize>| window_count(r.len(), NFFT);
         let (wa, wb) = (windows(&a) as f64, windows(&b) as f64);
         let pa = CalibrationData::from_stretches("a", &s, std::slice::from_ref(&a), NFFT).unwrap();
         let pb = CalibrationData::from_stretches("b", &s, std::slice::from_ref(&b), NFFT).unwrap();
@@ -363,6 +366,14 @@ mod tests {
     }
 
     #[test]
+    fn a_stretch_outside_the_recording_is_invalid() {
+        let s = recording(1200, |_| 1.0);
+        let err = CalibrationData::from_stretches("s", &s, std::slice::from_ref(&(0..2000)), NFFT)
+            .unwrap_err();
+        assert!(matches!(err, CoreError::InvalidParameter(_)), "{err:?}");
+    }
+
+    #[test]
     fn an_empty_list_or_odd_nfft_is_invalid() {
         let s = recording(1200, |_| 1.0);
         assert!(matches!(
@@ -370,7 +381,7 @@ mod tests {
             Err(CoreError::InvalidParameter(_))
         ));
         assert!(matches!(
-            CalibrationData::from_stretches("s", &s, &[0..600], 300),
+            CalibrationData::from_stretches("s", &s, std::slice::from_ref(&(0..600)), 300),
             Err(CoreError::InvalidParameter(_))
         ));
     }
