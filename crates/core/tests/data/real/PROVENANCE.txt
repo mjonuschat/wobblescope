@@ -25,3 +25,9 @@ start). The markers hold toolhead print_time read over Moonraker right after the
 within 50 ms of p1 in the _short captures (the _same ones have no burst: the recording opens at the marker). Not stored (about 20 MB each): full 5-135 Hz sweeps on both
 axes; there the window and Klipper's file gave the same shaper and frequency on both chips, with
 the PSD within 0.3% of the peak on average.
+
+Vibrations step windows (vib_a0_v<speed>.csv.zst, speeds 2, 20, 100, 200 mm/s):
+Same printer, ADXL345 on the Cartographer board at 3200 Hz, session vibrations-20261125T004400Z,
+0 degree direction, acceleration 3000, size 100, maximum velocity 400. Each file is one whole step
+window (`t,x,y,z`, no header), from before the step's first move until after its last. The speed 2
+file is the first step of its segment, so it also holds the longest positioning move.
