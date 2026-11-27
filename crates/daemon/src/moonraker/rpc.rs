@@ -76,6 +76,30 @@ struct Call {
 pub struct Rpc {
     calls: mpsc::UnboundedSender<Call>,
     next_id: Arc<AtomicU64>,
+    config: Arc<ConfigCache>,
+}
+
+/// Klipper's `configfile.settings`, kept until Klipper's state changes. Klipper builds the
+/// answer on its main thread, and on a large config that can stall a running print.
+#[derive(Default)]
+struct ConfigCache {
+    /// Counts the times the cache was cleared, so a read that began before a clear is not kept.
+    epoch: AtomicU64,
+    settings: std::sync::Mutex<Option<Value>>,
+}
+
+impl ConfigCache {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<Value>> {
+        self.settings
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn clear(&self) {
+        let mut settings = self.lock();
+        self.epoch.fetch_add(1, Ordering::SeqCst);
+        *settings = None;
+    }
 }
 
 impl Rpc {
@@ -104,10 +128,12 @@ impl Rpc {
         };
         let (calls, call_rx) = mpsc::unbounded_channel();
         let (notes, note_rx) = mpsc::unbounded_channel();
-        tokio::spawn(run(socket, call_rx, notes));
+        let config = Arc::new(ConfigCache::default());
+        tokio::spawn(run(socket, call_rx, notes, config.clone()));
         let rpc = Self {
             calls,
             next_id: Arc::new(AtomicU64::new(1)),
+            config,
         };
         Ok((rpc, note_rx))
     }
@@ -163,6 +189,45 @@ impl Rpc {
     }
 }
 
+impl Rpc {
+    /// Queries Klipper's `configfile.settings` and returns a `status` object holding it.
+    ///
+    /// The answer is kept until Klipper's state changes or the connection ends: the config does
+    /// not change while Klipper runs, and asking for it loads Klipper.
+    ///
+    /// # Errors
+    /// As [`Rpc::call`].
+    pub async fn query_config(&self, timeout: Duration) -> Result<Value, RpcError> {
+        let wrap = |settings: Value| json!({"configfile": {"settings": settings}});
+        if let Some(settings) = self.config.lock().clone() {
+            return Ok(wrap(settings));
+        }
+        let epoch = self.config_epoch();
+        let mut status = self
+            .query_objects(json!({"configfile": ["settings"]}), timeout)
+            .await?;
+        if let Some(settings) = status.pointer_mut("/configfile/settings").map(Value::take) {
+            self.keep_config(epoch, settings.clone());
+            return Ok(wrap(settings));
+        }
+        Ok(status)
+    }
+
+    /// Where the config cache stands. Pass it to [`Rpc::keep_config`] with an answer read after.
+    #[must_use]
+    pub fn config_epoch(&self) -> u64 {
+        self.config.epoch.load(Ordering::SeqCst)
+    }
+
+    /// Keeps `settings`, read after `epoch` was taken, unless Klipper's state changed since.
+    pub fn keep_config(&self, epoch: u64, settings: Value) {
+        let mut cached = self.config.lock();
+        if self.config.epoch.load(Ordering::SeqCst) == epoch {
+            *cached = Some(settings);
+        }
+    }
+}
+
 /// Owns the socket: sends calls, routes each response to its call and each notification to the
 /// stream. On the way out it fails every call still waiting.
 async fn run(
@@ -171,6 +236,7 @@ async fn run(
     >,
     mut calls: mpsc::UnboundedReceiver<Call>,
     notes: mpsc::UnboundedSender<Notification>,
+    config: Arc<ConfigCache>,
 ) {
     let (mut sink, mut stream) = socket.split();
     let mut pending: HashMap<u64, Reply> = HashMap::new();
@@ -188,7 +254,7 @@ async fn run(
                 None | Some(Ok(Message::Close(_))) => break RpcError::Closed,
                 Some(Err(e)) => break RpcError::Io(e.to_string()),
                 Some(Ok(Message::Text(text))) => {
-                    if let Err(e) = route(&text, &mut pending, &notes) {
+                    if let Err(e) = route(&text, &mut pending, &notes, &config) {
                         break e;
                     }
                 }
@@ -206,6 +272,7 @@ fn route(
     text: &str,
     pending: &mut HashMap<u64, Reply>,
     notes: &mpsc::UnboundedSender<Notification>,
+    config: &ConfigCache,
 ) -> Result<(), RpcError> {
     let protocol = |what: &str| RpcError::Protocol(what.to_owned());
     let frame: Value =
@@ -237,6 +304,9 @@ fn route(
     let Some(method) = frame.get("method").and_then(Value::as_str) else {
         return Err(protocol("a frame with neither id nor method"));
     };
+    if method.starts_with("notify_klippy_") {
+        config.clear();
+    }
     let _ = notes.send(Notification {
         method: method.to_owned(),
         params: frame.get("params").cloned().unwrap_or(Value::Null),

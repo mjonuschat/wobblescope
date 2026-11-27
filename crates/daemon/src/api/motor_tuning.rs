@@ -106,8 +106,7 @@ pub(super) async fn motor_tuning(
         .moonraker
         .control()
         .ok_or_else(|| unavailable("the daemon is not connected to Moonraker".to_owned()))?;
-    let query = json!({"configfile": ["settings"]});
-    let status = match control.query_objects(query, QUERY_TIMEOUT).await {
+    let status = match control.query_config(QUERY_TIMEOUT).await {
         Ok(status) => status,
         // Klipper answers with an error while it is not ready.
         Err(RpcError::Moonraker { .. }) => return Ok(Json(Vec::new())),
@@ -300,12 +299,13 @@ pub(super) async fn motor_registers(
         .ok_or_else(|| ApiError::MoonrakerUnavailable {
             message: "the daemon is not connected to Moonraker".to_owned(),
         })?;
-    let status = control
-        .query_objects(json!({"configfile": ["settings"]}), QUERY_TIMEOUT)
-        .await
-        .map_err(|e| ApiError::MoonrakerUnavailable {
-            message: format!("cannot read the printer's config: {e}"),
-        })?;
+    let status =
+        control
+            .query_config(QUERY_TIMEOUT)
+            .await
+            .map_err(|e| ApiError::MoonrakerUnavailable {
+                message: format!("cannot read the printer's config: {e}"),
+            })?;
     // Only a name from the config reaches a script.
     let has_driver = |name: &str| {
         status

@@ -591,6 +591,24 @@ async fn rig_on(sim: Sim, timings: RunnerTimings, cap: u64) -> Rig {
 }
 
 impl Rig {
+    /// Changes the printer's config the way a restart does, and waits until the daemon has it.
+    pub async fn use_settings(&self, settings: Value) {
+        self.sim.printer.set_settings(settings.clone());
+        self.sim.fake.push("notify_klippy_ready", json!([]));
+        let control = self.moonraker.control().expect("connected");
+        for _ in 0..200 {
+            let status = control
+                .query_config(std::time::Duration::from_secs(5))
+                .await
+                .unwrap();
+            if status["configfile"]["settings"] == settings {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("the daemon never saw the new settings");
+    }
+
     /// Runs pre-flight for `plan` and, when it passes, starts the runner.
     pub async fn start(&self, plan: &TestPlan) -> Result<tokio::task::JoinHandle<()>, Refusal> {
         let permit = self.slot.try_acquire().expect("the slot is free");

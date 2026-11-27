@@ -230,7 +230,10 @@ impl Link {
         next_poll: &mut Instant,
     ) -> Result<bool, Failure> {
         let started = tracker.changes;
-        let query = json!({"objects": {"configfile": ["config"]}});
+        // The settings ride along so that the WebUI never has to ask Klipper for them while
+        // a print runs.
+        let epoch = rpc.config_epoch();
+        let query = json!({"objects": {"configfile": ["config", "settings"]}});
         let call = rpc.call(
             "printer.objects.query",
             Some(query),
@@ -250,7 +253,12 @@ impl Link {
             }
         };
         let list = match answer {
-            Ok(result) => parse_configfile(&result).ok(),
+            Ok(result) => {
+                if let Some(settings) = result.pointer("/status/configfile/settings") {
+                    rpc.keep_config(epoch, settings.clone());
+                }
+                parse_configfile(&result).ok()
+            }
             Err(e) if e.is_unauthorized() => return Err(Failure::Unauthorized),
             Err(RpcError::Timeout | RpcError::Moonraker { .. }) => None,
             Err(e) => return Err(self.failure(&e)),

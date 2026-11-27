@@ -5,10 +5,28 @@ use common::{cell, idle_moonraker, request, send};
 use wobblescope::api::mount;
 use wobblescope::web::static_handler;
 
+/// The daemon serves `web/dist` from disk in a debug build, so a checkout that has not built the
+/// page builds it here. CI builds it first and hands it to the test job.
+fn build_page() {
+    let web = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web");
+    if web.join("dist/index.html").exists() {
+        return;
+    }
+    for args in [&["install", "--frozen-lockfile"][..], &["build"]] {
+        let status = std::process::Command::new("pnpm")
+            .args(args)
+            .current_dir(&web)
+            .status()
+            .expect("pnpm is needed to build web/dist for this test");
+        assert!(status.success(), "pnpm {args:?} failed");
+    }
+}
+
 // nginx serves the daemon under /wobblescope/ and strips the prefix, so the daemon sees `/`.
 // The page must then name its files relative to itself, or the browser asks the host root.
 #[tokio::test]
 async fn the_index_names_its_files_relative_and_each_one_is_served() {
+    build_page();
     let app = mount(cell(None), idle_moonraker()).fallback(static_handler);
     let (status, headers, body) = send(&app, request("GET", "/")).await;
     assert_eq!(status, StatusCode::OK);

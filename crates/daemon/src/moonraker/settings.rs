@@ -199,16 +199,25 @@ pub fn parse_variant(info: &Value) -> Variant {
 /// A message when the connection fails or the answer cannot be parsed.
 pub async fn read(control: &Rpc) -> Result<PrinterSettings, String> {
     let query = json!({"objects": {
-        "configfile": ["settings"],
         "toolhead": [
             "axis_minimum", "axis_maximum", "max_velocity", "max_accel",
             "minimum_cruise_ratio", "square_corner_velocity",
         ],
     }});
-    let answer = control
+    let mut answer = control
         .call("printer.objects.query", Some(query), READ_TIMEOUT)
         .await
         .map_err(|e| format!("cannot read the printer's settings: {e}"))?;
+    let config = control
+        .query_config(READ_TIMEOUT)
+        .await
+        .map_err(|e| format!("cannot read the printer's settings: {e}"))?;
+    if let (Some(status), Some(configfile)) = (
+        answer.get_mut("status").and_then(Value::as_object_mut),
+        config.get("configfile"),
+    ) {
+        status.insert("configfile".to_owned(), configfile.clone());
+    }
     let info = control
         .call("printer.info", None, READ_TIMEOUT)
         .await

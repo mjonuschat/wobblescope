@@ -50,7 +50,7 @@ async fn vibrations_rig(shaper: bool) -> Rig {
         ["settings"]
         .clone();
     settings["input_shaper"] = json!({"shaper_type_x": "mzv", "shaper_freq_x": "51.2"});
-    printer.set_settings(settings);
+    rig.use_settings(settings).await;
     printer.set_field("toolhead", "max_velocity", json!(500.0));
     printer.set_field("toolhead", "max_accel", json!(3000.0));
     printer.set_field("toolhead", "minimum_cruise_ratio", json!(0.5));

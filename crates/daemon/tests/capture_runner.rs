@@ -95,7 +95,7 @@ async fn the_session_records_the_printers_corner_velocity_and_damping_ratios() {
         ["settings"]
         .clone();
     settings["input_shaper"] = json!({"damping_ratio_x": 0.12});
-    rig.sim.printer.set_settings(settings);
+    rig.use_settings(settings).await;
     rig.sim
         .printer
         .set_field("toolhead", "square_corner_velocity", json!(8.0));

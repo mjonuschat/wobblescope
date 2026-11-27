@@ -32,14 +32,17 @@ pub(super) async fn printer_info(
 /// The printer's square corner velocity and configured damping ratios, best effort: a failed
 /// call leaves them unknown.
 async fn read_shaping(control: &Rpc, timeout: Duration) -> Shaping {
-    let query = json!({
-        "toolhead": ["square_corner_velocity"],
-        "configfile": ["settings"],
-    });
-    match control.query_objects(query, timeout).await {
-        Ok(status) => parse_shaping(&status),
-        Err(_) => Shaping::default(),
+    let query = json!({"toolhead": ["square_corner_velocity"]});
+    let (Ok(mut status), Ok(config)) = (
+        control.query_objects(query, timeout).await,
+        control.query_config(timeout).await,
+    ) else {
+        return Shaping::default();
+    };
+    if let (Some(status), Some(configfile)) = (status.as_object_mut(), config.get("configfile")) {
+        status.insert("configfile".to_owned(), configfile.clone());
     }
+    parse_shaping(&status)
 }
 
 /// `<mcu>: <version>` for each of `mcus`, as Klipper reports it. The main MCU is `mcu`, another

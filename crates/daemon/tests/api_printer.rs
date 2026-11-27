@@ -590,14 +590,15 @@ async fn motor_tuning_lists_the_autotune_sections_sorted_by_stepper_name() {
     let rig = rig().await;
     let mut z = section("ldo-42sth40-1684cl350et");
     z["tpfd"] = json!(3);
-    rig.sim.printer.set_settings(json!({
+    rig.use_settings(json!({
         "extruder": {},
         "autotune_tmc stepper_z": z,
         "tmc2240 stepper_z": {"run_current": 1.0},
         "autotune_tmc extruder": section("ldo-36sth20-1004ahg"),
         "tmc2209 extruder": {},
         "autotune_tmc stepper_x": section("ldo-42sth48-2004ac"),
-    }));
+    }))
+    .await;
     let (status, body) = answer(&rig, common::request("GET", "/api/printer/motor-tuning")).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let list = body.as_array().unwrap();
@@ -617,10 +618,11 @@ async fn motor_tuning_lists_the_autotune_sections_sorted_by_stepper_name() {
 #[tokio::test]
 async fn motor_tuning_leaves_a_missing_driver_and_absent_options_null() {
     let rig = rig().await;
-    rig.sim.printer.set_settings(json!({
+    rig.use_settings(json!({
         "autotune_tmc stepper_y": {"motor": "m"},
         "tmc2240 stepper_x": {},
-    }));
+    }))
+    .await;
     let (_, body) = answer(&rig, common::request("GET", "/api/printer/motor-tuning")).await;
     let list = body.as_array().unwrap();
     assert_eq!(list.len(), 2);
@@ -648,7 +650,7 @@ async fn motor_tuning_leaves_a_missing_driver_and_absent_options_null() {
 #[tokio::test]
 async fn motor_tuning_is_empty_without_a_stepper_with_a_driver_or_autotune_section() {
     let rig = rig().await;
-    rig.sim.printer.set_settings(json!({"extruder": {}}));
+    rig.use_settings(json!({"extruder": {}})).await;
     let (status, body) = answer(&rig, common::request("GET", "/api/printer/motor-tuning")).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body, json!([]));
@@ -677,9 +679,8 @@ fn driver(rig: &Rig, stepper: &str, run: f64, hold: f64) {
 #[tokio::test]
 async fn motor_tuning_gives_the_currents_in_use_to_two_decimals_and_the_microsteps() {
     let rig = rig().await;
-    rig.sim
-        .printer
-        .set_settings(corexy(json!({"hold_current": 2.0}), json!({})));
+    rig.use_settings(corexy(json!({"hold_current": 2.0}), json!({})))
+        .await;
     driver(
         &rig,
         "stepper_x",
@@ -703,7 +704,7 @@ async fn motor_tuning_marks_what_differs_on_the_second_corexy_motor() {
     let rig = rig().await;
     let mut settings = corexy(json!({}), json!({}));
     settings["autotune_tmc stepper_y"]["tuning_goal"] = json!("silent");
-    rig.sim.printer.set_settings(settings);
+    rig.use_settings(settings).await;
     driver(&rig, "stepper_x", 1.2, 1.2);
     driver(&rig, "stepper_y", 1.0, 0.5);
     let (_, body) = answer(&rig, common::request("GET", "/api/printer/motor-tuning")).await;
@@ -719,7 +720,7 @@ async fn motor_tuning_marks_what_differs_on_the_second_corexy_motor() {
 #[tokio::test]
 async fn motor_tuning_marks_nothing_when_the_motors_match_to_two_decimals() {
     let rig = rig().await;
-    rig.sim.printer.set_settings(corexy(json!({}), json!({})));
+    rig.use_settings(corexy(json!({}), json!({}))).await;
     driver(&rig, "stepper_x", 0.998, 0.998);
     driver(&rig, "stepper_y", 1.002, 1.002);
     let (_, body) = answer(&rig, common::request("GET", "/api/printer/motor-tuning")).await;
@@ -732,7 +733,7 @@ async fn motor_tuning_compares_the_motors_of_a_corexy_printer_only() {
     let rig = rig().await;
     let mut settings = corexy(json!({}), json!({}));
     settings["printer"]["kinematics"] = json!("cartesian");
-    rig.sim.printer.set_settings(settings);
+    rig.use_settings(settings).await;
     driver(&rig, "stepper_x", 1.2, 1.2);
     driver(&rig, "stepper_y", 1.0, 1.0);
     let (_, body) = answer(&rig, common::request("GET", "/api/printer/motor-tuning")).await;
@@ -742,7 +743,7 @@ async fn motor_tuning_compares_the_motors_of_a_corexy_printer_only() {
 #[tokio::test]
 async fn motor_tuning_leaves_the_currents_null_without_a_driver_object() {
     let rig = rig().await;
-    rig.sim.printer.set_settings(corexy(json!({}), json!({})));
+    rig.use_settings(corexy(json!({}), json!({}))).await;
     let (status, body) = answer(&rig, common::request("GET", "/api/printer/motor-tuning")).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body[0]["run_current"], Value::Null);
@@ -822,7 +823,7 @@ async fn registers_of_stepper(rig: &Rig, stepper: &str) -> (StatusCode, Value) {
 #[tokio::test]
 async fn motor_registers_reads_the_five_registers_one_at_a_time_in_order() {
     let rig = rig().await;
-    rig.sim.printer.set_settings(corexy(json!({}), json!({})));
+    rig.use_settings(corexy(json!({}), json!({}))).await;
     serve_registers(&rig, registers_of("stepper_x", 0x3300_81e0));
     let (status, body) = registers_of_stepper(&rig, "stepper_x").await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -850,7 +851,7 @@ async fn motor_registers_reads_the_five_registers_one_at_a_time_in_order() {
 #[tokio::test]
 async fn motor_registers_leaves_out_a_register_the_driver_does_not_have() {
     let rig = rig().await;
-    rig.sim.printer.set_settings(corexy(json!({}), json!({})));
+    rig.use_settings(corexy(json!({}), json!({}))).await;
     let mut values = registers_of("stepper_x", 0x10);
     values.retain(|(_, register, _)| *register != "COOLCONF");
     serve_registers(&rig, values);
@@ -869,7 +870,7 @@ async fn motor_registers_leaves_out_a_register_the_driver_does_not_have() {
 #[tokio::test]
 async fn motor_registers_of_the_second_corexy_motor_say_what_differs_from_the_first() {
     let rig = rig().await;
-    rig.sim.printer.set_settings(corexy(json!({}), json!({})));
+    rig.use_settings(corexy(json!({}), json!({}))).await;
     let mut values = registers_of("stepper_x", 0x100);
     let mut y = registers_of("stepper_y", 0x100);
     y[1].2 = 0x4f0e_0516;
@@ -888,7 +889,7 @@ async fn motor_registers_of_the_second_corexy_motor_say_what_differs_from_the_fi
 #[tokio::test]
 async fn motor_registers_of_the_first_corexy_motor_are_not_compared() {
     let rig = rig().await;
-    rig.sim.printer.set_settings(corexy(json!({}), json!({})));
+    rig.use_settings(corexy(json!({}), json!({}))).await;
     let mut values = registers_of("stepper_x", 0x100);
     values.extend(registers_of("stepper_y", 0x900));
     serve_registers(&rig, values);
@@ -900,7 +901,7 @@ async fn motor_registers_of_the_first_corexy_motor_are_not_compared() {
 #[tokio::test]
 async fn motor_registers_are_refused_while_a_print_runs_and_nothing_is_sent() {
     let rig = rig().await;
-    rig.sim.printer.set_settings(corexy(json!({}), json!({})));
+    rig.use_settings(corexy(json!({}), json!({}))).await;
     serve_registers(&rig, registers_of("stepper_x", 0x10));
     rig.sim
         .printer
@@ -913,7 +914,7 @@ async fn motor_registers_are_refused_while_a_print_runs_and_nothing_is_sent() {
 #[tokio::test]
 async fn motor_registers_are_refused_while_a_test_holds_the_slot() {
     let rig = rig().await;
-    rig.sim.printer.set_settings(corexy(json!({}), json!({})));
+    rig.use_settings(corexy(json!({}), json!({}))).await;
     serve_registers(&rig, registers_of("stepper_x", 0x10));
     let _test = rig.slot.try_acquire_as("a-test").unwrap();
     let (status, _) = registers_of_stepper(&rig, "stepper_x").await;
@@ -924,7 +925,7 @@ async fn motor_registers_are_refused_while_a_test_holds_the_slot() {
 #[tokio::test]
 async fn motor_registers_of_an_unknown_stepper_send_nothing() {
     let rig = rig().await;
-    rig.sim.printer.set_settings(corexy(json!({}), json!({})));
+    rig.use_settings(corexy(json!({}), json!({}))).await;
     serve_registers(&rig, registers_of("stepper_x", 0x10));
     for name in ["stepper_q", "stepper_x%0AG28", "stepper_x%20REGISTER=GCONF"] {
         let (status, body) = registers_of_stepper(&rig, name).await;
