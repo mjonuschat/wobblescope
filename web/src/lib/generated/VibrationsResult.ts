@@ -43,6 +43,11 @@ motor: MotorResult | null,
  */
 measured: Array<MeasuredCurve>, 
 /**
+ * Highest speed in mm/s that was analysed, set only when higher speeds were left out because
+ * their constant-speed part is too short for a Welch window.
+ */
+analysed_up_to: number | null, 
+/**
  * `wobblescope-core` version that produced it.
  */
 core_version: string, };

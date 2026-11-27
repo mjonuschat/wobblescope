@@ -693,6 +693,7 @@ pub fn inputs(fixture: &Fixture) -> Vec<StepInput> {
                 y: s.y.clone(),
                 z: s.z.clone(),
             },
+            stretches: Vec::new(),
         })
         .collect()
 }

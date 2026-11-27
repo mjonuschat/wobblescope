@@ -8,8 +8,8 @@ use wobblescope_core::eligibility::{
     Coverage, DatasetDecision, DatasetInput, Decision, Health, select_eligible,
 };
 use wobblescope_core::vibrations::{
-    Grid, Kinematics, MeasuredCurve, StepInput, VibrationsParams, VibrationsResult, analyze_chip,
-    worst_case,
+    BIN_SECONDS, Grid, Kinematics, MeasuredCurve, StepInput, VibrationsParams, VibrationsResult,
+    analyze_chip, constant_speed_stretches, stretch_window, worst_case,
 };
 
 use crate::SessionError;
@@ -436,24 +436,56 @@ where
     }
 }
 
+/// The steps of one chip, cut for analysis, and where the speeds stop.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VibrationsInputs {
+    /// The steps of the speeds whose constant-speed part is long enough, each with its stretches.
+    pub steps: Vec<StepInput>,
+    /// The highest speed in mm/s that was kept, set only when higher speeds were left out.
+    pub analysed_up_to: Option<f64>,
+}
+
+/// A step window cut from its segment file, before its constant-speed part is found.
+struct CutStep<'a> {
+    angle: f64,
+    speed: f64,
+    file: &'a SegmentFile,
+    samples: RawSamples,
+}
+
+/// The sample rate of a recording, `n / span`, which is how the spectrum code reads it.
+fn recorded_rate(samples: &RawSamples) -> f64 {
+    match (samples.t.first(), samples.t.last()) {
+        (Some(first), Some(last)) => samples.t.len() as f64 / (last - first),
+        _ => f64::NAN,
+    }
+}
+
 /// The steps of `chip`: each step's window cut from its segment file (`start <= t < end`), the
-/// segments in metadata order. A segment's angle is its direction in degrees for a run with an
-/// angular step, else segment 0 is the first angle of the motor pair and segment 1 the second.
-/// A segment the chip has no file for gives no steps. Only the chip's files are loaded.
+/// segments in metadata order, reduced to the constant-speed part of each step. A segment's angle
+/// is its direction in degrees for a run with an angular step, else segment 0 is the first angle
+/// of the motor pair and segment 1 the second. A segment the chip has no file for gives no steps.
+/// Only the chip's files are loaded.
+///
+/// A speed is left out, at every angle, when the model of the run puts less cruise in a move than
+/// a Welch window of at least half the usual size needs, less one level bin for the end of motion
+/// being found up to a bin early. The model and the chip's rate decide, so the speeds left out do
+/// not depend on the angle: the rate is the chip's observed one, else that of its first step.
 ///
 /// # Errors
 /// `meta` is not a vibrations session or has unknown kinematics, a file cannot be loaded or
-/// holds a different number of samples than recorded, or a step window cannot be cut from it.
+/// holds a different number of samples than recorded, a step window cannot be cut from it, or the
+/// constant-speed part of a step that should have one cannot be found in its samples.
 pub fn vibrations_inputs<F>(
     meta: &SessionMeta,
     chip: &str,
     mut load: F,
-) -> Result<Vec<StepInput>, SessionError>
+) -> Result<VibrationsInputs, SessionError>
 where
     F: FnMut(&SegmentFile) -> Result<RawSamples, SessionError>,
 {
     let (run, angles, _) = vibrations_setup(meta)?;
-    let mut steps = Vec::new();
+    let mut cut = Vec::new();
     for (index, segment) in meta.segments.iter().enumerate() {
         let angle = if run.angular_step.is_some() {
             segment
@@ -477,14 +509,67 @@ where
             let range = samples
                 .window(step.window.start..step.window.end)
                 .map_err(|e| invalid(&file.sample_file, e.to_string()))?;
-            steps.push(StepInput {
+            cut.push(CutStep {
                 angle,
                 speed: step.speed,
+                file,
                 samples: samples.slice(range),
             });
         }
     }
-    Ok(steps)
+
+    let observed = meta
+        .chips
+        .iter()
+        .find(|c| c.name == chip)
+        .and_then(|c| c.observed_rate_hz);
+    let Some(rate) = observed.or_else(|| cut.first().map(|c| recorded_rate(&c.samples))) else {
+        return Ok(VibrationsInputs {
+            steps: Vec::new(),
+            analysed_up_to: None,
+        });
+    };
+
+    let mut steps = Vec::with_capacity(cut.len());
+    let mut left_out = false;
+    for CutStep {
+        angle,
+        speed,
+        file,
+        samples,
+    } in cut
+    {
+        let profile = run.move_profile(speed);
+        let shortest = ((profile.cruise_s - BIN_SECONDS) * rate) as usize;
+        if stretch_window(rate, shortest).is_none() {
+            left_out = true;
+            continue;
+        }
+        let named = |reason: String| {
+            invalid(
+                &file.sample_file,
+                format!("the step at {angle} degrees and {speed} mm/s: {reason}"),
+            )
+        };
+        let stretches =
+            constant_speed_stretches(&samples, &profile).map_err(|e| named(e.to_string()))?;
+        if stretches.is_empty() {
+            return Err(named("no constant-speed part found".to_owned()));
+        }
+        steps.push(StepInput {
+            angle,
+            speed,
+            samples,
+            stretches,
+        });
+    }
+    let analysed_up_to = left_out
+        .then(|| steps.iter().map(|s| s.speed).reduce(f64::max))
+        .flatten();
+    Ok(VibrationsInputs {
+        steps,
+        analysed_up_to,
+    })
 }
 
 /// Analyses every chip of a complete vibrations session and the worst case over the chips that
@@ -525,6 +610,8 @@ where
 
     let mut per_chip = Vec::with_capacity(meta.chips.len());
     let mut grids: Vec<(Grid, Vec<MeasuredCurve>)> = Vec::new();
+    // The chips of the worst case share one grid, so they share the speed it stops at.
+    let mut worst_cutoff = None;
     for chip in &meta.chips {
         // The decisions need only metadata, so the inputs are made without the samples.
         let mut inputs = Vec::new();
@@ -571,7 +658,18 @@ where
         if missing_angles.is_empty() && unusable_angles.is_empty() {
             let analysed = vibrations_inputs(meta, &chip.name, &mut load)
                 .map_err(|e| e.to_string())
-                .and_then(|steps| analyze_chip(&steps, &params).map_err(|e| e.to_string()));
+                .and_then(|inputs| {
+                    if inputs.steps.is_empty() {
+                        return Err(
+                            "no step has a constant-speed part long enough for a Welch window"
+                                .to_owned(),
+                        );
+                    }
+                    let mut profile =
+                        analyze_chip(&inputs.steps, &params).map_err(|e| e.to_string())?;
+                    profile.analysed_up_to = inputs.analysed_up_to;
+                    Ok(profile)
+                });
             match analysed {
                 Ok(profile) => result = Some(profile),
                 Err(reason) => failure = Some(reason),
@@ -581,6 +679,9 @@ where
             excluded = Some(format!("left out of All chips: {reason}"));
         }
         if let (Some(profile), None) = (&result, &excluded) {
+            if grids.is_empty() {
+                worst_cutoff = profile.analysed_up_to;
+            }
             grids.push((
                 Grid {
                     angles: profile.angles.clone(),
@@ -602,9 +703,13 @@ where
         .iter()
         .map(|(grid, measured)| (grid, measured.as_slice()))
         .collect();
+    let mut worst = worst_case(&grid_refs, &params);
+    if let Some(worst) = &mut worst {
+        worst.analysed_up_to = worst_cutoff;
+    }
     Ok(VibrationsAnalysis {
         per_chip,
-        worst_case: worst_case(&grid_refs, &params),
+        worst_case: worst,
         core_version: wobblescope_core::CORE_VERSION.to_owned(),
     })
 }

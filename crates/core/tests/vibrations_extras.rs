@@ -36,6 +36,7 @@ fn step(angle: f64, speed: f64, amplitude: f64) -> StepInput {
             z: wave(40.0, 0.01),
             t,
         },
+        stretches: Vec::new(),
     }
 }
 

@@ -742,16 +742,15 @@ mod vibrations {
     use wobblescope_core::RawSamples;
     use wobblescope_core::direction::Direction;
     use wobblescope_core::eligibility::{Coverage, Decision, Health};
-    use wobblescope_core::vibrations::{Grid, Kinematics, VibrationsParams, worst_case};
+    use wobblescope_core::vibrations::{
+        Grid, Kinematics, VibrationsParams, VibrationsResult, step_psds, worst_case,
+    };
     use wobblescope_session::SessionError;
     use wobblescope_session::bridge::{analyze_vibrations, vibrations_inputs};
     use wobblescope_session::meta::{
         ChipMeta, Outcome, ProbePoint, SegmentFile, SegmentMeta, SessionKind, SessionMeta, Source,
         StepMeta, TimeDomain, TimeWindow, VibrationsRun, expected_speeds, sample_file_name,
     };
-
-    const RATE: f64 = 1600.0;
-    const SPEEDS: [f64; 4] = [20.0, 30.0, 40.0, 50.0];
 
     fn chip(name: &str, health: Health) -> ChipMeta {
         ChipMeta {
@@ -766,77 +765,163 @@ mod vibrations {
         }
     }
 
-    /// One segment of four one-second steps, each followed by a one-second gap, sampled at a
-    /// steady rate. A step is a tone as loud as `amplitude` times its speed. The gap is loud
-    /// noise that must never reach an analysis.
-    fn recording(amplitude: f64) -> RawSamples {
+    const SPEEDS: [f64; 4] = [20.0, 30.0, 40.0, 50.0];
+    /// Quiet time before a step's first move, after its last move, and between steps. The gap is
+    /// loud noise that must never reach an analysis.
+    const LEAD_S: f64 = 0.3;
+    const PAUSE_S: f64 = 0.5;
+    const GAP_S: f64 = 1.0;
+
+    /// What a synthetic recording is made of: the run and the chips' sample rate.
+    #[derive(Clone)]
+    struct Setup {
+        run: VibrationsRun,
+        rate: f64,
+    }
+
+    /// Where one step lies in a recording, in seconds.
+    struct Timing {
+        speed: f64,
+        start: f64,
+        end: f64,
+    }
+
+    fn run(size: f64, accel: f64, speeds: (f64, f64, f64)) -> VibrationsRun {
+        VibrationsRun {
+            size,
+            z_height: 20.0,
+            max_speed: speeds.1,
+            speed_increment: speeds.2,
+            accel,
+            travel_speed: 120.0,
+            min_speed: speeds.0,
+            kinematics: "cartesian".to_owned(),
+            max_velocity: None,
+            angular_step: None,
+        }
+    }
+
+    fn setup() -> Setup {
+        Setup {
+            run: run(100.0, 3000.0, (20.0, 50.0, 10.0)),
+            rate: 1600.0,
+        }
+    }
+
+    impl Setup {
+        /// The steps in order, each a lead, its moves and a pause, with a gap after it.
+        fn timings(&self) -> Vec<Timing> {
+            let mut cursor = 0.0;
+            expected_speeds(&self.run)
+                .into_iter()
+                .map(|speed| {
+                    let profile = self.run.move_profile(speed);
+                    let stroke = 2.0 * profile.ramp_s + profile.cruise_s;
+                    let end = cursor + LEAD_S + f64::from(profile.moves) * stroke + PAUSE_S;
+                    let timing = Timing {
+                        speed,
+                        start: cursor,
+                        end,
+                    };
+                    cursor = end + GAP_S;
+                    timing
+                })
+                .collect()
+        }
+
+        fn sample_count(&self) -> usize {
+            let last = self.timings().pop().unwrap();
+            ((last.end + GAP_S) * self.rate).round() as usize
+        }
+    }
+
+    /// One recording of the run: quiet between moves, a loud slow tone in the ramps and a tone as
+    /// loud as `amplitude` times the speed in the constant-speed part.
+    fn recording(setup: &Setup, amplitude: f64) -> RawSamples {
+        let timings = setup.timings();
         let mut s = RawSamples::default();
         let mut seed = 12345_u64;
-        for i in 0..(SPEEDS.len() * 2 * RATE as usize) {
-            let t = i as f64 / RATE;
+        for i in 0..setup.sample_count() {
+            let t = i as f64 / setup.rate;
             seed = seed
                 .wrapping_mul(6364136223846793005)
                 .wrapping_add(1442695040888963407);
             let noise = ((seed >> 33) as f64 / f64::from(1_u32 << 31)) - 0.5;
-            let step = (i / RATE as usize) / 2;
-            let in_step = (i / RATE as usize).is_multiple_of(2);
-            let level = if in_step {
-                amplitude * SPEEDS[step]
-            } else {
-                1000.0
+            let (level, frequency) = match timings.iter().find(|s| (s.start..s.end).contains(&t)) {
+                None => (1000.0, 80.0),
+                Some(step) => {
+                    let profile = setup.run.move_profile(step.speed);
+                    let stroke = 2.0 * profile.ramp_s + profile.cruise_s;
+                    let into = t - step.start - LEAD_S;
+                    let moving = into >= 0.0 && into < f64::from(profile.moves) * stroke;
+                    let in_stroke = into % stroke;
+                    let ramp = in_stroke < profile.ramp_s || in_stroke >= stroke - profile.ramp_s;
+                    match (moving, ramp) {
+                        (false, _) => (0.0, 80.0),
+                        (true, true) => (10.0 * amplitude * step.speed, 8.0),
+                        (true, false) => (amplitude * step.speed, 80.0),
+                    }
+                }
             };
+            let tone = (2.0 * std::f64::consts::PI * frequency * t).sin();
             s.t.push(t);
-            s.x.push(level * (2.0 * std::f64::consts::PI * 80.0 * t).sin() + noise);
+            s.x.push(level * tone + noise);
             s.y.push(level * 0.5 * (2.0 * std::f64::consts::PI * 110.0 * t).sin() + noise);
             s.z.push(noise);
         }
         s
     }
 
-    fn segment(axis: Direction, files: Vec<SegmentFile>) -> SegmentMeta {
-        let total = (SPEEDS.len() * 2) as f64;
+    fn segment(setup: &Setup, axis: Direction, files: Vec<SegmentFile>) -> SegmentMeta {
+        let timings = setup.timings();
         SegmentMeta {
             axis,
             point: 0,
             window: Some(TimeWindow {
                 start: 0.0,
-                end: total,
+                end: setup.sample_count() as f64 / setup.rate,
             }),
             files,
-            steps: SPEEDS
+            steps: timings
                 .iter()
-                .enumerate()
-                .map(|(k, &speed)| StepMeta {
-                    speed,
+                .map(|t| StepMeta {
+                    speed: t.speed,
                     window: TimeWindow {
-                        start: 2.0 * k as f64,
-                        end: 2.0 * k as f64 + 1.0,
+                        start: t.start,
+                        end: t.end,
                     },
                 })
                 .collect(),
         }
     }
 
-    fn file(chip: u32, segment: usize) -> SegmentFile {
+    fn file(setup: &Setup, chip: u32, segment: usize) -> SegmentFile {
         SegmentFile {
             chip,
             sample_file: sample_file_name(chip as usize, segment),
-            sample_count: (SPEEDS.len() * 2 * RATE as usize) as u32,
+            sample_count: setup.sample_count() as u32,
             coverage: Coverage::Complete,
             health: None,
             health_notes: Vec::new(),
         }
     }
 
-    /// A Cartesian vibrations session with one chip per `(name, health, amplitude)`, and the
-    /// sample files of all of them by file name.
+    /// A Cartesian vibrations session of the default setup with one chip per
+    /// `(name, health, amplitude)`, and the sample files of all of them by file name.
     fn session(chips: &[(&str, Health, f64)]) -> (SessionMeta, HashMap<String, RawSamples>) {
+        session_of(&setup(), chips)
+    }
+
+    fn session_of(
+        setup: &Setup,
+        chips: &[(&str, Health, f64)],
+    ) -> (SessionMeta, HashMap<String, RawSamples>) {
         let mut files = HashMap::new();
         let mut per_segment: [Vec<SegmentFile>; 2] = [vec![], vec![]];
         for (index, (_, _, amplitude)) in chips.iter().enumerate() {
             for (segment, list) in per_segment.iter_mut().enumerate() {
-                let entry = file(index as u32, segment);
-                files.insert(entry.sample_file.clone(), recording(*amplitude));
+                let entry = file(setup, index as u32, segment);
+                files.insert(entry.sample_file.clone(), recording(setup, *amplitude));
                 list.push(entry);
             }
         }
@@ -852,22 +937,20 @@ mod vibrations {
             printer: None,
             outcome: Outcome::Complete,
             axes_map_run: None,
-            vibrations_run: Some(VibrationsRun {
-                size: 100.0,
-                z_height: 20.0,
-                max_speed: 50.0,
-                speed_increment: 10.0,
-                accel: 3000.0,
-                travel_speed: 120.0,
-                min_speed: 20.0,
-                kinematics: "cartesian".to_owned(),
-                max_velocity: None,
-                angular_step: None,
-            }),
+            vibrations_run: Some(setup.run.clone()),
             notes: vec![],
             probe_points: vec![ProbePoint { position: None }],
-            chips: chips.iter().map(|(n, h, _)| chip(n, *h)).collect(),
-            segments: vec![segment(Direction::X, x), segment(Direction::Y, y)],
+            chips: chips
+                .iter()
+                .map(|(n, h, _)| ChipMeta {
+                    observed_rate_hz: Some(setup.rate),
+                    ..chip(n, *h)
+                })
+                .collect(),
+            segments: vec![
+                segment(setup, Direction::X, x),
+                segment(setup, Direction::Y, y),
+            ],
         };
         (meta, files)
     }
@@ -886,7 +969,7 @@ mod vibrations {
         }
     }
 
-    fn grid_of(result: &wobblescope_core::vibrations::VibrationsResult) -> Grid {
+    fn grid_of(result: &VibrationsResult) -> Grid {
         Grid {
             angles: result.angles.clone(),
             speeds: result.speeds.clone(),
@@ -897,15 +980,16 @@ mod vibrations {
     parity_test! {
         fn steps_are_cut_from_the_segment_file_by_their_windows() {
             let (meta, files) = session(&[("a", Health::Ok, 1.0)]);
-            let steps = vibrations_inputs(&meta, "a", loader(&files)).unwrap();
+            let steps = vibrations_inputs(&meta, "a", loader(&files)).unwrap().steps;
             assert_eq!(steps.len(), 2 * SPEEDS.len());
             for (i, step) in steps.iter().enumerate() {
                 let (angle, k) = if i < SPEEDS.len() { (0.0, i) } else { (90.0, i - SPEEDS.len()) };
                 assert_eq!(step.angle, angle);
                 assert_eq!(step.speed, SPEEDS[k]);
-                assert_eq!(step.samples.len(), RATE as usize);
-                assert_eq!(step.samples.t[0], 2.0 * k as f64);
-                assert!(step.samples.t.iter().all(|t| (2.0 * k as f64..2.0 * k as f64 + 1.0).contains(t)));
+                let timing = &setup().timings()[k];
+                assert_eq!(step.samples.t[0], (timing.start * 1600.0).ceil() / 1600.0);
+                assert!(step.samples.t.iter().all(|t| (timing.start..timing.end).contains(t)));
+                assert!(!step.stretches.is_empty());
             }
         }
     }
@@ -1036,7 +1120,7 @@ mod vibrations {
             meta.segments[1].axis = Direction::Vector([1, -1, 0]);
             assert_eq!(meta.kind(), SessionKind::Vibrations);
 
-            let steps = vibrations_inputs(&meta, "a", loader(&files)).unwrap();
+            let steps = vibrations_inputs(&meta, "a", loader(&files)).unwrap().steps;
             assert_eq!(steps.len(), 2 * SPEEDS.len());
             for (i, step) in steps.iter().enumerate() {
                 let angle = if i < SPEEDS.len() { 45.0 } else { 135.0 };
@@ -1083,12 +1167,12 @@ mod vibrations {
             let number = 2 + index;
             let mut list = Vec::new();
             for (chip, (_, _, amplitude)) in chips.iter().enumerate() {
-                let entry = file(chip as u32, number);
-                files.insert(entry.sample_file.clone(), recording(*amplitude));
+                let entry = file(&setup(), chip as u32, number);
+                files.insert(entry.sample_file.clone(), recording(&setup(), *amplitude));
                 list.push(entry);
             }
             meta.segments
-                .push(segment(Direction::from_degrees(angle), list));
+                .push(segment(&setup(), Direction::from_degrees(angle), list));
         }
         (meta, files)
     }
@@ -1107,7 +1191,7 @@ mod vibrations {
     parity_test! {
         fn an_extra_direction_reaches_the_analysis() {
             let (meta, files) = stepped(&[("a", Health::Ok, 1.0)]);
-            let steps = vibrations_inputs(&meta, "a", loader(&files)).unwrap();
+            let steps = vibrations_inputs(&meta, "a", loader(&files)).unwrap().steps;
             assert_eq!(steps.len(), 4 * SPEEDS.len());
             let angles: Vec<f64> = steps.iter().step_by(SPEEDS.len()).map(|s| s.angle).collect();
             assert_eq!(angles, vec![0.0, 90.0, 45.0, 135.0]);
@@ -1185,6 +1269,142 @@ mod vibrations {
             assert_eq!(meta.outcome, Outcome::Complete);
             let err = analyze_vibrations(&meta, 200.0, false, loader(&files)).unwrap_err();
             assert!(err.to_string().contains("incomplete"), "{err}");
+        }
+    }
+
+    /// A run whose speeds between 150 and 200 mm/s have a cruise too short for a window at
+    /// 3200 Hz: at 125 mm/s it lasts 0.55 s, at 150 mm/s 0.37 s (less the 0.05 s bin the end of
+    /// motion can be off by, 0.32 s, which is under half a window of 1024 samples).
+    fn short_cruise(rate: f64) -> Setup {
+        Setup {
+            run: run(100.0, 500.0, (50.0, 200.0, 25.0)),
+            rate,
+        }
+    }
+
+    fn kept_speeds(steps: &[wobblescope_core::vibrations::StepInput], angle: f64) -> Vec<f64> {
+        steps
+            .iter()
+            .filter(|s| s.angle == angle)
+            .map(|s| s.speed)
+            .collect()
+    }
+
+    parity_test! {
+        fn every_step_has_its_stretches_and_a_short_cruise_gets_a_half_window() {
+            let setup = Setup { run: run(100.0, 3000.0, (100.0, 200.0, 100.0)), rate: 3200.0 };
+            let (meta, files) = session_of(&setup, &[("a", Health::Ok, 1.0)]);
+            let inputs = vibrations_inputs(&meta, "a", loader(&files)).unwrap();
+            assert_eq!(inputs.analysed_up_to, None);
+            assert_eq!(inputs.steps.len(), 4);
+            for step in &inputs.steps {
+                let profile = setup.run.move_profile(step.speed);
+                assert_eq!(step.stretches.len(), profile.moves as usize);
+                let cruise = (profile.cruise_s * setup.rate).round() as usize;
+                for (i, range) in step.stretches.iter().enumerate() {
+                    assert!(range.end <= step.samples.len(), "{range:?}");
+                    assert!(range.len().abs_diff(cruise) <= 1, "{range:?} vs {cruise}");
+                    // The cruise of move i starts after the lead, i strokes and one ramp.
+                    let stroke = 2.0 * profile.ramp_s + profile.cruise_s;
+                    let start = (LEAD_S + i as f64 * stroke + profile.ramp_s) * setup.rate;
+                    assert!((range.start as f64 - start).abs() < 0.06 * setup.rate, "{range:?} vs {start}");
+                }
+            }
+            let at = |speed: f64| inputs.steps.iter().find(|s| s.angle == 0.0 && s.speed == speed).unwrap();
+            assert_eq!(at(100.0).stretches.len(), 2);
+            // 0.43 s of cruise: 1.4 k samples, a window of 1024 where the usual one is 2048.
+            let spacing = |speed: f64| {
+                let (freqs, _) = step_psds(std::slice::from_ref(at(speed)), 200.0).unwrap();
+                freqs[1]
+            };
+            assert!((spacing(100.0) - 3200.0 / 2048.0).abs() < 0.01);
+            assert!((spacing(200.0) - 3200.0 / 1024.0).abs() < 0.02);
+        }
+    }
+
+    parity_test! {
+        fn speeds_with_too_short_a_cruise_are_left_out_at_every_angle() {
+            let (meta, files) = session_of(&short_cruise(3200.0), &[("a", Health::Ok, 1.0)]);
+            let inputs = vibrations_inputs(&meta, "a", loader(&files)).unwrap();
+            for angle in [0.0, 90.0] {
+                assert_eq!(kept_speeds(&inputs.steps, angle), vec![50.0, 75.0, 100.0, 125.0]);
+            }
+            assert_eq!(inputs.analysed_up_to, Some(125.0));
+            let out = analyze_vibrations(&meta, 200.0, false, loader(&files)).unwrap();
+            let result = out.per_chip[0].result.as_ref().unwrap();
+            assert_eq!(result.analysed_up_to, Some(125.0));
+            assert_eq!(*result.speeds.last().unwrap(), 125.0);
+        }
+    }
+
+    parity_test! {
+        fn a_400_hz_chip_leaves_out_what_does_not_fit_its_windows() {
+            let (meta, files) = session_of(&short_cruise(400.0), &[("a", Health::Ok, 1.0)]);
+            let inputs = vibrations_inputs(&meta, "a", loader(&files)).unwrap();
+            // At 125 mm/s the cruise holds 200 samples, a half window of 128 but not 1024.
+            for angle in [0.0, 90.0] {
+                assert_eq!(kept_speeds(&inputs.steps, angle), vec![50.0, 75.0, 100.0, 125.0]);
+            }
+            assert_eq!(inputs.analysed_up_to, Some(125.0));
+        }
+    }
+
+    parity_test! {
+        fn a_session_without_an_observed_rate_still_cuts() {
+            let (mut meta, files) = session_of(&short_cruise(3200.0), &[("a", Health::Ok, 1.0)]);
+            meta.chips[0].observed_rate_hz = None;
+            let inputs = vibrations_inputs(&meta, "a", loader(&files)).unwrap();
+            for angle in [0.0, 90.0] {
+                assert_eq!(kept_speeds(&inputs.steps, angle), vec![50.0, 75.0, 100.0, 125.0]);
+            }
+            assert_eq!(inputs.analysed_up_to, Some(125.0));
+        }
+    }
+
+    parity_test! {
+        fn the_worst_case_reports_the_cutoff() {
+            let (meta, files) = session_of(
+                &short_cruise(3200.0),
+                &[("a", Health::Ok, 1.0), ("b", Health::Ok, 2.0)],
+            );
+            let out = analyze_vibrations(&meta, 200.0, false, loader(&files)).unwrap();
+            for chip in &out.per_chip {
+                assert_eq!(chip.result.as_ref().unwrap().analysed_up_to, Some(125.0));
+            }
+            assert_eq!(out.worst_case.unwrap().analysed_up_to, Some(125.0));
+
+            let (meta, files) = session(&[("a", Health::Ok, 1.0), ("b", Health::Ok, 2.0)]);
+            let out = analyze_vibrations(&meta, 200.0, false, loader(&files)).unwrap();
+            assert_eq!(out.worst_case.unwrap().analysed_up_to, None);
+        }
+    }
+
+    parity_test! {
+        fn every_speed_left_out_is_an_error() {
+            let setup = Setup { run: run(100.0, 500.0, (150.0, 200.0, 25.0)), rate: 3200.0 };
+            let (meta, files) = session_of(&setup, &[("a", Health::Ok, 1.0)]);
+            let out = analyze_vibrations(&meta, 200.0, false, loader(&files)).unwrap();
+            let chip = &out.per_chip[0];
+            assert!(chip.result.is_none());
+            assert!(chip.failure.as_deref().unwrap().contains("constant-speed"), "{chip:?}");
+        }
+    }
+
+    parity_test! {
+        fn a_step_with_no_motion_names_itself() {
+            let (meta, mut files) = session(&[("a", Health::Ok, 1.0)]);
+            let timing = &setup().timings()[1];
+            let idle = files.get_mut(&sample_file_name(0, 1)).unwrap();
+            for i in 0..idle.len() {
+                if (timing.start..timing.end).contains(&idle.t[i]) {
+                    idle.x[i] = 0.1 * ((i * 7919) % 13) as f64;
+                    idle.y[i] = 0.1 * ((i * 104729) % 11) as f64;
+                    idle.z[i] = 0.1 * ((i * 15485863) % 7) as f64;
+                }
+            }
+            let out = analyze_vibrations(&meta, 200.0, false, loader(&files)).unwrap();
+            let failure = out.per_chip[0].failure.as_deref().unwrap();
+            assert!(failure.contains("90 degrees") && failure.contains("30 mm/s"), "{failure}");
         }
     }
 

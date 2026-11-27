@@ -41,6 +41,7 @@ export function vibrationsResult(overrides: Partial<VibrationsResult> = {}): Vib
     symmetry: 87.65,
     motor: motorResult(),
     measured: [],
+    analysed_up_to: null,
     core_version: "0.0.0",
     ...overrides,
   };

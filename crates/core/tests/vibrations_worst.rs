@@ -91,6 +91,7 @@ fn steps() -> Vec<StepInput> {
                     z: wave(40.0, std::f64::consts::TAU),
                     t,
                 },
+                stretches: Vec::new(),
             });
         }
     }

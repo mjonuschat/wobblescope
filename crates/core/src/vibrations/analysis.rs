@@ -115,6 +115,9 @@ pub struct VibrationsResult {
     /// The recorded curve of every angle that had steps, ascending by angle. For a worst case, the
     /// angles every chip measured at the same speeds, each the element-wise maximum.
     pub measured: Vec<MeasuredCurve>,
+    /// Highest speed in mm/s that was analysed, set only when higher speeds were left out because
+    /// their constant-speed part is too short for a Welch window.
+    pub analysed_up_to: Option<f64>,
     /// `wobblescope-core` version that produced it.
     pub core_version: String,
 }
@@ -195,6 +198,7 @@ pub(crate) fn derive(grid: &Grid, kinematics: Kinematics, reference: bool) -> Vi
         symmetry,
         motor: None,
         measured: Vec::new(),
+        analysed_up_to: None,
         core_version: CORE_VERSION.to_string(),
     }
 }
