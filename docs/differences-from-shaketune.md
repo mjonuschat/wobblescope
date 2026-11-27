@@ -232,6 +232,18 @@ energy the printer shows at that angle. A lookup mistake makes it read the energ
 angle. Wobblescope reads it at each motor's own angle. The resonance frequency stays the same on
 the recordings tested, and the damping ratio moves a little.
 
+### Why is the vibrations energy lower than Shake&Tune's at high speeds?
+
+Shake&Tune records each speed from the start of the run to the end of its moves and uses
+all of it, including the acceleration, the deceleration and the turnarounds at the ends of
+each pass. The faster the speed, the larger the share of a pass those parts take, so they add
+more and more to the energy.
+
+Wobblescope analyses only the part of each pass where the toolhead moves at constant speed.
+A speed whose constant-speed stretch is too short for a usable analysis at the chosen stroke
+is left out, and the result says up to which speed it analyses. If that is below the top
+speed of the run, a longer stroke brings the faster speeds back in.
+
 ### Why does the symmetry figure show 0% when Shake&Tune shows nothing?
 
 The symmetry figure compares the vibration pattern on the two sides of the motors. When the
