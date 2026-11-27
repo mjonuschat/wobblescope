@@ -8,6 +8,10 @@ use crate::samples::RawSamples;
 
 /// Length of one level bin in seconds.
 pub const BIN_SECONDS: f64 = 0.05;
+/// Shortest time from the detected end of motion to the end of the recording that is believed.
+pub const PAUSE_MIN_SECONDS: f64 = 0.15;
+/// Longest time from the detected end of motion to the end of the recording that is believed.
+pub const PAUSE_MAX_SECONDS: f64 = 0.5;
 /// A bin counts as motion when its level exceeds this multiple of the idle level.
 pub const IDLE_FACTOR: f64 = 2.5;
 /// Bins at the end of the recording that estimate the idle level.
@@ -25,6 +29,8 @@ pub struct MoveProfile {
     /// The constant-speed time of one stroke in seconds, 0 when the stroke is too short to reach
     /// the speed.
     pub cruise_s: f64,
+    /// The pause between the end of the last stroke and the end of the recording in seconds.
+    pub pause_s: f64,
 }
 
 /// RMS of the mean-removed three-axis magnitude of each whole bin of `bin` samples.
@@ -50,15 +56,16 @@ fn bin_levels(samples: &RawSamples, bin: usize) -> Vec<f64> {
 ///
 /// The end of motion is the end of the last bin above [`IDLE_FACTOR`] times the idle level, the
 /// idle level being the mean of the middle two of the last six bins sorted (the pause after the
-/// last stroke). The recording must therefore end with a pause of at least a few bins after the
-/// last stroke; a window cut right after the motion takes motion bins for idle, so the threshold
-/// rises and the result can be the "no motion" error. The strokes are laid out backwards from there, so a positioning move before
-/// them does not matter. A profile without constant speed gives no ranges.
+/// last stroke). That end is believed when the recording stops between [`PAUSE_MIN_SECONDS`] and
+/// [`PAUSE_MAX_SECONDS`] after it. Otherwise, or when no bin is above the threshold (motion at or
+/// below the idle level, or a window cut right after the motion), the end of the last stroke is
+/// `profile.pause_s` before the end of the recording, as the step ends with that pause. The
+/// strokes are laid out backwards from there, so a positioning move before them does not matter.
+/// A profile without constant speed gives no ranges.
 ///
 /// # Errors
-/// [`CoreError::TooFewSamples`] when the recording is shorter than four bins,
-/// [`CoreError::InvalidTimestamps`] when it spans no time, and [`CoreError::InvalidParameter`]
-/// when no bin is above the motion threshold.
+/// [`CoreError::TooFewSamples`] when the recording is shorter than four bins and
+/// [`CoreError::InvalidTimestamps`] when it spans no time.
 pub fn constant_speed_stretches(
     samples: &RawSamples,
     profile: &MoveProfile,
@@ -90,15 +97,20 @@ pub fn constant_speed_stretches(
     let mut tail: Vec<f64> = levels[levels.len().saturating_sub(IDLE_BINS)..].to_vec();
     tail.sort_by(f64::total_cmp);
     let idle = (tail[tail.len() / 2 - 1] + tail[tail.len() / 2]) / 2.0;
-    let last_moving = levels
-        .iter()
-        .rposition(|&level| level > IDLE_FACTOR * idle)
-        .ok_or_else(|| CoreError::InvalidParameter("no motion found in the recording".into()))?;
     if profile.cruise_s <= 0.0 {
         return Ok(Vec::new());
     }
 
-    let end = ((last_moving + 1) * bin) as f64;
+    let fallback = count as f64 - profile.pause_s * rate;
+    let end = levels
+        .iter()
+        .rposition(|&level| level > IDLE_FACTOR * idle)
+        .map(|last_moving| ((last_moving + 1) * bin) as f64)
+        .filter(|end| {
+            let pause = (count as f64 - end) / rate;
+            (PAUSE_MIN_SECONDS..=PAUSE_MAX_SECONDS).contains(&pause)
+        })
+        .unwrap_or(fallback);
     let stroke = (2.0 * profile.ramp_s + profile.cruise_s) * rate;
     let to_index = |position: f64| position.round().clamp(0.0, count as f64) as usize;
     Ok((0..profile.moves)
@@ -223,6 +235,7 @@ mod tests {
         moves: 2,
         ramp_s: 0.05,
         cruise_s: 0.9,
+        pause_s: 0.3,
     };
 
     #[test]
@@ -253,11 +266,47 @@ mod tests {
     }
 
     #[test]
-    fn no_motion_is_an_error() {
-        let samples = recording(&[idle(3.0)]);
-        match constant_speed_stretches(&samples, &TWO_STROKES) {
-            Err(CoreError::InvalidParameter(message)) => assert!(message.contains("no motion")),
-            other => panic!("{other:?}"),
+    fn no_motion_falls_back_to_the_end_of_the_recording() {
+        let samples = recording(&[idle(6.0)]);
+        let ranges = constant_speed_stretches(&samples, &TWO_STROKES).unwrap();
+        assert_eq!(ranges.len(), 2);
+        let end = samples.len() as f64;
+        let expected = end - (0.05 + 0.3) * RATE;
+        assert!((ranges[1].end as f64 - expected).abs() <= 1.0, "{ranges:?}");
+        for range in &ranges {
+            assert!((range.len() as f64 - 0.9 * RATE).abs() <= 1.0, "{range:?}");
+        }
+    }
+
+    #[test]
+    fn a_pause_far_from_the_expected_one_uses_the_fallback() {
+        let (mut samples, _) = step(0.0, &TWO_STROKES);
+        let extra = recording(&[idle(0.7)]);
+        let offset = samples.len();
+        for i in 0..extra.len() {
+            samples.t.push((offset + i) as f64 / RATE);
+            samples.x.push(extra.x[i]);
+            samples.y.push(extra.y[i]);
+            samples.z.push(extra.z[i]);
+        }
+        let ranges = constant_speed_stretches(&samples, &TWO_STROKES).unwrap();
+        let expected = samples.len() as f64 - 0.35 * RATE;
+        assert!(
+            (ranges[1].end as f64 - expected).abs() <= 1.0,
+            "{ranges:?} against {expected}"
+        );
+    }
+
+    #[test]
+    fn a_pause_near_the_expected_one_keeps_the_detected_end() {
+        let (samples, cruises) = step(0.0, &TWO_STROKES);
+        let ranges = constant_speed_stretches(&samples, &TWO_STROKES).unwrap();
+        for (range, (from, to)) in ranges.iter().zip(&cruises) {
+            assert!(
+                (range.start as f64 / RATE - from).abs() <= 0.06,
+                "{range:?}"
+            );
+            assert!((range.end as f64 / RATE - to).abs() <= 0.06, "{range:?}");
         }
     }
 
@@ -275,11 +324,10 @@ mod tests {
         );
     }
 
-    /// A window that ends after about one idle bin has mostly motion bins in its last six, so the
-    /// idle level is that of the motion and no bin clears the threshold: the result is the
-    /// "no motion" error rather than misplaced stretches.
+    /// A window that ends after about one idle bin has mostly motion bins in its last six, so no
+    /// bin clears the threshold: the stretches come from the end of the recording instead.
     #[test]
-    fn a_truncated_tail_takes_motion_for_idle_and_finds_no_motion() {
+    fn a_truncated_tail_is_placed_by_the_end_of_the_recording() {
         let (full, cruises) = step(0.0, &TWO_STROKES);
         let mut cut = full;
         let keep = ((cruises[1].1 + 0.05 + 0.05) * RATE) as usize;
@@ -287,10 +335,10 @@ mod tests {
         cut.x.truncate(keep);
         cut.y.truncate(keep);
         cut.z.truncate(keep);
-        match constant_speed_stretches(&cut, &TWO_STROKES) {
-            Err(CoreError::InvalidParameter(message)) => assert!(message.contains("no motion")),
-            other => panic!("{other:?}"),
-        }
+        let ranges = constant_speed_stretches(&cut, &TWO_STROKES).unwrap();
+        assert_eq!(ranges.len(), 2);
+        let expected = keep as f64 - 0.35 * RATE;
+        assert!((ranges[1].end as f64 - expected).abs() <= 1.0, "{ranges:?}");
     }
 
     #[test]

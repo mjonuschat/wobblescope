@@ -2,7 +2,7 @@ use serde::Deserialize;
 use wobblescope_core::direction::Direction;
 use wobblescope_session::codec::MAX_SAMPLES;
 use wobblescope_session::meta::{ANGULAR_STEPS, Mode, VibrationsRun, expected_speeds};
-use wobblescope_session::moves::{length_multiplier, repeats};
+use wobblescope_session::moves::{STEP_PAUSE_SECONDS, length_multiplier, repeats};
 
 use super::request::{
     Effective, Overrides, RequestError, Segment, TestKind, TestPlan, check_chips, refuse,
@@ -33,8 +33,6 @@ const MIN_TRAVEL_SPEED: f64 = 20.0;
 /// Klipper's highest sample rate, taken for a chip whose rate is unknown, in Hz.
 const UNKNOWN_RATE_HZ: f64 = 3200.0;
 const SAMPLE_MARGIN: f64 = 1.1;
-/// Dwell after the moves of a step, in seconds.
-const STEP_DWELL_SECONDS: f64 = 0.3;
 
 /// The request of a vibrations profile. Unset settings take Shake&Tune's defaults.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -332,7 +330,10 @@ pub fn step_script(plan: &VibrationsPlan, angle: f64, speed: f64) -> String {
             f = feed(speed)
         ));
     }
-    script.push_str("G4 P300\nM400\nRESTORE_GCODE_STATE NAME=wobblescope");
+    script.push_str(&format!(
+        "G4 P{}\nM400\nRESTORE_GCODE_STATE NAME=wobblescope",
+        (STEP_PAUSE_SECONDS * 1000.0).round()
+    ));
     script
 }
 
@@ -347,7 +348,7 @@ fn estimated_step_seconds(run: &VibrationsRun, requested: f64) -> f64 {
     let moves = f64::from(repeats(requested)) * 2.0;
     // Each move takes its length at speed plus the time to reach that speed. The positioning
     // move is taken at its full length.
-    length / travel_speed + moves * (length / speed + speed / run.accel) + STEP_DWELL_SECONDS
+    length / travel_speed + moves * (length / speed + speed / run.accel) + STEP_PAUSE_SECONDS
 }
 
 #[must_use]

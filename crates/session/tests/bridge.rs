@@ -1391,7 +1391,7 @@ mod vibrations {
     }
 
     parity_test! {
-        fn a_step_with_no_motion_names_itself() {
+        fn a_step_with_no_motion_is_cut_at_the_end_of_the_recording() {
             let (meta, mut files) = session(&[("a", Health::Ok, 1.0)]);
             let timing = &setup().timings()[1];
             let idle = files.get_mut(&sample_file_name(0, 1)).unwrap();
@@ -1403,8 +1403,7 @@ mod vibrations {
                 }
             }
             let out = analyze_vibrations(&meta, 200.0, false, loader(&files)).unwrap();
-            let failure = out.per_chip[0].failure.as_deref().unwrap();
-            assert!(failure.contains("90 degrees") && failure.contains("30 mm/s"), "{failure}");
+            assert_eq!(out.per_chip[0].failure, None);
         }
     }
 

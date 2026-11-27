@@ -5,6 +5,9 @@ use wobblescope_core::vibrations::MoveProfile;
 
 use crate::meta::VibrationsRun;
 
+/// The pause every step ends with, in seconds, before the recording stops.
+pub const STEP_PAUSE_SECONDS: f64 = 0.3;
+
 /// The factor on the segment length at `speed`. Shake&Tune shortens the segments below 100 mm/s
 /// from the full size at 100 mm/s down to a fifth of it.
 #[must_use]
@@ -45,6 +48,7 @@ impl VibrationsRun {
             moves: 2 * repeats(speed),
             ramp_s,
             cruise_s,
+            pause_s: STEP_PAUSE_SECONDS,
         }
     }
 }

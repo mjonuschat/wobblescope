@@ -17,7 +17,10 @@ pub use analysis::{
     analyze_chip_as_reference,
 };
 pub use correct::{Measured, corrected_grid, corrected_value};
-pub use cruise::{BIN_SECONDS, IDLE_FACTOR, MoveProfile, constant_speed_stretches, stretch_window};
+pub use cruise::{
+    BIN_SECONDS, IDLE_FACTOR, MoveProfile, PAUSE_MAX_SECONDS, PAUSE_MIN_SECONDS,
+    constant_speed_stretches, stretch_window,
+};
 pub use grid::{
     EnergyByAngleSpeed, Grid, Kinematics, Model, SpeedCurves, angle_powers, direction_speed_grid,
     direction_speed_grid_as_reference, speed_powers, symmetry, symmetry_as_reference,
