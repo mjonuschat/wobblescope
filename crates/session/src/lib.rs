@@ -8,6 +8,7 @@ pub mod error;
 pub mod fs;
 pub mod import;
 pub mod meta;
+pub mod moves;
 #[cfg(feature = "fs")]
 pub mod writer;
 

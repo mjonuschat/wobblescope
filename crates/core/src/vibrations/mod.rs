@@ -3,6 +3,7 @@
 
 mod analysis;
 mod correct;
+mod cruise;
 mod grid;
 mod holdout;
 mod motor;
@@ -16,6 +17,7 @@ pub use analysis::{
     analyze_chip_as_reference,
 };
 pub use correct::{Measured, corrected_grid, corrected_value};
+pub use cruise::MoveProfile;
 pub use grid::{
     EnergyByAngleSpeed, Grid, Kinematics, Model, SpeedCurves, angle_powers, direction_speed_grid,
     direction_speed_grid_as_reference, speed_powers, symmetry, symmetry_as_reference,

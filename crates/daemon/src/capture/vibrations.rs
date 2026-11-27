@@ -2,6 +2,7 @@ use serde::Deserialize;
 use wobblescope_core::direction::Direction;
 use wobblescope_session::codec::MAX_SAMPLES;
 use wobblescope_session::meta::{ANGULAR_STEPS, Mode, VibrationsRun, expected_speeds};
+use wobblescope_session::moves::{length_multiplier, repeats};
 
 use super::request::{
     Effective, Overrides, RequestError, Segment, TestKind, TestPlan, check_chips, refuse,
@@ -97,26 +98,6 @@ fn setting(field: &str, value: Option<f64>, default: f64, min: f64) -> Result<f6
         return refuse(field, format!("must be at least {min}"));
     }
     Ok(value)
-}
-
-/// The factor on the segment length at `speed`. Shake&Tune shortens the segments below 100 mm/s
-/// from the full size at 100 mm/s down to a fifth of it.
-fn length_multiplier(speed: f64) -> f64 {
-    if speed < 100.0 {
-        1.0 / 5.0 + 4.0 / 5.0 * speed / 100.0
-    } else {
-        1.0
-    }
-}
-
-fn repeats(speed: f64) -> u32 {
-    if speed < 150.0 {
-        1
-    } else if speed < 250.0 {
-        2
-    } else {
-        3
-    }
 }
 
 /// Checks `request` against what the printer reports and builds the plan. `chip_rates` holds the
@@ -561,21 +542,6 @@ mod tests {
         let mut r = request();
         r.speed_increment = Some(5.0);
         assert_eq!(vibrations(&r).speeds.last(), Some(&200.0));
-    }
-
-    #[test]
-    fn segment_length_multiplier_below_100_is_one_fifth_plus_four_fifths() {
-        assert!((length_multiplier(50.0) - 0.6).abs() < 1e-12);
-        assert_eq!(length_multiplier(100.0), 1.0);
-        assert_eq!(length_multiplier(180.0), 1.0);
-    }
-
-    #[test]
-    fn repeats_are_one_two_three_by_150_and_250() {
-        assert_eq!(repeats(149.0), 1);
-        assert_eq!(repeats(150.0), 2);
-        assert_eq!(repeats(249.0), 2);
-        assert_eq!(repeats(250.0), 3);
     }
 
     #[test]
