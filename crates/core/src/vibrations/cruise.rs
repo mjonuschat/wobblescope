@@ -3,6 +3,7 @@
 use std::ops::Range;
 
 use crate::error::CoreError;
+use crate::psd::usual_window;
 use crate::samples::RawSamples;
 
 /// Length of one level bin in seconds.
@@ -108,6 +109,18 @@ pub fn constant_speed_stretches(
         })
         .filter(|range| !range.is_empty())
         .collect())
+}
+
+/// The Welch window length for a recording whose shortest constant-speed stretch has
+/// `shortest_stretch` samples: the usual window when the stretch holds one, otherwise the
+/// largest power of two that fits if it is at least half the usual window, otherwise `None`.
+pub fn stretch_window(fs: f64, shortest_stretch: usize) -> Option<usize> {
+    let usual = usual_window(fs)?;
+    if shortest_stretch >= usual {
+        return Some(usual);
+    }
+    let fitting = shortest_stretch.checked_ilog2().map(|b| 1usize << b)?;
+    (fitting >= usual / 2).then_some(fitting)
 }
 
 #[cfg(test)]
@@ -287,5 +300,19 @@ mod tests {
             constant_speed_stretches(&samples, &TWO_STROKES),
             Err(CoreError::TooFewSamples { .. })
         ));
+    }
+}
+
+#[cfg(test)]
+mod stretch_window_tests {
+    use super::stretch_window;
+
+    #[test]
+    fn the_window_shrinks_to_fit_the_shortest_stretch() {
+        assert_eq!(stretch_window(3200.0, 2100), Some(2048));
+        assert_eq!(stretch_window(3200.0, 1500), Some(1024));
+        assert_eq!(stretch_window(3200.0, 1023), None);
+        assert_eq!(stretch_window(400.0, 130), Some(128));
+        assert_eq!(stretch_window(400.0, 127), None);
     }
 }

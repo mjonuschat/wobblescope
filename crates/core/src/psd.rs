@@ -1,5 +1,7 @@
 //! Welch power spectral density, matching Klipper's `shaper_calibrate`.
 
+use std::ops::Range;
+
 use realfft::RealFftPlanner;
 use serde::{Deserialize, Serialize};
 
@@ -66,12 +68,18 @@ pub(crate) fn hann(n: usize) -> Vec<f64> {
         .collect()
 }
 
-/// Welch PSD of one axis; returns one-sided PSD of length `nfft / 2 + 1`.
-pub(crate) fn welch(x: &[f64], fs: f64, nfft: usize, window: &[f64]) -> Vec<f64> {
-    let scale = 1.0 / window.iter().map(|w| w * w).sum::<f64>();
+/// Number of `nfft`-sample windows with 50% overlap in `len` samples (`len >= nfft`).
+fn window_count(len: usize, nfft: usize) -> usize {
     let overlap = nfft / 2;
-    let step = nfft - overlap;
-    let n_windows = (x.len() - overlap) / step;
+    (len - overlap) / (nfft - overlap)
+}
+
+/// Sum of the one-sided window spectra of one axis, each of length `nfft / 2 + 1`, and the
+/// number of windows summed.
+pub(crate) fn welch_sum(x: &[f64], fs: f64, nfft: usize, window: &[f64]) -> (Vec<f64>, usize) {
+    let scale = 1.0 / window.iter().map(|w| w * w).sum::<f64>();
+    let step = nfft - nfft / 2;
+    let n_windows = window_count(x.len(), nfft);
 
     let mut planner = RealFftPlanner::<f64>::new();
     let fft = planner.plan_fft_forward(nfft);
@@ -97,7 +105,54 @@ pub(crate) fn welch(x: &[f64], fs: f64, nfft: usize, window: &[f64]) -> Vec<f64>
             acc[k] += p;
         }
     }
+    (acc, n_windows)
+}
+
+/// Welch PSD of one axis; returns one-sided PSD of length `nfft / 2 + 1`.
+pub(crate) fn welch(x: &[f64], fs: f64, nfft: usize, window: &[f64]) -> Vec<f64> {
+    let (acc, n_windows) = welch_sum(x, fs, nfft, window);
     acc.iter().map(|v| v / n_windows as f64).collect()
+}
+
+/// The usual Welch window length: the power of two above `fs * WINDOW_T_SEC - 1`.
+///
+/// `target` is that value, already checked to be at least 1.
+fn usual_window_from_target(target: f64) -> usize {
+    let bit_length = (usize::BITS - (target as usize).leading_zeros()) as usize;
+    1usize << bit_length
+}
+
+/// The usual Welch window length for sample rate `fs`, or `None` when the rate is too low.
+pub(crate) fn usual_window(fs: f64) -> Option<usize> {
+    let target = fs * WINDOW_T_SEC - 1.0;
+    (target >= 1.0).then(|| usual_window_from_target(target))
+}
+
+/// Checks that the columns agree and the values are usable; returns the sample rate `n / span`.
+fn validated_rate(s: &RawSamples) -> Result<f64, CoreError> {
+    let n = s.t.len();
+    if s.x.len() != n || s.y.len() != n || s.z.len() != n {
+        return Err(CoreError::MismatchedColumns);
+    }
+    if n == 0 {
+        return Err(CoreError::TooFewSamples { have: 0, need: 1 });
+    }
+    if !strictly_increasing(&s.t) || n < 2 {
+        return Err(CoreError::InvalidTimestamps);
+    }
+    if [&s.x, &s.y, &s.z]
+        .iter()
+        .any(|c| c.iter().any(|v| !v.is_finite()))
+    {
+        return Err(CoreError::NonFiniteSample);
+    }
+
+    let span = s.t[n - 1] - s.t[0];
+    let fs = n as f64 / span;
+    if !(span.is_finite() && fs.is_finite() && fs > 0.0) {
+        return Err(CoreError::InvalidTimestamps);
+    }
+    Ok(fs)
 }
 
 impl CalibrationData {
@@ -107,28 +162,8 @@ impl CalibrationData {
     /// Mismatched columns, fewer samples than one window, non-finite or non-increasing
     /// timestamps, and non-finite samples are rejected.
     pub fn from_samples(name: &str, s: &RawSamples) -> Result<Self, CoreError> {
+        let fs = validated_rate(s)?;
         let n = s.t.len();
-        if s.x.len() != n || s.y.len() != n || s.z.len() != n {
-            return Err(CoreError::MismatchedColumns);
-        }
-        if n == 0 {
-            return Err(CoreError::TooFewSamples { have: 0, need: 1 });
-        }
-        if !strictly_increasing(&s.t) || n < 2 {
-            return Err(CoreError::InvalidTimestamps);
-        }
-        if [&s.x, &s.y, &s.z]
-            .iter()
-            .any(|c| c.iter().any(|v| !v.is_finite()))
-        {
-            return Err(CoreError::NonFiniteSample);
-        }
-
-        let span = s.t[n - 1] - s.t[0];
-        let fs = n as f64 / span;
-        if !(span.is_finite() && fs.is_finite() && fs > 0.0) {
-            return Err(CoreError::InvalidTimestamps);
-        }
         let target = fs * WINDOW_T_SEC - 1.0;
         if target < 1.0 {
             return Err(CoreError::InvalidTimestamps);
@@ -139,8 +174,7 @@ impl CalibrationData {
                 need: n + 1,
             });
         }
-        let bit_length = (usize::BITS - (target as usize).leading_zeros()) as usize;
-        let m = 1usize << bit_length;
+        let m = usual_window_from_target(target);
         if n <= m {
             return Err(CoreError::TooFewSamples {
                 have: n,
@@ -158,6 +192,70 @@ impl CalibrationData {
 
         let val = 1.0 / (m as f64 * (1.0 / fs));
         let freq_bins = (0..psd_x.len()).map(|k| k as f64 * val).collect();
+        Ok(Self {
+            name: name.to_owned(),
+            freq_bins,
+            psd_x,
+            psd_y,
+            psd_z,
+            psd_sum,
+            normalized: false,
+        })
+    }
+
+    /// Computes the PSD from the Welch windows of several stretches of a recording, averaged
+    /// over all windows. The sample rate is `n / span` of the whole recording.
+    ///
+    /// # Errors
+    /// An empty `stretches` list, an `nfft` that is not a power of two, or a stretch outside
+    /// the recording is `InvalidParameter`; a stretch shorter than `nfft` is `TooFewSamples`.
+    /// The recording is validated as in [`from_samples`](Self::from_samples).
+    pub fn from_stretches(
+        name: &str,
+        s: &RawSamples,
+        stretches: &[Range<usize>],
+        nfft: usize,
+    ) -> Result<Self, CoreError> {
+        if stretches.is_empty() {
+            return Err(CoreError::InvalidParameter("no stretches given".to_owned()));
+        }
+        if !nfft.is_power_of_two() || nfft < 2 {
+            return Err(CoreError::InvalidParameter(format!(
+                "window length {nfft} is not a power of two"
+            )));
+        }
+        let fs = validated_rate(s)?;
+        let n = s.t.len();
+        let window = kaiser(nfft, 6.0);
+        let bins = nfft / 2 + 1;
+        let mut sums = [vec![0.0; bins], vec![0.0; bins], vec![0.0; bins]];
+        let mut total = 0usize;
+        for r in stretches {
+            if r.start > r.end || r.end > n {
+                return Err(CoreError::InvalidParameter(format!(
+                    "stretch {}..{} is outside the {n} samples",
+                    r.start, r.end
+                )));
+            }
+            if r.len() < nfft {
+                return Err(CoreError::TooFewSamples {
+                    have: r.len(),
+                    need: nfft,
+                });
+            }
+            total += window_count(r.len(), nfft);
+            for (sum, col) in sums.iter_mut().zip([&s.x, &s.y, &s.z]) {
+                let (acc, _) = welch_sum(&col[r.clone()], fs, nfft, &window);
+                for (a, b) in sum.iter_mut().zip(&acc) {
+                    *a += b;
+                }
+            }
+        }
+        let [psd_x, psd_y, psd_z] =
+            sums.map(|v| v.iter().map(|p| p / total as f64).collect::<Vec<f64>>());
+        let psd_sum = (0..bins).map(|i| psd_x[i] + psd_y[i] + psd_z[i]).collect();
+        let val = 1.0 / (nfft as f64 * (1.0 / fs));
+        let freq_bins = (0..bins).map(|k| k as f64 * val).collect();
         Ok(Self {
             name: name.to_owned(),
             freq_bins,
@@ -194,5 +292,86 @@ impl CalibrationData {
             }
         }
         self.normalized = true;
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::single_range_in_vec_init)] // a one-stretch slice is what the tests pass
+mod tests {
+    use super::*;
+
+    const RATE: f64 = 400.0;
+    const NFFT: usize = 256;
+
+    /// A recording of `n` samples at `RATE` whose amplitude is `amp(i)`.
+    fn recording(n: usize, amp: impl Fn(usize) -> f64) -> RawSamples {
+        let wave =
+            |i: usize, f: f64| amp(i) * (2.0 * std::f64::consts::PI * f * i as f64 / RATE).sin();
+        RawSamples {
+            t: (0..n).map(|i| i as f64 / RATE).collect(),
+            x: (0..n).map(|i| wave(i, 37.0)).collect(),
+            y: (0..n).map(|i| wave(i, 61.0)).collect(),
+            z: (0..n).map(|i| wave(i, 83.0)).collect(),
+        }
+    }
+
+    fn assert_close(a: &[f64], b: &[f64]) {
+        assert_eq!(a.len(), b.len());
+        for (p, q) in a.iter().zip(b) {
+            assert!(
+                (p - q).abs() <= 1e-12 * p.abs().max(q.abs()).max(1e-300),
+                "{p} vs {q}"
+            );
+        }
+    }
+
+    #[test]
+    fn one_stretch_equals_the_whole_recording_psd() {
+        let s = recording(3 * NFFT, |i| 1.0 + (i % 7) as f64);
+        let whole = CalibrationData::from_samples("w", &s).unwrap();
+        let one = CalibrationData::from_stretches("w", &s, &[0..s.len()], NFFT).unwrap();
+        assert_close(&whole.psd_sum, &one.psd_sum);
+        assert_close(&whole.psd_x, &one.psd_x);
+        assert_close(&whole.freq_bins, &one.freq_bins);
+    }
+
+    #[test]
+    fn two_stretches_average_their_windows() {
+        let s = recording(1200, |i| if i < 600 { 1.0 } else { 4.0 });
+        let a = 0..600;
+        let b = 600..1200;
+        let windows = |r: &Range<usize>| (r.len() - NFFT / 2) / (NFFT / 2);
+        let (wa, wb) = (windows(&a) as f64, windows(&b) as f64);
+        let pa = CalibrationData::from_stretches("a", &s, std::slice::from_ref(&a), NFFT).unwrap();
+        let pb = CalibrationData::from_stretches("b", &s, std::slice::from_ref(&b), NFFT).unwrap();
+        let both = CalibrationData::from_stretches("ab", &s, &[a, b], NFFT).unwrap();
+        let expected: Vec<f64> = pa
+            .psd_sum
+            .iter()
+            .zip(&pb.psd_sum)
+            .map(|(x, y)| (x * wa + y * wb) / (wa + wb))
+            .collect();
+        assert_close(&expected, &both.psd_sum);
+    }
+
+    #[test]
+    fn a_short_stretch_is_an_error() {
+        let s = recording(1200, |_| 1.0);
+        let err = CalibrationData::from_stretches("s", &s, &[0..600, 700..700 + NFFT - 1], NFFT)
+            .unwrap_err();
+        assert!(matches!(err, CoreError::TooFewSamples { .. }), "{err:?}");
+    }
+
+    #[test]
+    fn an_empty_list_or_odd_nfft_is_invalid() {
+        let s = recording(1200, |_| 1.0);
+        assert!(matches!(
+            CalibrationData::from_stretches("s", &s, &[], NFFT),
+            Err(CoreError::InvalidParameter(_))
+        ));
+        assert!(matches!(
+            CalibrationData::from_stretches("s", &s, &[0..600], 300),
+            Err(CoreError::InvalidParameter(_))
+        ));
     }
 }
