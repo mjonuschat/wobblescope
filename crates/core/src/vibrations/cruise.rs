@@ -11,6 +11,8 @@ pub const BIN_SECONDS: f64 = 0.05;
 pub const IDLE_FACTOR: f64 = 2.5;
 /// Bins at the end of the recording that estimate the idle level.
 const IDLE_BINS: usize = 6;
+/// Fewest bins a recording needs.
+const MIN_BINS: usize = 4;
 
 /// The timing of the moves of one vibrations step.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -47,7 +49,9 @@ fn bin_levels(samples: &RawSamples, bin: usize) -> Vec<f64> {
 ///
 /// The end of motion is the end of the last bin above [`IDLE_FACTOR`] times the idle level, the
 /// idle level being the mean of the middle two of the last six bins sorted (the pause after the
-/// last stroke). The strokes are laid out backwards from there, so a positioning move before
+/// last stroke). The recording must therefore end with a pause of at least a few bins after the
+/// last stroke; a window cut right after the motion takes motion bins for idle, so the threshold
+/// rises and the result can be the "no motion" error. The strokes are laid out backwards from there, so a positioning move before
 /// them does not matter. A profile without constant speed gives no ranges.
 ///
 /// # Errors
@@ -66,7 +70,7 @@ pub fn constant_speed_stretches(
     if count < 2 {
         return Err(CoreError::TooFewSamples {
             have: count,
-            need: 4,
+            need: MIN_BINS,
         });
     }
     if span.is_nan() || span <= 0.0 {
@@ -74,10 +78,10 @@ pub fn constant_speed_stretches(
     }
     let rate = (count - 1) as f64 / span;
     let bin = ((BIN_SECONDS * rate).round() as usize).max(1);
-    if count < 4 * bin {
+    if count < MIN_BINS * bin {
         return Err(CoreError::TooFewSamples {
             have: count,
-            need: 4 * bin,
+            need: MIN_BINS * bin,
         });
     }
     let levels = bin_levels(samples, bin);
@@ -256,6 +260,24 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    /// A window that ends after about one idle bin has mostly motion bins in its last six, so the
+    /// idle level is that of the motion and no bin clears the threshold: the result is the
+    /// "no motion" error rather than misplaced stretches.
+    #[test]
+    fn a_truncated_tail_takes_motion_for_idle_and_finds_no_motion() {
+        let (full, cruises) = step(0.0, &TWO_STROKES);
+        let mut cut = full;
+        let keep = ((cruises[1].1 + 0.05 + 0.05) * RATE) as usize;
+        cut.t.truncate(keep);
+        cut.x.truncate(keep);
+        cut.y.truncate(keep);
+        cut.z.truncate(keep);
+        match constant_speed_stretches(&cut, &TWO_STROKES) {
+            Err(CoreError::InvalidParameter(message)) => assert!(message.contains("no motion")),
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]
