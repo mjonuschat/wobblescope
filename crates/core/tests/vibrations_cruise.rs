@@ -47,7 +47,6 @@ fn check(name: &str, bytes: &[u8], profile: MoveProfile, min_ratio: f64, quiet_c
         );
     }
 
-    // Idle: the last 0.3 s of the file without its first 0.05 s.
     let at = |seconds: f64| (seconds * rate).round() as usize;
     let idle = rms(&samples, n - at(0.3) + at(0.05), n);
     let first = ranges.first().unwrap();

@@ -6,7 +6,6 @@ use crate::error::CoreError;
 use crate::psd::usual_window;
 use crate::samples::RawSamples;
 
-/// Length of one level bin in seconds.
 pub const BIN_SECONDS: f64 = 0.05;
 /// Shortest time from the detected end of motion to the end of the recording that is believed.
 pub const PAUSE_MIN_SECONDS: f64 = 0.15;
@@ -16,7 +15,6 @@ pub const PAUSE_MAX_SECONDS: f64 = 0.5;
 pub const IDLE_FACTOR: f64 = 2.5;
 /// Bins at the end of the recording that estimate the idle level.
 const IDLE_BINS: usize = 6;
-/// Fewest bins a recording needs.
 const MIN_BINS: usize = 4;
 
 /// The timing of the moves of one vibrations step.

@@ -1304,7 +1304,6 @@ mod vibrations {
                 for (i, range) in step.stretches.iter().enumerate() {
                     assert!(range.end <= step.samples.len(), "{range:?}");
                     assert!(range.len().abs_diff(cruise) <= 1, "{range:?} vs {cruise}");
-                    // The cruise of move i starts after the lead, i strokes and one ramp.
                     let stroke = 2.0 * profile.ramp_s + profile.cruise_s;
                     let start = (LEAD_S + i as f64 * stroke + profile.ramp_s) * setup.rate;
                     assert!((range.start as f64 - start).abs() < 0.06 * setup.rate, "{range:?} vs {start}");
