@@ -187,9 +187,7 @@ impl Rpc {
             .await?;
         Ok(answer.get_mut("status").map_or(Value::Null, Value::take))
     }
-}
 
-impl Rpc {
     /// Queries Klipper's `configfile.settings` and returns a `status` object holding it.
     ///
     /// The answer is kept until Klipper's state changes or the connection ends: the config does
