@@ -255,7 +255,7 @@ unlike as they can be. The figure always stays between 0% and 100%.
 
 Shake&Tune adds the two motor curves to find the energy of a direction at a speed. Below the
 lowest speed it measured, it extends the line through the two lowest points, and the total can
-go below zero. Negative energy then corrupts the sums, the minimum curve and the colour scale.
+go below zero. Negative energy then distorts the totals and the colour scale.
 Wobblescope raises a negative total to zero and leaves every other value as it is.
 
 ### Why is a good angle range that crosses 0 degrees shown as one range?
