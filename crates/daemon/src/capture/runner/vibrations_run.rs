@@ -122,6 +122,7 @@ impl Run {
                 self.angle_steps.push(StepMeta {
                     speed,
                     window: TimeWindow { start, end },
+                    stroke_mm: None,
                 });
             }
             let (Some(first), Some(last)) = (self.angle_steps.first(), self.angle_steps.last())

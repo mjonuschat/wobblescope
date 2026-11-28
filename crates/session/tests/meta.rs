@@ -674,6 +674,7 @@ fn vibrations_meta(kinematics: &str, axes: [Direction; 2]) -> SessionMeta {
                     start: base + 1.0,
                     end: base + 4.0,
                 },
+                stroke_mm: None,
             },
             StepMeta {
                 speed: 22.0,
@@ -681,6 +682,7 @@ fn vibrations_meta(kinematics: &str, axes: [Direction; 2]) -> SessionMeta {
                     start: base + 4.0,
                     end: base + 8.0,
                 },
+                stroke_mm: None,
             },
         ];
     }
@@ -952,5 +954,20 @@ parity_test! {
         let run = old.vibrations_run.unwrap();
         assert_eq!(run.angular_step, None);
         assert_eq!(run.planned_angles(), Some(vec![45.0, 135.0]));
+    }
+}
+
+parity_test! {
+    fn step_meta_without_stroke_mm_parses_to_none_and_with_it_round_trips() {
+        let mut meta = vibrations_meta("corexy", [Direction::BELT_B, Direction::BELT_A]);
+        let json_without = meta.to_json().unwrap();
+        let parsed = SessionMeta::from_json(&json_without).unwrap();
+        assert_eq!(parsed.segments[0].steps[0].stroke_mm, None);
+
+        meta.segments[0].steps[0].stroke_mm = Some(155.0);
+        let json_with = meta.to_json().unwrap();
+        assert!(json_with.contains("\"stroke_mm\""));
+        let parsed = SessionMeta::from_json(&json_with).unwrap();
+        assert_eq!(parsed.segments[0].steps[0].stroke_mm, Some(155.0));
     }
 }

@@ -449,6 +449,7 @@ pub struct VibrationsInputs {
 struct CutStep<'a> {
     angle: f64,
     speed: f64,
+    stroke_mm: Option<f64>,
     file: &'a SegmentFile,
     samples: RawSamples,
 }
@@ -512,6 +513,7 @@ where
             cut.push(CutStep {
                 angle,
                 speed: step.speed,
+                stroke_mm: step.stroke_mm,
                 file,
                 samples: samples.slice(range),
             });
@@ -535,11 +537,12 @@ where
     for CutStep {
         angle,
         speed,
+        stroke_mm,
         file,
         samples,
     } in cut
     {
-        let profile = run.move_profile(speed);
+        let profile = run.move_profile_for(speed, stroke_mm);
         let shortest = ((profile.cruise_s - ANCHOR_MARGIN_SECONDS) * rate) as usize;
         if stretch_window(rate, shortest).is_none() {
             left_out = true;

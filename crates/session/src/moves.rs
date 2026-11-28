@@ -37,8 +37,14 @@ impl VibrationsRun {
     /// stroke length and the number of moves follow the requested one.
     #[must_use]
     pub fn move_profile(&self, speed: f64) -> MoveProfile {
+        self.move_profile_for(speed, None)
+    }
+
+    /// As `move_profile` with the stroke length `stroke_mm.unwrap_or(size * length_multiplier(speed))`.
+    #[must_use]
+    pub fn move_profile_for(&self, speed: f64, stroke_mm: Option<f64>) -> MoveProfile {
         let actual = speed.min(self.max_velocity.unwrap_or(f64::INFINITY));
-        let length = self.size * length_multiplier(speed);
+        let length = stroke_mm.unwrap_or(self.size * length_multiplier(speed));
         let ramp_distance = actual * actual / self.accel;
         let (ramp_s, cruise_s) = if ramp_distance < length {
             (actual / self.accel, (length - ramp_distance) / actual)
@@ -130,5 +136,14 @@ mod tests {
         assert_eq!(capped.moves, 4);
         let slow = run(100.0, 3000.0, Some(40.0)).move_profile(50.0);
         close(slow.cruise_s, (60.0 - 40.0 * 40.0 / 3000.0) / 40.0);
+    }
+
+    #[test]
+    fn a_recorded_stroke_replaces_the_default_length() {
+        let r = run(100.0, 3000.0, Some(400.0));
+        let p = r.move_profile_for(200.0, Some(155.0));
+        close(p.cruise_s, (155.0 - 200.0 * 200.0 / 3000.0) / 200.0);
+        assert_eq!(p.moves, 4);
+        assert_eq!(r.move_profile_for(200.0, None), r.move_profile(200.0));
     }
 }

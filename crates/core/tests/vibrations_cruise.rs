@@ -5,7 +5,7 @@ mod common;
 
 use common::{parse_csv, unzstd};
 use wobblescope_core::samples::RawSamples;
-use wobblescope_core::vibrations::{MoveProfile, constant_speed_stretches};
+use wobblescope_core::vibrations::{MoveProfile, constant_speed_stretches, full_window_seconds};
 
 const ACCEL: f64 = 3000.0;
 const TOLERANCE_S: f64 = 0.1;
@@ -144,4 +144,11 @@ fn speed_200_finds_all_four_strokes() {
         QUIET_RATIO,
         Before::Quieter,
     );
+}
+
+#[test]
+fn full_window_seconds_is_the_usual_window_over_the_rate() {
+    assert_eq!(full_window_seconds(3200.0), Some(2048.0 / 3200.0));
+    assert_eq!(full_window_seconds(1600.0), Some(1024.0 / 1600.0));
+    assert_eq!(full_window_seconds(1.0), None);
 }

@@ -890,6 +890,7 @@ mod vibrations {
                         start: t.start,
                         end: t.end,
                     },
+                    stroke_mm: None,
                 })
                 .collect(),
         }
@@ -1431,5 +1432,63 @@ mod vibrations {
         let speeds = expected_speeds(run);
         assert_eq!((speeds.len(), speeds[0], speeds[40]), (41, 2.0, 200.0));
         assert_eq!(speeds[39], 197.0);
+    }
+
+    parity_test! {
+        fn a_step_with_a_recorded_stroke_is_cut_by_it() {
+            // Build a custom session where the 200 mm/s step has a 155 mm stroke
+            let custom_run = VibrationsRun {
+                size: 100.0,
+                z_height: 20.0,
+                max_speed: 200.0,
+                speed_increment: 50.0,  // Only two speeds: 150 and 200
+                accel: 3000.0,
+                travel_speed: 120.0,
+                min_speed: 150.0,
+                kinematics: "cartesian".to_owned(),
+                max_velocity: None,
+                angular_step: None,
+            };
+            let setup_custom = Setup {
+                run: custom_run.clone(),
+                rate: 1600.0,
+            };
+
+            let (mut meta, files) = session_of(&setup_custom, &[("a", Health::Ok, 1.0)]);
+            // Set stroke_mm = 155.0 for the 200 mm/s step (index 1)
+            meta.segments[0].steps[1].stroke_mm = Some(155.0);
+
+            let inputs = vibrations_inputs(&meta, "a", loader(&files)).unwrap();
+            let step_200 = inputs.steps.iter().find(|s| s.speed == 200.0 && s.angle == 0.0).unwrap();
+
+            // Expected cruise: (155.0 - 200.0*200.0/3000.0) / 200.0 = (155.0 - 13.333) / 200.0
+            let expected_cruise = (155.0 - 200.0 * 200.0 / 3000.0) / 200.0;
+            let actual_cruise_samples = step_200.stretches[0].len();
+            let actual_cruise_s = actual_cruise_samples as f64 / setup_custom.rate;
+
+            assert!((actual_cruise_s - expected_cruise).abs() < 1.0 / setup_custom.rate,
+                    "cruise {actual_cruise_s} vs expected {expected_cruise}");
+            assert!(!step_200.stretches.is_empty());
+        }
+    }
+
+    parity_test! {
+        fn a_step_without_a_stroke_is_cut_as_before() {
+            let (meta, files) = session(&[("a", Health::Ok, 1.0)]);
+            let inputs_with_none = vibrations_inputs(&meta, "a", loader(&files)).unwrap();
+
+            let (mut meta_modified, files_modified) = session(&[("a", Health::Ok, 1.0)]);
+            for segment in &mut meta_modified.segments {
+                for step in &mut segment.steps {
+                    step.stroke_mm = None;
+                }
+            }
+            let inputs_explicit_none = vibrations_inputs(&meta_modified, "a", loader(&files_modified)).unwrap();
+
+            assert_eq!(inputs_with_none.steps.len(), inputs_explicit_none.steps.len());
+            for (s1, s2) in inputs_with_none.steps.iter().zip(&inputs_explicit_none.steps) {
+                assert_eq!(s1.stretches, s2.stretches);
+            }
+        }
     }
 }

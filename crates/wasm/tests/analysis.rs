@@ -874,6 +874,7 @@ fn vibrations_meta(outcome: Outcome) -> SessionMeta {
                 start: 0.0,
                 end: 1.0,
             },
+            stroke_mm: None,
         }],
     };
     SessionMeta {

@@ -9,4 +9,8 @@ speed: number,
 /**
  * Sample timestamps that belong to the step.
  */
-window: TimeWindow, };
+window: TimeWindow, 
+/**
+ * The stroke length of the step in mm.
+ */
+stroke_mm?: number | null, };

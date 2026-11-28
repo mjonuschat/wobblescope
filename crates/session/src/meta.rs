@@ -302,6 +302,10 @@ pub struct StepMeta {
     pub speed: f64,
     /// Sample timestamps that belong to the step.
     pub window: TimeWindow,
+    /// The stroke length of the step in mm.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
+    pub stroke_mm: Option<f64>,
 }
 
 /// One (axis, probe point) measurement.
