@@ -60,30 +60,34 @@ export function VibrationsResults({ id, meta, header }: { id: string; meta: Sess
       ? data.worst_case
       : (data.per_chip.find((c) => c.chip === tab)?.result ?? null)
     : null;
-  const summary: ReactNode = data ? (
+  const summary: ReactNode = (
     <div className="space-y-4">
-      <Tabs value={tab} onValueChange={setSelected}>
-        <TabsList variant="line">
-          <TabsTrigger value={ALL_CHIPS} className="after:bg-primary">
-            All chips
-          </TabsTrigger>
-          {chips.map((name) => (
-            <TabsTrigger key={name} value={name} className="after:bg-primary">
-              {chipLabel(name)}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      </Tabs>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+        {data && (
+          <Tabs value={tab} onValueChange={setSelected}>
+            <TabsList variant="line">
+              <TabsTrigger value={ALL_CHIPS} className="after:bg-primary">
+                All chips
+              </TabsTrigger>
+              {chips.map((name) => (
+                <TabsTrigger key={name} value={name} className="after:bg-primary">
+                  {chipLabel(name)}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+        )}
+        <div className="ml-auto">
+          <MaxFrequencyPicker value={maxFreq} onChange={setMaxFrequency} />
+        </div>
+      </div>
       {shown && <VibrationsSummary result={shown} />}
     </div>
-  ) : null;
+  );
 
   return (
     <div className="space-y-4">
       {header(null, summary)}
-      <div className="flex justify-end">
-        <MaxFrequencyPicker value={maxFreq} onChange={setMaxFrequency} />
-      </div>
       {query.isPending ? (
         <Waiting>Profiling the vibrations…</Waiting>
       ) : query.isError ? (
