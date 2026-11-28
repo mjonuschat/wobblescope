@@ -149,6 +149,7 @@ parity_test! {
         let wide = FitParams {
             max_freq: Some(375.0),
             max_shaper_freq: Some(250.0),
+            sweep_rate: Some(1.0),
             ..FitParams::default()
         };
         assert_eq!(via, analyze(&direct(&w), &wide).unwrap());
@@ -163,7 +164,8 @@ parity_test! {
         meta.settings = Some(sweep_to(100.0));
         let s = loaded(&w, meta);
         let via = s.analyze(Axis::X, &FitParams::default(), &[]).unwrap();
-        assert_eq!(via, analyze(&direct(&w), &FitParams::default()).unwrap());
+        let expected = FitParams { sweep_rate: Some(1.0), ..FitParams::default() };
+        assert_eq!(via, analyze(&direct(&w), &expected).unwrap());
     }
 }
 
@@ -178,6 +180,7 @@ parity_test! {
         let expected = FitParams {
             max_freq: Some(200.0),
             max_shaper_freq: Some(250.0),
+            sweep_rate: Some(1.0),
             ..FitParams::default()
         };
         assert_eq!(via, analyze(&direct(&w), &expected).unwrap());

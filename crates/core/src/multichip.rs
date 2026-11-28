@@ -9,8 +9,8 @@ use crate::CORE_VERSION;
 use crate::eligibility::{DatasetInput, Eligibility, Health, select_eligible};
 use crate::error::CoreError;
 use crate::fit::{
-    FREQ_STEP, FitParams, Recommendation, check_dataset, find_best_shaper, lowest_fit_max_freq,
-    validate_params, validate_shapers,
+    FREQ_STEP, FitParams, Recommendation, check_dataset, find_best_shaper_with,
+    lowest_fit_max_freq, validate_params, validate_shapers,
 };
 use crate::numeric::{arange, interp};
 use crate::peaks::{PsdPeaks, psd_peaks};
@@ -81,6 +81,17 @@ pub(crate) fn estimation_psd(data: &[CalibrationData]) -> Option<(Vec<f64>, Vec<
             Some((sum.freq_bins, sum.psd))
         }
     }
+}
+
+/// The spectrum a fit over the datasets `indices` estimates its damping ratio from, when every one
+/// of them has a longer-window PSD. One missing means the usual PSDs are used for all of them, so
+/// the estimate never mixes two window lengths.
+fn damping_spectrum_of<'a>(
+    damping_psds: &[Option<CalibrationData>],
+    indices: impl Iterator<Item = &'a usize>,
+) -> Option<(Vec<f64>, Vec<f64>)> {
+    let chosen: Option<Vec<CalibrationData>> = indices.map(|&i| damping_psds[i].clone()).collect();
+    estimation_psd(&chosen?)
 }
 
 /// The samples of `input` cut to its time window, and the sample index range kept; borrowed whole
@@ -188,6 +199,7 @@ pub fn analyze(inputs: &[DatasetInput], params: &FitParams) -> Result<Analysis, 
     let fit_max_freq = lowest_fit_max_freq(params);
 
     let mut psds: Vec<Option<CalibrationData>> = Vec::with_capacity(inputs.len());
+    let mut damping_psds: Vec<Option<CalibrationData>> = vec![None; inputs.len()];
     let mut windows: Vec<Option<std::ops::Range<usize>>> = vec![None; inputs.len()];
     let mut usable: Vec<usize> = Vec::with_capacity(eligible.len());
     let mut failures = Vec::new();
@@ -200,6 +212,8 @@ pub fn analyze(inputs: &[DatasetInput], params: &FitParams) -> Result<Analysis, 
                 windows[i] = kept;
                 let mut cd = CalibrationData::from_samples(&name, &samples)?;
                 cd.normalize_to_frequencies();
+                damping_psds[i] =
+                    CalibrationData::damping_spectrum(&name, &samples, params.sweep_rate);
                 Ok::<_, CoreError>(cd)
             })()
             .map_err(|e| e.to_string()),
@@ -253,7 +267,9 @@ pub fn analyze(inputs: &[DatasetInput], params: &FitParams) -> Result<Analysis, 
         let recommendation = if chosen.is_empty() {
             None
         } else {
-            Some(find_best_shaper(&chosen, params)?)
+            let spectrum =
+                damping_spectrum_of(&damping_psds, idx.iter().filter(|i| usable.contains(i)));
+            Some(find_best_shaper_with(&chosen, params, spectrum)?)
         };
         per_chip.push(ChipAnalysis {
             chip: chip.to_owned(),
@@ -283,7 +299,11 @@ pub fn analyze(inputs: &[DatasetInput], params: &FitParams) -> Result<Analysis, 
     } else {
         let max_freq = params.max_freq.filter(|f| *f != 0.0).unwrap_or(MAX_FREQ);
         (
-            Some(find_best_shaper(&chosen, params)?),
+            Some(find_best_shaper_with(
+                &chosen,
+                params,
+                damping_spectrum_of(&damping_psds, usable.iter()),
+            )?),
             summed_psd(&chosen, max_freq),
         )
     };

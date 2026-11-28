@@ -62,6 +62,10 @@ pub struct FitParams {
     pub max_shaper_freq: Option<f64>,
     /// Shapers to evaluate, in order (default [`AUTOTUNE_SHAPERS`]).
     pub shapers: Option<Vec<String>>,
+    /// How fast the sweep that made the recordings moved, in Hz/s. `None` when it is not known.
+    /// A known, slow enough sweep lets the damping ratio be estimated from a longer Welch window,
+    /// which narrows the peak less than the usual one.
+    pub sweep_rate: Option<f64>,
 }
 
 impl Default for FitParams {
@@ -75,6 +79,7 @@ impl Default for FitParams {
             max_freq: None,
             max_shaper_freq: None,
             shapers: None,
+            sweep_rate: None,
         }
     }
 }
@@ -431,8 +436,13 @@ fn shapers_for(
 }
 
 /// The damping ratio a fit over `data` uses. That is the caller's, else the estimate from the
-/// datasets' summed PSD, else 0.1. `data` must be normalised and well formed.
-fn resolve_damping(data: &[CalibrationData], params: &FitParams) -> Damping {
+/// datasets' summed PSD (`spectrum` when the caller has a better one), else 0.1. `data` must be
+/// normalised and well formed.
+fn resolve_damping(
+    data: &[CalibrationData],
+    params: &FitParams,
+    spectrum: Option<(Vec<f64>, Vec<f64>)>,
+) -> Damping {
     if let Some(ratio) = params.damping_ratio {
         return Damping {
             ratio,
@@ -440,7 +450,9 @@ fn resolve_damping(data: &[CalibrationData], params: &FitParams) -> Damping {
             resonance_freq: None,
         };
     }
-    let estimate = estimation_psd(data).and_then(|(bins, psd)| estimate_damping(&bins, &psd));
+    let estimate = spectrum
+        .or_else(|| estimation_psd(data))
+        .and_then(|(bins, psd)| estimate_damping(&bins, &psd));
     match estimate {
         Some(DampingEstimate { fr, zeta: Some(z) }) if z > 0.0 && z < 1.0 => Damping {
             ratio: z,
@@ -598,7 +610,7 @@ pub fn fit_shaper(
         validate_dataset(d)?;
     }
     let params = &with_ceiling_in_range(params, data);
-    let damping = resolve_damping(data, params);
+    let damping = resolve_damping(data, params, None);
     fit_with_damping(shaper, data, params, damping.ratio)
 }
 
@@ -743,6 +755,16 @@ pub fn find_best_shaper(
     data: &[CalibrationData],
     params: &FitParams,
 ) -> Result<Recommendation, CoreError> {
+    find_best_shaper_with(data, params, None)
+}
+
+/// [`find_best_shaper`], with the spectrum the damping ratio is estimated from, as bins and PSD,
+/// in place of the datasets' own summed one. The fit itself still reads `data`.
+pub(crate) fn find_best_shaper_with(
+    data: &[CalibrationData],
+    params: &FitParams,
+    damping_spectrum: Option<(Vec<f64>, Vec<f64>)>,
+) -> Result<Recommendation, CoreError> {
     validate_params(params)?;
     validate_shapers(params)?;
     if data.is_empty() {
@@ -753,7 +775,7 @@ pub fn find_best_shaper(
         validate_dataset(d)?;
     }
     let params = &with_ceiling_in_range(params, data);
-    let damping = resolve_damping(data, params);
+    let damping = resolve_damping(data, params, damping_spectrum);
     let (names, unfitted) = shapers_for(shaper_names(params), &damping)?;
     let mut best: Option<CalibrationResult> = None;
     let mut all: Vec<CalibrationResult> = Vec::new();

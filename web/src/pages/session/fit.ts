@@ -14,6 +14,7 @@ export const defaultFitParams: FitParams = {
   max_freq: null,
   max_shaper_freq: null,
   shapers: null,
+  sweep_rate: null,
 };
 
 /** What the form fields hold as text. */

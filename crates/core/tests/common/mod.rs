@@ -298,6 +298,7 @@ pub fn fit_params(p: &Params) -> wobblescope_core::fit::FitParams {
         max_freq: p.max_freq,
         max_shaper_freq: None,
         shapers: None,
+        sweep_rate: None,
     }
 }
 

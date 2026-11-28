@@ -74,7 +74,8 @@ impl Session {
 
     /// Analyses every recording of `axis` with `core`. When `params` sets no `max_freq` and the
     /// session recorded its sweep, the fit reads up to [`sweep_max_freq`] of the sweep end, and likewise the shaper search up to
-    /// [`sweep_max_shaper_freq`] when it sets no `max_shaper_freq`. Files are decoded one at a time for the
+    /// [`sweep_max_shaper_freq`] when it sets no `max_shaper_freq`, and the sweep rate lets the damping ratio be
+    /// estimated from a longer window when it sets no `sweep_rate`. Files are decoded one at a time for the
     /// call only. The chips named in `overrides` are included even when their health or
     /// coverage would exclude them; the result's eligibility says so. A damaged file, or one
     /// holding a different number of samples than the metadata records, is reported in the
@@ -96,6 +97,7 @@ impl Session {
             params.max_shaper_freq = params
                 .max_shaper_freq
                 .or(Some(sweep_max_shaper_freq(sweep.freq_end)));
+            params.sweep_rate = params.sweep_rate.or(Some(sweep.hz_per_sec));
         }
         Ok(analyze(&inputs, &params)?)
     }

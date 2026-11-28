@@ -27,7 +27,8 @@ max_vibrations: number | null,
  */
 test_damping_ratios: Array<number> | null, 
 /**
- * Upper PSD frequency considered (default 200 Hz).
+ * Upper PSD frequency considered (default 200 Hz). It is never below the highest shaper
+ * frequency tried, which a long sweep raises (see `max_shaper_freq`).
  */
 max_freq: number | null, 
 /**
@@ -38,4 +39,10 @@ max_shaper_freq: number | null,
 /**
  * Shapers to evaluate, in order (default [`AUTOTUNE_SHAPERS`]).
  */
-shapers: Array<string> | null, };
+shapers: Array<string> | null, 
+/**
+ * How fast the sweep that made the recordings moved, in Hz/s. `None` when it is not known.
+ * A known, slow enough sweep lets the damping ratio be estimated from a longer Welch window,
+ * which narrows the peak less than the usual one.
+ */
+sweep_rate: number | null, };

@@ -22,6 +22,7 @@ export const defaultParams: FitParams = {
   max_freq: null,
   max_shaper_freq: null,
   shapers: null,
+  sweep_rate: null,
 };
 
 /** Segment 0 is X (chips 0 and 1), segment 1 is Y (chip 0). */

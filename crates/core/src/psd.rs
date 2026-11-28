@@ -128,6 +128,20 @@ pub(crate) fn usual_window(fs: f64) -> Option<usize> {
     (target >= 1.0).then(|| usual_window_from_target(target))
 }
 
+/// The most, in Hz, that a sweep may move inside one Welch window of the damping estimate. A
+/// longer window sharpens the peak only while the sweep stays still enough: at 1.28 Hz of sweep
+/// per window a synthetic resonator was read well, at 2.56 Hz the reading broke down.
+pub const MAX_SWEEP_SMEAR_HZ: f64 = 1.3;
+
+/// The Welch window length of the damping estimate: twice the usual one, when a sweep at
+/// `sweep_rate` Hz/s moves no more than [`MAX_SWEEP_SMEAR_HZ`] inside it. `None` for an unknown
+/// or unusable rate and for a window the sweep would blur.
+pub(crate) fn damping_window(fs: f64, sweep_rate: Option<f64>) -> Option<usize> {
+    let rate = sweep_rate.filter(|r| r.is_finite() && *r > 0.0)?;
+    let window = usual_window(fs)? * 2;
+    (window as f64 / fs * rate <= MAX_SWEEP_SMEAR_HZ).then_some(window)
+}
+
 /// Checks that the columns agree and the values are usable; returns the sample rate `n / span`.
 fn validated_rate(s: &RawSamples) -> Result<f64, CoreError> {
     let n = s.t.len();
@@ -201,6 +215,21 @@ impl CalibrationData {
             psd_sum,
             normalized: false,
         })
+    }
+
+    /// The normalised PSD the damping ratio is estimated from: the whole recording with the
+    /// window of [`damping_window`]. `None` when the sweep rate does not allow a longer window, or
+    /// the recording is too short or unusable for it.
+    pub(crate) fn damping_spectrum(
+        name: &str,
+        s: &RawSamples,
+        sweep_rate: Option<f64>,
+    ) -> Option<Self> {
+        let nfft = damping_window(validated_rate(s).ok()?, sweep_rate)?;
+        let whole = 0..s.t.len();
+        let mut data = Self::from_stretches(name, s, std::slice::from_ref(&whole), nfft).ok()?;
+        data.normalize_to_frequencies();
+        Some(data)
     }
 
     /// Computes the PSD from the Welch windows of several stretches of a recording, averaged
@@ -300,6 +329,21 @@ impl CalibrationData {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_damping_window_is_twice_the_usual_one_for_a_slow_enough_sweep() {
+        assert_eq!(damping_window(3200.0, Some(1.0)), Some(4096));
+        assert_eq!(damping_window(1600.0, Some(1.0)), Some(2048));
+        assert_eq!(damping_window(400.0, Some(1.0)), Some(512));
+        assert_eq!(damping_window(3200.0, Some(0.5)), Some(4096));
+        assert_eq!(damping_window(3200.0, Some(2.0)), None);
+        assert_eq!(damping_window(3200.0, None), None);
+        assert_eq!(damping_window(3200.0, Some(0.0)), None);
+        assert_eq!(damping_window(3200.0, Some(f64::NAN)), None);
+        // A rate whose usual window is 0.8 s doubles to 1.6 s, which a 1 Hz/s sweep blurs.
+        assert_eq!(damping_window(2500.0, Some(1.0)), None);
+        assert_eq!(damping_window(3.0, Some(1.0)), None);
+    }
 
     const RATE: f64 = 400.0;
     const NFFT: usize = 256;
