@@ -780,7 +780,6 @@ mod vibrations {
         rate: f64,
     }
 
-    /// Where one step lies in a recording, in seconds.
     struct Timing {
         speed: f64,
         start: f64,
