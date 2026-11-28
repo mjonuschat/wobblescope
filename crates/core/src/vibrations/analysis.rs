@@ -28,6 +28,12 @@ const GOOD_SPEEDS_THRESHOLD: f64 = 0.7;
 const GOOD_ANGLES_THRESHOLD: f64 = 1.1;
 /// Width in mm/s cut out of a good speed zone either side of a peak.
 const PEAK_CLEARANCE_MM_S: f64 = 3.0;
+/// Shake&Tune's peak window and vicinity, in grid points.
+const PEAK_POINTS_AS_REFERENCE: usize = 10;
+/// Width in mm/s of the window and the vicinity of the peak detection: the ten grid points
+/// Shake&Tune uses on the grid of a default run (speeds 2 to 200 mm/s in steps of 2, so 600
+/// points over 198 mm/s).
+const PEAK_WINDOW_MM_S: f64 = PEAK_POINTS_AS_REFERENCE as f64 * (198.0 / 599.0);
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct VibrationsParams {
@@ -132,14 +138,26 @@ pub(crate) fn derive(grid: &Grid, kinematics: Kinematics, reference: bool) -> Vi
     let angle_energy = angle_powers(grid);
     let curves = speed_powers(grid);
 
-    // The window and the vicinity are counts of grid points, so their width in mm/s depends
-    // on the grid's speed step. Kept as Shake&Tune has it.
+    // The window and the vicinity are a width in mm/s, so the speed increment of the run only
+    // sets the resolution. Shake&Tune's counts of grid points are kept for the reference.
+    let speed_step = grid.speeds[1] - grid.speeds[0];
+    let peak_points = if reference {
+        PEAK_POINTS_AS_REFERENCE
+    } else {
+        ((PEAK_WINDOW_MM_S / speed_step).round() as usize).max(1)
+    };
     let max_metric = curves
         .metric
         .iter()
         .copied()
         .fold(f64::NEG_INFINITY, f64::max);
-    let peaks = detect_peaks_relative(&curves.metric, 0.05 * max_metric, 0.04, 10, 10);
+    let peaks = detect_peaks_relative(
+        &curves.metric,
+        0.05 * max_metric,
+        0.04,
+        peak_points,
+        peak_points,
+    );
     let peak_speeds: Vec<f64> = peaks.iter().map(|i| grid.speeds[*i]).collect();
 
     // Shake&Tune pairs each distinct peak speed with one index.
@@ -149,7 +167,7 @@ pub(crate) fn derive(grid: &Grid, kinematics: Kinematics, reference: bool) -> Vi
             peak_speed_indices.push((*speed, *index));
         }
     }
-    let deletion_range = (PEAK_CLEARANCE_MM_S / (grid.speeds[1] - grid.speeds[0])) as usize;
+    let deletion_range = (PEAK_CLEARANCE_MM_S / speed_step) as usize;
     let (low_zones, split) = if reference {
         (
             low_energy_zones_as_reference as fn(&[f64], f64) -> Vec<Zone>,
