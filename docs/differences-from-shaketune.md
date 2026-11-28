@@ -241,6 +241,10 @@ so a finer or coarser speed increment only sets how finely the speeds are sample
 uses a fixed number of grid points for both, so its list of speeds to avoid can change with the
 increment alone.
 
+### Why is the motor resonance a lower frequency than the strongest vibration?
+
+Shake&Tune reports the strongest point of the motor profile as the resonance. When a stronger peak lies above the top of the analysed range, that point is only the slope of it, so the reported frequency sits at the edge of the range and changes whenever you change the maximum frequency, and it has no damping ratio. Wobblescope takes the strongest peak that falls away on both sides inside the range, and warns when the strongest point reaches the top of the range. If no peak falls away inside the range it shows the strongest point, as Shake&Tune does.
+
 ### Why is the damping ratio lower than in Shake&Tune?
 
 Shake&Tune smooths the motor profile over about 31 Hz before it measures the width of the
