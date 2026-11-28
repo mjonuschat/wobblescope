@@ -33,7 +33,7 @@ function write(key: string, value: string): void {
   try {
     window.localStorage.setItem(key, value);
   } catch {
-    // The fallback holds it.
+    // The browser blocks storage, so the choice is only kept in memory until the page closes.
   }
   for (const listener of listeners) listener();
 }
