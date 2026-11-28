@@ -234,9 +234,10 @@ the recordings tested, and the damping ratio moves a little.
 
 ### Why do my speeds to avoid not change with the speed increment?
 
-Wobblescope looks for vibration peaks over a fixed width in mm/s, so a finer or coarser speed
-increment only sets how finely the speeds are sampled. Shake&Tune uses a fixed number of grid
-points, so its list of speeds to avoid can change with the increment alone.
+Wobblescope smooths the speed curves and looks for vibration peaks over a fixed width in mm/s,
+so a finer or coarser speed increment only sets how finely the speeds are sampled. Shake&Tune
+uses a fixed number of grid points for both, so its list of speeds to avoid can change with the
+increment alone.
 
 ### Why is the damping ratio lower than in Shake&Tune?
 
