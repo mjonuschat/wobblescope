@@ -53,7 +53,11 @@ const SPEEDS_PER_MEASURED: usize = 6;
 /// Rows added at each end of the angle powers before smoothing.
 const ANGLE_PAD: usize = 9;
 const ANGLE_SMOOTHING: usize = 15;
-const SPEED_SMOOTHING: usize = 15;
+/// Shake&Tune's width of the speed average in grid points.
+const SPEED_SMOOTHING_POINTS_AS_REFERENCE: usize = 15;
+/// Width in mm/s of the speed average: the fifteen grid points Shake&Tune uses on the grid of a
+/// default run (speeds 2 to 200 mm/s in steps of 2, so 600 points over 198 mm/s).
+const SPEED_SMOOTHING_MM_S: f64 = SPEED_SMOOTHING_POINTS_AS_REFERENCE as f64 * (198.0 / 599.0);
 
 /// Shake&Tune's `get_interpolated_vibrations`: the energy at `speed`, interpolated linearly
 /// between the two measured speeds around it, or extrapolated from the first or last pair.
@@ -252,22 +256,43 @@ pub struct SpeedCurves {
     pub metric: Vec<f64>,
 }
 
-/// Replicates the end values `half` times on each side, then averages 15 points (`mode='valid'`).
-fn pad_and_smooth(values: &[f64]) -> Vec<f64> {
-    let half = SPEED_SMOOTHING / 2;
+/// Replicates the end values `width / 2` times on each side, then averages `width` points
+/// (`mode='valid'`). `width` is odd.
+fn pad_and_smooth(values: &[f64], width: usize) -> Vec<f64> {
+    let half = width / 2;
     let mut padded = vec![values[0]; half];
     padded.extend_from_slice(values);
     padded.extend(std::iter::repeat_n(values[values.len() - 1], half));
-    let kernel = 1.0 / SPEED_SMOOTHING as f64;
+    let kernel = 1.0 / width as f64;
     padded
-        .windows(SPEED_SMOOTHING)
+        .windows(width)
         .map(|w| w.iter().map(|v| v * kernel).sum())
         .collect()
 }
 
+/// The width of the speed average in grid points: [`SPEED_SMOOTHING_MM_S`] for the grid's speed
+/// step, rounded to an odd count of at least one.
+fn smoothing_points(grid: &Grid) -> usize {
+    let step = grid.speeds[1] - grid.speeds[0];
+    let points = ((SPEED_SMOOTHING_MM_S / step).round() as usize).max(1);
+    points | 1
+}
+
 /// Minimum, maximum and variance over the directions for every speed, and the metric built from
-/// them, each smoothed with a moving average of 15 speeds padded with its end values.
+/// them, each smoothed with a moving average over [`SPEED_SMOOTHING_MM_S`] padded with its end
+/// values. The grid needs at least two speeds.
 pub fn speed_powers(grid: &Grid) -> SpeedCurves {
+    speed_curves(grid, smoothing_points(grid))
+}
+
+/// [`speed_powers`] as Shake&Tune computes it: the average spans 15 grid points, so its width in
+/// mm/s depends on the speed step. For the tests that compare the numbers with its own; the app
+/// does not use it.
+pub fn speed_powers_as_reference(grid: &Grid) -> SpeedCurves {
+    speed_curves(grid, SPEED_SMOOTHING_POINTS_AS_REFERENCE)
+}
+
+fn speed_curves(grid: &Grid, width: usize) -> SpeedCurves {
     let columns = grid.speeds.len();
     let rows = grid.data.len() as f64;
     let column = |c: usize| grid.data.iter().map(move |row| row[c]);
@@ -291,10 +316,10 @@ pub fn speed_powers(grid: &Grid) -> SpeedCurves {
         .collect();
     let metric: Vec<f64> = max.iter().zip(&variance).map(|(m, v)| m * v).collect();
     SpeedCurves {
-        min: pad_and_smooth(&min),
-        max: pad_and_smooth(&max),
-        variance: pad_and_smooth(&variance),
-        metric: pad_and_smooth(&metric),
+        min: pad_and_smooth(&min, width),
+        max: pad_and_smooth(&max, width),
+        variance: pad_and_smooth(&variance, width),
+        metric: pad_and_smooth(&metric, width),
     }
 }
 

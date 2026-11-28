@@ -11,7 +11,7 @@ use wobblescope_core::vibrations::{
     EnergyByAngleSpeed, Kinematics, PsdByAngleSpeed, StepInput, VibrationsParams, Zone,
     analyze_chip, analyze_chip_as_reference, angle_powers, direction_speed_grid_as_reference,
     estimate_damping_above, filter_and_split_zones_as_reference, low_energy_zones_as_reference,
-    motor_profiles, speed_powers, step_psds, symmetry_as_reference,
+    motor_profiles, speed_powers_as_reference, step_psds, symmetry_as_reference,
 };
 
 parity_test! {
@@ -126,7 +126,7 @@ parity_test! {
 parity_test! {
     fn speed_curves_match() {
         for (name, fixture) in fixtures() {
-            let got = speed_powers(&grid(&fixture));
+            let got = speed_powers_as_reference(&grid(&fixture));
             assert_close(&format!("{name} min"), &got.min, &fixture.sp_min_energy);
             assert_close(&format!("{name} max"), &got.max, &fixture.sp_max_energy);
             assert_close(&format!("{name} variance"), &got.variance, &fixture.sp_variance_energy);

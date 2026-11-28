@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 use super::correct::{Measured, corrected_grid, corrected_grid_as_reference};
 use super::grid::{
     EnergyByAngleSpeed, Grid, Kinematics, Model, angle_powers, direction_speed_grid,
-    direction_speed_grid_as_reference, speed_powers, symmetry, symmetry_as_reference,
+    direction_speed_grid_as_reference, speed_powers, speed_powers_as_reference, symmetry,
+    symmetry_as_reference,
 };
 use super::motor::{PsdByAngleSpeed, motor_profiles, motor_profiles_by_angle};
 use super::steps::{StepInput, step_psds};
@@ -136,7 +137,11 @@ pub(crate) fn derive(grid: &Grid, kinematics: Kinematics, reference: bool) -> Vi
     debug_assert!(grid.speeds.len() >= 2, "callers check for two speeds");
     let main = kinematics.main_angles();
     let angle_energy = angle_powers(grid);
-    let curves = speed_powers(grid);
+    let curves = if reference {
+        speed_powers_as_reference(grid)
+    } else {
+        speed_powers(grid)
+    };
 
     // The window and the vicinity are a width in mm/s, so the speed increment of the run only
     // sets the resolution. Shake&Tune's counts of grid points are kept for the reference.
