@@ -259,6 +259,7 @@ pub struct SpeedCurves {
 /// Replicates the end values `width / 2` times on each side, then averages `width` points
 /// (`mode='valid'`). `width` is odd.
 fn pad_and_smooth(values: &[f64], width: usize) -> Vec<f64> {
+    debug_assert!(width % 2 == 1, "the average is centred on a point");
     let half = width / 2;
     let mut padded = vec![values[0]; half];
     padded.extend_from_slice(values);

@@ -12,7 +12,6 @@ const SAMPLES: usize = 1024;
 const TONE_HZ: f64 = 50.0;
 const HIGHEST: f64 = 160.0;
 
-/// The vibration energy every direction has at `speed`: a floor and three bumps.
 fn energy_at(speed: f64) -> f64 {
     let bump = |centre: f64, width: f64, height: f64| {
         height * (-((speed - centre) / width).powi(2) / 2.0).exp()
