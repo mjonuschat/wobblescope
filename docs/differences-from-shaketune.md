@@ -16,8 +16,9 @@ handle, or adds a check.
 
 ### Which version of Shake&Tune do you compare against?
 
-The version from 16 January 2026, [commit `354ee4b`](https://github.com/Frix-x/klippain-shaketune/commit/354ee4be6db218715239f7b9411c2c37fdea23dd). Later changes in Shake&Tune are not
-reflected here.
+The version from 16 January 2026,
+[commit `354ee4b`](https://github.com/Frix-x/klippain-shaketune/commit/354ee4be6db218715239f7b9411c2c37fdea23dd).
+Later changes in Shake&Tune are not reflected here.
 
 ### Why change anything?
 
@@ -36,7 +37,8 @@ not look at how tall they are. A belt with twice the vibration of the other can 
 even though that usually points to a worn belt, a loose belt or a weak motor.
 
 Wobblescope also compares how strong the two belts are. It looks for a stretch of at least
-30 Hz where the same belt is clearly stronger. If it finds one, the health score goes down. Belts within 25% of each other are treated as
+30 Hz where the same belt is clearly stronger. If it finds one, the health score goes down. Belts
+within 25% of each other are treated as
 matched, because two belts are never identical. The belt view shows what it found, for
 example "Belt B has a median of 2.0x belt A's power from 115 to 145 Hz".
 
@@ -104,33 +106,48 @@ recording with no signal at all is reported as flat.
 
 ### Where does the analysis stop?
 
-Wobblescope scales the analysis to the frequency range you tested. Shake&Tune stops at 200 Hz unless you change its config, which cuts off a printer that resonates higher.
+Wobblescope scales the analysis to the frequency range you tested. Shake&Tune stops at 200 Hz
+unless you change its config, which cuts off a printer that resonates higher.
 
 ### Why does the shaper search go above 150 Hz?
 
-Wobblescope searches for shapers up to the end of the frequency range you tested, if that is above 150 Hz. Shake&Tune stops at 150 Hz, so on a stiff printer the best shaper lands on 149.8 Hz and the real resonance is missed.
+Wobblescope searches for shapers up to the end of the frequency range you tested, if that is above
+150 Hz. Shake&Tune stops at 150 Hz, so on a stiff printer the best shaper lands on 149.8 Hz and
+the real resonance is missed.
 
 ### Why does my graph show more peaks than Shake&Tune's?
 
-Wobblescope smooths the spectrum less than Shake&Tune does, so it finds more weak peaks, mostly above 100 Hz. The thresholds are the same as Shake&Tune's: 5% of the strongest value for a marker and 12% for one that matters.
+Wobblescope smooths the spectrum less than Shake&Tune does, so it finds more weak peaks, mostly
+above 100 Hz. The thresholds are the same as Shake&Tune's: 5% of the strongest value for a marker
+and 12% for one that matters.
 
 ### Why does the result warn that the best shaper is at the edge of the range?
 
-Wobblescope warns when the recommended shaper is the highest frequency it tried, because the real resonance may be higher.
+Wobblescope warns when the recommended shaper is the highest frequency it tried, because the real
+resonance may be higher.
 
-### Why is my damping ratio higher than in Shake&Tune?
+### Why does my input shaper damping ratio differ from Shake&Tune's?
 
-The damping ratio comes from the width of the main resonance peak. Shake&Tune measures that width at 70% of the peak's height. Wobblescope measures it at 50%.
+The damping ratio comes from the width of the main resonance peak. Shake&Tune measures that width
+at 70% of the peak's height. Wobblescope measures it at 50%.
 
-Wobblescope also stops measuring the width where the spectrum turns up again, by at least a tenth of the main peak, towards a second peak. Shake&Tune measures both peaks as one wide one.
+Wobblescope also stops measuring the width where the spectrum turns up again, by at least a tenth
+of the main peak, towards a second peak. Shake&Tune measures both peaks as one wide one.
 
-For a lightly damped resonance the estimate can come out lower than Shake&Tune's. Wobblescope reads the width from a spectrum made with a longer window when it knows how fast the sweep moved and the sweep is slow enough, because the usual window broadens a narrow peak and makes the ratio look too high. A recording without a recorded sweep, such as an imported file, keeps the usual window.
+For a lightly damped resonance the estimate can come out lower than Shake&Tune's. Wobblescope
+reads the width from a spectrum made with a longer window when it knows how fast the sweep moved
+and the sweep is slow enough, because the usual window broadens a narrow peak and makes the ratio
+look too high. A recording without a recorded sweep, such as an imported file, keeps the usual
+window.
 
 The different ratio changes the shaper table and the `damping_ratio` lines in the config snippet.
 
 ### Why is a shaper in the table with a warning and no numbers?
 
-A shaper's formulas are only valid up to a damping ratio: 0.2 for 3hump_ei and 0.3 for 2hump_ei. A heavily damped resonance gives an estimated ratio above that. Wobblescope then leaves that shaper out of the search and lists it with a warning, instead of stopping the whole analysis. A ratio you enter yourself is not changed, so a shaper that cannot take it is still an error.
+A shaper's formulas are only valid up to a damping ratio: 0.2 for 3hump_ei and 0.3 for 2hump_ei. A
+heavily damped resonance gives an estimated ratio above that. Wobblescope then leaves that shaper
+out of the search and lists it with a warning, instead of stopping the whole analysis. A ratio you
+enter yourself is not changed, so a shaper that cannot take it is still an error.
 
 ## Axes map calibration
 
@@ -204,26 +221,26 @@ is shown as computed.
 Shake&Tune steps up from 2 mm/s and can stop short of your maximum. A maximum of 200 with a
 step of 5 ends at 197. Wobblescope always includes the maximum speed.
 
-### What happens when there is no quiet speed range?
+### What happens when there is no recommended speed range?
 
 Shake&Tune can finish a long test and then end with an error. Wobblescope reports that there
-is no low vibration speed range.
+is no recommended speed range.
 
-### Why do my recommended ranges end earlier than in Shake&Tune?
+### Why do my recommended speed and angle ranges end earlier than in Shake&Tune?
 
-Shake&Tune prints and draws each quiet range as if it reached one step beyond the last quiet speed
-or angle, except at the very end of the test, where it stops at the last one. Wobblescope uses the
-same rule everywhere: a range ends at its last quiet speed or angle, and its average covers the
-whole range. It also leaves out a range that covers only a single step, as one step alone is not a
+Shake&Tune prints and draws each range as if it reached one step beyond its last speed or angle,
+except at the very end of the test, where it stops at the last one. Wobblescope uses the same rule
+everywhere: a range ends at its last speed or angle, and its average covers the whole range. It
+also leaves out a range that covers only a single step, as one step alone is not a
 range you can aim for. Your ranges may therefore look slightly narrower, and a very short one may
 no longer be listed.
 
 ### Why is the motor resonance weighted differently?
 
 Shake&Tune combines the profiles of the two motor directions into one, weighting each by how much
-energy the printer shows at that angle. It reads the energy at the wrong angle. Wobblescope
-reads it at each motor's own angle. The resonance frequency stays the same on
-the recordings tested, and the damping ratio moves a little.
+energy the printer shows at that angle. But Shake&Tune reads that energy at the wrong angle.
+Wobblescope reads it at each motor's own angle. The resonance frequency stays the same on the
+recordings tested, and the damping ratio moves a little.
 
 ### Why do my speeds to avoid not change with the speed increment?
 
@@ -233,9 +250,14 @@ instead, so its list of speeds to avoid can change with the increment alone.
 
 ### Why is the motor resonance a lower frequency than the strongest vibration?
 
-Shake&Tune reports the strongest point of the motor profile as the resonance. When a stronger peak lies above the top of the analysed range, that point is only the slope of it, so the reported frequency sits at the edge of the range and changes whenever you change the maximum frequency, and it has no damping ratio. Wobblescope takes the strongest peak that falls away on both sides inside the range, and warns when the strongest point reaches the top of the range. If no peak falls away inside the range it shows the strongest point, as Shake&Tune does.
+Shake&Tune reports the strongest point of the motor profile as the resonance. When a stronger peak
+lies above the top of the analysed range, that point is only the slope of it, so the reported
+frequency sits at the edge of the range and changes whenever you change the maximum frequency, and
+it has no damping ratio. Wobblescope takes the strongest peak that falls away on both sides inside
+the range, and warns when the strongest point reaches the top of the range. If no peak falls away
+inside the range it shows the strongest point, as Shake&Tune does.
 
-### Why is the damping ratio lower than in Shake&Tune?
+### Why is the motor profile's damping ratio lower than in Shake&Tune?
 
 Shake&Tune smooths the motor profile over about 31 Hz before it measures the width of the
 resonance peak. That widens the peak, so the damping ratio comes out too high, and two nearby
@@ -271,11 +293,11 @@ Wobblescope raises a negative total to zero and leaves every other value as it i
 ### Why is a good angle range that crosses 0 degrees shown as one range?
 
 Shake&Tune counts 0 degrees and 360 degrees as two separate directions, even though they
-point the same way. A quiet stretch that crosses that point shows as two ranges, one at the
+point the same way. A good angle range that crosses that point shows as two ranges, one at the
 end of the circle and one at the start.
 
-Wobblescope counts each direction once. A quiet stretch that crosses 0 degrees shows as one
-range, for example "350 to 10 degrees". The angles in between are the quietest directions to
+Wobblescope counts each direction once. A good angle range that crosses 0 degrees shows as
+one range, for example "350 to 10 degrees". The angles in between are the quietest directions to
 move in, just as with any other good angle range.
 
 ### Can I measure more directions than the two motor directions?
