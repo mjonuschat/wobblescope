@@ -2,6 +2,11 @@ import { useCallback, useMemo, useSyncExternalStore } from "react";
 
 import type { Profile } from "@/lib/generated/Profile";
 import type { SourceChoice } from "@/lib/generated/SourceChoice";
+import {
+  readPreference as read,
+  subscribePreferences as subscribe,
+  writePreference as write,
+} from "@/lib/localPreference";
 
 export const PROFILES: readonly Profile[] = ["balanced", "performance", "rethonance"];
 
@@ -14,39 +19,6 @@ export function parseProfile(value: unknown): Profile {
 
 export function defaultChoice(profile: Profile): SourceChoice {
   return profile === "rethonance" ? "best_y" : "combined";
-}
-
-const listeners = new Set<() => void>();
-/** What a browser that refuses storage access (privacy mode) keeps until the page closes. */
-const fallback = new Map<string, string>();
-
-function read(key: string): string | null {
-  try {
-    return window.localStorage.getItem(key);
-  } catch {
-    return fallback.get(key) ?? null;
-  }
-}
-
-function write(key: string, value: string): void {
-  fallback.set(key, value);
-  try {
-    window.localStorage.setItem(key, value);
-  } catch {
-    // The browser blocks storage, so the choice is only kept in memory until the page closes.
-  }
-  for (const listener of listeners) listener();
-}
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  // Another tab changing a choice.
-  const onStorage = () => listener();
-  window.addEventListener("storage", onStorage);
-  return () => {
-    listeners.delete(listener);
-    window.removeEventListener("storage", onStorage);
-  };
 }
 
 export function setDefaultProfile(profile: Profile): void {

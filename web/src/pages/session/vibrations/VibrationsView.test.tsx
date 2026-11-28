@@ -72,6 +72,7 @@ const panel = (name: string) => screen.queryByRole("region", { name });
 
 beforeEach(() => {
   fake.vibrations.mockReset();
+  window.localStorage.clear();
 });
 
 describe("the vibrations view", () => {
@@ -272,5 +273,32 @@ describe("the vibrations view", () => {
     expect(screen.queryAllByRole("img")).toHaveLength(0);
     expect(screen.queryByRole("tab")).toBeNull();
     expect(fake.vibrations).not.toHaveBeenCalled();
+  });
+  it("opens_on_a_200_hz_range_and_asks_for_the_profile_up_to_it", async () => {
+    fake.vibrations.mockResolvedValue(analysis());
+    renderView();
+    await screen.findByRole("tab", { name: "ADXL345" });
+    expect(fake.vibrations).toHaveBeenCalledWith(expect.objectContaining({ maxFreq: 200 }), expect.anything());
+    expect(within(screen.getByRole("combobox", { name: "Frequency range" })).getByText("200 Hz")).toBeTruthy();
+  });
+
+  it("asks_again_for_a_new_range_and_keeps_the_picker_while_it_works", async () => {
+    fake.vibrations.mockResolvedValueOnce(analysis());
+    renderView();
+    await screen.findByRole("tab", { name: "ADXL345" });
+    fake.vibrations.mockReturnValueOnce(new Promise(() => {}));
+    fireEvent.click(screen.getByRole("combobox", { name: "Frequency range" }));
+    fireEvent.keyDown(await screen.findByRole("option", { name: "400 Hz" }), { key: "Enter" });
+    await screen.findByText("Profiling the vibrations…");
+    expect(fake.vibrations).toHaveBeenLastCalledWith(expect.objectContaining({ maxFreq: 400 }), expect.anything());
+    expect(within(screen.getByRole("combobox", { name: "Frequency range" })).getByText("400 Hz")).toBeTruthy();
+  });
+
+  it("has_no_picker_for_a_run_that_did_not_finish", async () => {
+    const meta = vibrationsMeta();
+    meta.outcome = { Failed: { reason: "emergency stop" } };
+    renderView(meta);
+    await screen.findByText(/did not finish/);
+    expect(screen.queryByRole("combobox", { name: "Frequency range" })).toBeNull();
   });
 });

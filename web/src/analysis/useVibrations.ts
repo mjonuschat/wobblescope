@@ -6,9 +6,6 @@ import type { SessionMeta } from "@/lib/generated/SessionMeta";
 
 import { type AnalysisClient, getAnalysisClient } from "./client";
 
-/** The highest frequency the profile keeps unless told otherwise, in Hz. */
-const DEFAULT_MAX_FREQ = 1000;
-
 /** How long a profile stays after nothing shows it. */
 const CACHE_MS = 5 * 60_000;
 
@@ -19,7 +16,7 @@ interface Args {
   /** `SessionDetail.meta`. The profile waits until it is there. */
   meta: SessionMeta | undefined;
   /** The profile keeps the frequencies up to this, in Hz. */
-  maxFreq?: number;
+  maxFreq: number;
   /** Let a chip that its health or coverage would exclude take part in the worst case. */
   includeExcluded: boolean;
   enabled: boolean;
@@ -31,7 +28,7 @@ export function useVibrations({
   sessionId,
   resultId,
   meta,
-  maxFreq = DEFAULT_MAX_FREQ,
+  maxFreq,
   includeExcluded,
   enabled,
   client = getAnalysisClient(),

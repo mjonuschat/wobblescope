@@ -8,6 +8,8 @@ import { chipLabel } from "@/lib/format";
 import type { SessionMeta } from "@/lib/generated/SessionMeta";
 
 import type { Header } from "../SessionResults";
+import { MaxFrequencyPicker } from "./MaxFrequencyPicker";
+import { setMaxFrequency, useMaxFrequency } from "./maxFrequency";
 import { VibrationsSummary } from "./VibrationsSummary";
 import { VibrationsView } from "./VibrationsView";
 import { vibrationsProgress } from "./vibrationsProgress";
@@ -38,7 +40,8 @@ export function VibrationsResults({ id, meta, header }: { id: string; meta: Sess
   const complete = meta.outcome === "Complete";
   const [selected, setSelected] = useState(ALL_CHIPS);
   const [includeExcluded, setIncludeExcluded] = useState(false);
-  const query = useVibrations({ sessionId: id, meta, includeExcluded, enabled: complete });
+  const maxFreq = useMaxFrequency();
+  const query = useVibrations({ sessionId: id, meta, maxFreq, includeExcluded, enabled: complete });
 
   if (!complete) {
     return (
@@ -78,6 +81,9 @@ export function VibrationsResults({ id, meta, header }: { id: string; meta: Sess
   return (
     <div className="space-y-4">
       {header(null, summary)}
+      <div className="flex justify-end">
+        <MaxFrequencyPicker value={maxFreq} onChange={setMaxFrequency} />
+      </div>
       {query.isPending ? (
         <Waiting>Profiling the vibrations…</Waiting>
       ) : query.isError ? (
@@ -91,6 +97,7 @@ export function VibrationsResults({ id, meta, header }: { id: string; meta: Sess
           chip={tab === ALL_CHIPS ? null : tab}
           kinematics={meta.vibrations_run?.kinematics ?? ""}
           angularStep={meta.vibrations_run?.angular_step ?? null}
+          maxFreq={maxFreq}
           onInclude={() => setIncludeExcluded(true)}
         />
       )}

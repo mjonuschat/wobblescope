@@ -37,9 +37,6 @@ const POLAR_HEIGHT = 440;
 /** The heatmap and its colour bar side by side need this much, or the bar covers the 330 degree labels. */
 const POLAR_HEATMAP_MIN_WIDTH = 460;
 
-/** The highest frequency of the motor profile in Hz. The analysis keeps the frequencies up to it. */
-export const MAX_FREQ = 1000;
-
 function ChartPanel({
   title,
   option,
@@ -134,11 +131,13 @@ function Charts({
   result,
   kinematics,
   angularStep,
+  maxFreq,
   name,
 }: {
   result: VibrationsResult;
   kinematics: string;
   angularStep: number | null;
+  maxFreq: number;
   name: string;
 }) {
   const theme = useChartTheme();
@@ -151,9 +150,9 @@ function Charts({
       speed: speedProfileOption(result, theme),
       angular: angularProfilesOption(result, kinematics, theme, preset, hasStep),
       heatmap: heatmapOption(result, theme),
-      motor: result.motor ? motorProfileOption(result.motor, MAX_FREQ, kinematics, theme) : null,
+      motor: result.motor ? motorProfileOption(result.motor, maxFreq, kinematics, theme) : null,
     }),
-    [result, kinematics, theme, preset, hasStep],
+    [result, kinematics, theme, preset, hasStep, maxFreq],
   );
   return (
     <>
@@ -241,6 +240,7 @@ export function VibrationsView({
   chip,
   kinematics,
   angularStep,
+  maxFreq,
   onInclude,
 }: {
   perChip: ChipVibrations[];
@@ -248,6 +248,7 @@ export function VibrationsView({
   chip: string | null;
   kinematics: string;
   angularStep: number | null;
+  maxFreq: number;
   onInclude: () => void;
 }) {
   if (chip === null) {
@@ -255,7 +256,13 @@ export function VibrationsView({
       <>
         <DataQuality chips={perChip} onInclude={onInclude} />
         {combined ? (
-          <Charts result={combined} kinematics={kinematics} angularStep={angularStep} name="all chips" />
+          <Charts
+            result={combined}
+            kinematics={kinematics}
+            angularStep={angularStep}
+            maxFreq={maxFreq}
+            name="all chips"
+          />
         ) : (
           <p role="status" className="text-sm">
             No chip qualifies for All chips.
@@ -270,7 +277,13 @@ export function VibrationsView({
     <>
       <DataQuality chips={[entry]} onInclude={onInclude} />
       {entry.result && (
-        <Charts result={entry.result} kinematics={kinematics} angularStep={angularStep} name={chipLabel(chip)} />
+        <Charts
+          result={entry.result}
+          kinematics={kinematics}
+          angularStep={angularStep}
+          maxFreq={maxFreq}
+          name={chipLabel(chip)}
+        />
       )}
     </>
   );
