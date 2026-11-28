@@ -3,9 +3,6 @@ import type { Axis } from "./Axis";
 import type { Pick } from "./Pick";
 import type { Unavailable } from "./Unavailable";
 
-/**
- * The selection for one axis.
- */
 export type AxisSelection = { axis: Axis, 
 /**
  * The chip that supplied the pick; `None` for Combined.

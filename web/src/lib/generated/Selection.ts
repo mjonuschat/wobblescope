@@ -3,9 +3,6 @@ import type { AxisSelection } from "./AxisSelection";
 import type { Profile } from "./Profile";
 import type { SourceChoice } from "./SourceChoice";
 
-/**
- * A profile's picks for both axes from one source.
- */
 export type Selection = { profile: Profile, choice: SourceChoice, 
 /**
  * The chip Best Y chose, when `choice` is `BestY` and one qualified.

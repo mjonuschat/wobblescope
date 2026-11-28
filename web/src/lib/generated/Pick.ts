@@ -3,11 +3,7 @@
 /**
  * One entry of the source recommendation's `all`.
  */
-export type Pick = { 
-/**
- * Shaper name.
- */
-name: string, 
+export type Pick = { name: string, 
 /**
  * Shaper frequency in Hz.
  */
