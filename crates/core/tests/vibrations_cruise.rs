@@ -5,12 +5,14 @@ mod common;
 
 use common::{parse_csv, unzstd};
 use wobblescope_core::samples::RawSamples;
-use wobblescope_core::vibrations::{
-    BIN_SECONDS, IDLE_FACTOR, MoveProfile, constant_speed_stretches,
-};
+use wobblescope_core::vibrations::{MoveProfile, constant_speed_stretches};
 
 const ACCEL: f64 = 3000.0;
 const TOLERANCE_S: f64 = 0.1;
+/// The least RMS of the last stretch against the idle level for a step with a clear cruise.
+const QUIET_RATIO: f64 = 2.5;
+/// Time after the deceleration that the tail check leaves for the vibration to settle.
+const SETTLE_S: f64 = 0.05;
 
 /// RMS of the mean-removed three-axis magnitude over a sample range.
 fn rms(samples: &RawSamples, from: usize, to: usize) -> f64 {
@@ -64,12 +66,7 @@ fn check(name: &str, bytes: &[u8], profile: MoveProfile, min_ratio: f64, before_
     common::log(&format!("{name}: last stretch is {ratio:.2} times idle"));
     assert!(ratio > min_ratio, "{name}: last stretch {ratio} times idle");
 
-    let pause = (n - last.end) as f64 / rate - profile.ramp_s;
-    common::log(&format!(
-        "{name}: pause after the last stretch {pause:.3} s"
-    ));
-    assert!((0.2..=0.45).contains(&pause), "{name}: pause {pause} s");
-    let settled = last.end + at(profile.ramp_s + BIN_SECONDS);
+    let settled = last.end + at(profile.ramp_s + SETTLE_S);
     let tail = rms(&samples, settled, n) / idle;
     assert!(tail <= 1.5, "{name}: tail is {tail} times idle");
 
@@ -112,7 +109,7 @@ fn speed_20_finds_both_strokes() {
             cruise_s: (36.0 - 400.0 / ACCEL) / 20.0,
             pause_s: 0.3,
         },
-        IDLE_FACTOR,
+        QUIET_RATIO,
         Before::Quieter,
     );
 }
@@ -128,7 +125,7 @@ fn speed_100_finds_both_strokes() {
             cruise_s: (100.0 - 10000.0 / ACCEL) / 100.0,
             pause_s: 0.3,
         },
-        IDLE_FACTOR,
+        QUIET_RATIO,
         Before::Quieter,
     );
 }
@@ -144,7 +141,7 @@ fn speed_200_finds_all_four_strokes() {
             cruise_s: (100.0 - 40000.0 / ACCEL) / 200.0,
             pause_s: 0.3,
         },
-        IDLE_FACTOR,
+        QUIET_RATIO,
         Before::Quieter,
     );
 }

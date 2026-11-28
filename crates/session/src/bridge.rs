@@ -8,8 +8,8 @@ use wobblescope_core::eligibility::{
     Coverage, DatasetDecision, DatasetInput, Decision, Health, select_eligible,
 };
 use wobblescope_core::vibrations::{
-    BIN_SECONDS, Grid, Kinematics, MeasuredCurve, StepInput, VibrationsParams, VibrationsResult,
-    analyze_chip, constant_speed_stretches, stretch_window, worst_case,
+    ANCHOR_MARGIN_SECONDS, Grid, Kinematics, MeasuredCurve, StepInput, VibrationsParams,
+    VibrationsResult, analyze_chip, constant_speed_stretches, stretch_window, worst_case,
 };
 
 use crate::SessionError;
@@ -540,7 +540,7 @@ where
     } in cut
     {
         let profile = run.move_profile(speed);
-        let shortest = ((profile.cruise_s - BIN_SECONDS) * rate) as usize;
+        let shortest = ((profile.cruise_s - ANCHOR_MARGIN_SECONDS) * rate) as usize;
         if stretch_window(rate, shortest).is_none() {
             left_out = true;
             continue;

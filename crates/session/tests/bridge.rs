@@ -769,7 +769,8 @@ mod vibrations {
     /// Quiet time before a step's first move, after its last move, and between steps. The gap is
     /// loud noise that must never reach an analysis.
     const LEAD_S: f64 = 0.3;
-    const PAUSE_S: f64 = 0.5;
+    /// The pause a capture leaves after the last stroke of a step.
+    const PAUSE_S: f64 = wobblescope_session::moves::STEP_PAUSE_SECONDS;
     const GAP_S: f64 = 1.0;
 
     /// What a synthetic recording is made of: the run and the chips' sample rate.

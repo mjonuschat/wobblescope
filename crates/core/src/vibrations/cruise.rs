@@ -6,16 +6,10 @@ use crate::error::CoreError;
 use crate::psd::usual_window;
 use crate::samples::RawSamples;
 
-pub const BIN_SECONDS: f64 = 0.05;
-/// Shortest time from the detected end of motion to the end of the recording that is believed.
-pub const PAUSE_MIN_SECONDS: f64 = 0.15;
-/// Longest time from the detected end of motion to the end of the recording that is believed.
-pub const PAUSE_MAX_SECONDS: f64 = 0.5;
-/// A bin counts as motion when its level exceeds this multiple of the idle level.
-pub const IDLE_FACTOR: f64 = 2.5;
-/// Bins at the end of the recording that estimate the idle level.
-const IDLE_BINS: usize = 6;
-const MIN_BINS: usize = 4;
+/// Room, in seconds, that the left-out decision keeps off each cruise for the anchor and the
+/// model. The anchor's measured spread on real steps is about 10 ms; the model's error is not
+/// measured.
+pub const ANCHOR_MARGIN_SECONDS: f64 = 0.05;
 
 /// The timing of the moves of one vibrations step.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -31,38 +25,17 @@ pub struct MoveProfile {
     pub pause_s: f64,
 }
 
-/// RMS of the mean-removed three-axis magnitude of each whole bin of `bin` samples.
-fn bin_levels(samples: &RawSamples, bin: usize) -> Vec<f64> {
-    (0..samples.len() / bin)
-        .map(|b| {
-            let range = b * bin..(b + 1) * bin;
-            let mean = |axis: &[f64]| axis[range.clone()].iter().sum::<f64>() / bin as f64;
-            let (mx, my, mz) = (mean(&samples.x), mean(&samples.y), mean(&samples.z));
-            let power: f64 = range
-                .map(|i| {
-                    (samples.x[i] - mx).powi(2)
-                        + (samples.y[i] - my).powi(2)
-                        + (samples.z[i] - mz).powi(2)
-                })
-                .sum();
-            (power / bin as f64).sqrt()
-        })
-        .collect()
-}
-
 /// The constant-speed stretch of each stroke of a step, as sample ranges in time order.
 ///
-/// The end of motion is the end of the last bin above [`IDLE_FACTOR`] times the idle level, the
-/// idle level being the mean of the middle two of the last six bins sorted (the pause after the
-/// last stroke). That end is believed when the recording stops between [`PAUSE_MIN_SECONDS`] and
-/// [`PAUSE_MAX_SECONDS`] after it. Otherwise, or when no bin is above the threshold (motion at or
-/// below the idle level, or a window cut right after the motion), the end of the last stroke is
-/// `profile.pause_s` before the end of the recording, as the step ends with that pause. The
-/// strokes are laid out backwards from there, so a positioning move before them does not matter.
-/// A profile without constant speed gives no ranges.
+/// Every step of a capture ends with the same pause after its last stroke, and the recording ends
+/// with the pause, so the end of the last stroke is `profile.pause_s` before the end of the
+/// recording. The strokes are laid out backwards from there, so a positioning move before them,
+/// or quiet motion at low speed, does not matter. On real steps the end of motion lies 0.29 s
+/// (spread about 10 ms) before the recording ends. A profile without constant speed gives no
+/// ranges, and a stroke that does not fit in the recording gives a shorter list.
 ///
 /// # Errors
-/// [`CoreError::TooFewSamples`] when the recording is shorter than four bins and
+/// [`CoreError::TooFewSamples`] when the recording has fewer than two samples and
 /// [`CoreError::InvalidTimestamps`] when it spans no time.
 pub fn constant_speed_stretches(
     samples: &RawSamples,
@@ -76,39 +49,17 @@ pub fn constant_speed_stretches(
     if count < 2 {
         return Err(CoreError::TooFewSamples {
             have: count,
-            need: MIN_BINS,
+            need: 2,
         });
     }
     if span.is_nan() || span <= 0.0 {
         return Err(CoreError::InvalidTimestamps);
     }
-    let rate = (count - 1) as f64 / span;
-    let bin = ((BIN_SECONDS * rate).round() as usize).max(1);
-    if count < MIN_BINS * bin {
-        return Err(CoreError::TooFewSamples {
-            have: count,
-            need: MIN_BINS * bin,
-        });
-    }
-    let levels = bin_levels(samples, bin);
-
-    let mut tail: Vec<f64> = levels[levels.len().saturating_sub(IDLE_BINS)..].to_vec();
-    tail.sort_by(f64::total_cmp);
-    let idle = (tail[tail.len() / 2 - 1] + tail[tail.len() / 2]) / 2.0;
     if profile.cruise_s <= 0.0 {
         return Ok(Vec::new());
     }
-
-    let fallback = count as f64 - profile.pause_s * rate;
-    let end = levels
-        .iter()
-        .rposition(|&level| level > IDLE_FACTOR * idle)
-        .map(|last_moving| ((last_moving + 1) * bin) as f64)
-        .filter(|end| {
-            let pause = (count as f64 - end) / rate;
-            (PAUSE_MIN_SECONDS..=PAUSE_MAX_SECONDS).contains(&pause)
-        })
-        .unwrap_or(fallback);
+    let rate = (count - 1) as f64 / span;
+    let end = count as f64 - profile.pause_s * rate;
     let stroke = (2.0 * profile.ramp_s + profile.cruise_s) * rate;
     let to_index = |position: f64| position.round().clamp(0.0, count as f64) as usize;
     Ok((0..profile.moves)
@@ -264,7 +215,7 @@ mod tests {
     }
 
     #[test]
-    fn no_motion_falls_back_to_the_end_of_the_recording() {
+    fn the_stretches_are_placed_from_the_end_of_the_recording() {
         let samples = recording(&[idle(6.0)]);
         let ranges = constant_speed_stretches(&samples, &TWO_STROKES).unwrap();
         assert_eq!(ranges.len(), 2);
@@ -273,38 +224,6 @@ mod tests {
         assert!((ranges[1].end as f64 - expected).abs() <= 1.0, "{ranges:?}");
         for range in &ranges {
             assert!((range.len() as f64 - 0.9 * RATE).abs() <= 1.0, "{range:?}");
-        }
-    }
-
-    #[test]
-    fn a_pause_far_from_the_expected_one_uses_the_fallback() {
-        let (mut samples, _) = step(0.0, &TWO_STROKES);
-        let extra = recording(&[idle(0.7)]);
-        let offset = samples.len();
-        for i in 0..extra.len() {
-            samples.t.push((offset + i) as f64 / RATE);
-            samples.x.push(extra.x[i]);
-            samples.y.push(extra.y[i]);
-            samples.z.push(extra.z[i]);
-        }
-        let ranges = constant_speed_stretches(&samples, &TWO_STROKES).unwrap();
-        let expected = samples.len() as f64 - 0.35 * RATE;
-        assert!(
-            (ranges[1].end as f64 - expected).abs() <= 1.0,
-            "{ranges:?} against {expected}"
-        );
-    }
-
-    #[test]
-    fn a_pause_near_the_expected_one_keeps_the_detected_end() {
-        let (samples, cruises) = step(0.0, &TWO_STROKES);
-        let ranges = constant_speed_stretches(&samples, &TWO_STROKES).unwrap();
-        for (range, (from, to)) in ranges.iter().zip(&cruises) {
-            assert!(
-                (range.start as f64 / RATE - from).abs() <= 0.06,
-                "{range:?}"
-            );
-            assert!((range.end as f64 / RATE - to).abs() <= 0.06, "{range:?}");
         }
     }
 
@@ -322,8 +241,6 @@ mod tests {
         );
     }
 
-    /// A window that ends after about one idle bin has mostly motion bins in its last six, so no
-    /// bin clears the threshold: the stretches come from the end of the recording instead.
     #[test]
     fn a_recording_shorter_than_the_pause_and_a_stroke_gives_fewer_ranges_not_a_panic() {
         let profile = MoveProfile {
@@ -343,23 +260,8 @@ mod tests {
     }
 
     #[test]
-    fn a_truncated_tail_is_placed_by_the_end_of_the_recording() {
-        let (full, cruises) = step(0.0, &TWO_STROKES);
-        let mut cut = full;
-        let keep = ((cruises[1].1 + 0.05 + 0.05) * RATE) as usize;
-        cut.t.truncate(keep);
-        cut.x.truncate(keep);
-        cut.y.truncate(keep);
-        cut.z.truncate(keep);
-        let ranges = constant_speed_stretches(&cut, &TWO_STROKES).unwrap();
-        assert_eq!(ranges.len(), 2);
-        let expected = keep as f64 - 0.35 * RATE;
-        assert!((ranges[1].end as f64 - expected).abs() <= 1.0, "{ranges:?}");
-    }
-
-    #[test]
-    fn a_recording_shorter_than_four_bins_is_too_short() {
-        let samples = recording(&[idle(0.1)]);
+    fn a_recording_of_one_sample_is_too_short() {
+        let samples = recording(&[idle(1.0 / RATE)]);
         assert!(matches!(
             constant_speed_stretches(&samples, &TWO_STROKES),
             Err(CoreError::TooFewSamples { .. })
