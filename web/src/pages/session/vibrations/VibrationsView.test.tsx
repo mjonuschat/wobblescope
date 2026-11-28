@@ -274,6 +274,7 @@ describe("the vibrations view", () => {
     expect(screen.queryByRole("tab")).toBeNull();
     expect(fake.vibrations).not.toHaveBeenCalled();
   });
+
   it("opens_on_a_200_hz_range_and_asks_for_the_profile_up_to_it", async () => {
     fake.vibrations.mockResolvedValue(analysis());
     renderView();

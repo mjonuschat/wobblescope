@@ -15,7 +15,7 @@ export function writePreference(key: string, value: string): void {
   try {
     window.localStorage.setItem(key, value);
   } catch {
-    // The browser blocks storage, so the choice is only kept in memory until the page closes.
+    // The browser blocks storage, so only the copy in memory above has it.
   }
   for (const listener of listeners) listener();
 }
