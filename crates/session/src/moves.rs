@@ -19,6 +19,7 @@ pub fn length_multiplier(speed: f64) -> f64 {
     }
 }
 
+/// How many times the stroke is run back and forth at `speed`.
 #[must_use]
 pub fn repeats(speed: f64) -> u32 {
     if speed < 150.0 {

@@ -1403,6 +1403,20 @@ mod vibrations {
             }
             let out = analyze_vibrations(&meta, 200.0, false, loader(&files)).unwrap();
             assert_eq!(out.per_chip[0].failure, None);
+
+            let setup = setup();
+            let angle = meta.segments[1].axis.degrees().unwrap();
+            let inputs = vibrations_inputs(&meta, "a", loader(&files)).unwrap();
+            let idle_step = inputs
+                .steps
+                .iter()
+                .find(|s| s.angle == angle && s.speed == timing.speed)
+                .unwrap();
+            let profile = setup.run.move_profile(idle_step.speed);
+            assert_eq!(idle_step.stretches.len(), profile.moves as usize);
+            let last = idle_step.stretches.last().unwrap();
+            let pause = (idle_step.samples.len() - last.end) as f64 / setup.rate - profile.ramp_s;
+            assert!((pause - profile.pause_s).abs() < 0.02, "pause {pause}");
         }
     }
 

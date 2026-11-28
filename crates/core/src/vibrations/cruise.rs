@@ -325,6 +325,24 @@ mod tests {
     /// A window that ends after about one idle bin has mostly motion bins in its last six, so no
     /// bin clears the threshold: the stretches come from the end of the recording instead.
     #[test]
+    fn a_recording_shorter_than_the_pause_and_a_stroke_gives_fewer_ranges_not_a_panic() {
+        let profile = MoveProfile {
+            moves: 4,
+            ramp_s: 0.05,
+            cruise_s: 0.9,
+            pause_s: 0.3,
+        };
+        let samples = recording(&[idle(2.0)]);
+        let ranges = constant_speed_stretches(&samples, &profile).unwrap();
+        assert!(ranges.len() < 4, "{ranges:?}");
+        assert!(
+            ranges
+                .iter()
+                .all(|r| r.end <= samples.len() && !r.is_empty())
+        );
+    }
+
+    #[test]
     fn a_truncated_tail_is_placed_by_the_end_of_the_recording() {
         let (full, cruises) = step(0.0, &TWO_STROKES);
         let mut cut = full;

@@ -25,10 +25,18 @@ fn rms(samples: &RawSamples, from: usize, to: usize) -> f64 {
     (power / n).sqrt()
 }
 
-/// `min_ratio` is the least RMS of the last stretch against the idle level. `quiet_cruise` is
-/// true where the cruise is quieter than the positioning move that ends where the first stretch
-/// starts (speed 2), so the half second before the stretch is not expected to be quieter.
-fn check(name: &str, bytes: &[u8], profile: MoveProfile, min_ratio: f64, quiet_cruise: bool) {
+/// What the half second before the first stretch is expected to be, against the stretch itself.
+#[derive(Clone, Copy)]
+enum Before {
+    /// Quieter: the stretch starts after the ramp of the first stroke.
+    Quieter,
+    /// Louder: the cruise is quieter than the positioning move that ends where the stretch starts
+    /// (speed 2).
+    Louder,
+}
+
+/// `min_ratio` is the least RMS of the last stretch against the idle level.
+fn check(name: &str, bytes: &[u8], profile: MoveProfile, min_ratio: f64, before_it: Before) {
     let samples = parse_csv(&unzstd(bytes));
     let rate = (samples.len() - 1) as f64 / (samples.t[samples.len() - 1] - samples.t[0]);
     let n = samples.len();
@@ -71,8 +79,9 @@ fn check(name: &str, bytes: &[u8], profile: MoveProfile, min_ratio: f64, quiet_c
         "{name}: first stretch starts at {:.3} s, 0.5 s before it {before:.1}, inside {inside:.1}",
         first.start as f64 / rate
     ));
-    if !quiet_cruise {
-        assert!(before <= inside, "{name}: before {before}, inside {inside}");
+    match before_it {
+        Before::Quieter => assert!(before <= inside, "{name}: before {before}, inside {inside}"),
+        Before::Louder => assert!(before > inside, "{name}: before {before}, inside {inside}"),
     }
 }
 
@@ -88,7 +97,7 @@ fn speed_2_holds_its_long_positioning_move_apart() {
             pause_s: 0.3,
         },
         1.5,
-        true,
+        Before::Louder,
     );
 }
 
@@ -104,7 +113,7 @@ fn speed_20_finds_both_strokes() {
             pause_s: 0.3,
         },
         IDLE_FACTOR,
-        false,
+        Before::Quieter,
     );
 }
 
@@ -120,7 +129,7 @@ fn speed_100_finds_both_strokes() {
             pause_s: 0.3,
         },
         IDLE_FACTOR,
-        false,
+        Before::Quieter,
     );
 }
 
@@ -136,6 +145,6 @@ fn speed_200_finds_all_four_strokes() {
             pause_s: 0.3,
         },
         IDLE_FACTOR,
-        false,
+        Before::Quieter,
     );
 }
