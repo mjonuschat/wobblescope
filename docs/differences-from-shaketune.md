@@ -1,9 +1,8 @@
 # How Wobblescope differs from Shake&Tune
 
-Wobblescope builds on Shake&Tune. It started as a careful copy of its analysis, and its
-numbers are checked against Shake&Tune's own code on the same recordings. For most results the
-two agree. This page lists the few places where Wobblescope deliberately does something
-different, and why.
+Wobblescope builds on Shake&Tune, and its numbers are checked against Shake&Tune's own code on
+the same recordings. For most results the two agree. This page lists the few places where
+Wobblescope deliberately does something different, and why.
 
 If you compare a result with Shake&Tune and the numbers differ, look here first.
 
@@ -36,9 +35,8 @@ Shake&Tune's similarity score checks whether the two belt curves have the same s
 not look at how tall they are. A belt with twice the vibration of the other can still score 99%,
 even though that usually points to a worn belt, a loose belt or a weak motor.
 
-Wobblescope also compares how strong the two belts are. It slides across the tested range in
-10 Hz steps and looks for a stretch of at least 30 Hz where the same belt is clearly stronger.
-If it finds one, the health score goes down. Belts within 25% of each other are treated as
+Wobblescope also compares how strong the two belts are. It looks for a stretch of at least
+30 Hz where the same belt is clearly stronger. If it finds one, the health score goes down. Belts within 25% of each other are treated as
 matched, because two belts are never identical. The belt view shows what it found, for
 example "Belt B has a median of 2.0x belt A's power from 115 to 145 Hz".
 
@@ -100,10 +98,9 @@ lowest peak. Wobblescope sorts them by frequency, so the table and the graph rea
 
 ### Why does my spectrogram not fail on a recording with silent stretches?
 
-The spectrogram uses a log colour scale. Shake&Tune cannot draw it if the quietest part
-of the recording is exactly zero, which happens with a dead sensor or long still periods.
-Wobblescope picks the smallest non-zero value instead. A recording with no signal at all is
-reported as flat.
+Shake&Tune cannot draw the spectrogram if the quietest part of the recording is exactly zero,
+as with a dead sensor or long still periods. Wobblescope skips the zeros and draws it. A
+recording with no signal at all is reported as flat.
 
 ### Where does the analysis stop?
 
@@ -123,7 +120,7 @@ Wobblescope warns when the recommended shaper is the highest frequency it tried,
 
 ### Why is my damping ratio higher than in Shake&Tune?
 
-The damping ratio is estimated from the width of the main resonance peak. Shake&Tune measures the width where the spectrum has fallen to the peak divided by the square root of two. Wobblescope measures it at half the peak instead.
+The damping ratio comes from the width of the main resonance peak. Shake&Tune measures that width at 70% of the peak's height. Wobblescope measures it at 50%.
 
 Wobblescope also stops measuring the width where the spectrum turns up again, by at least a tenth of the main peak, towards a second peak. Shake&Tune measures both peaks as one wide one.
 
@@ -181,30 +178,24 @@ fitted in a way that does not match how it is wired.
 
 ### Why does the noise verdict say "Fine" when Shake&Tune says "High"?
 
-Shake&Tune judges the noise against fixed limits, 350 and 700 mm/s², for the figure it prints. Its
-warning about noise uses another limit, 30% of the acceleration you tested at, so on one run the
-two can disagree: at 1500 mm/s² a noise of 400 is called high in the figure and passes the check.
-Wobblescope uses the warning's limit for both. The noise is "Fine" up to 30% of the test
-acceleration, "High" up to 60% and "Too high" beyond.
+Shake&Tune uses two different limits for noise, so its figure and its warning can disagree: at
+1500 mm/s² a noise of 400 is called high in the figure and passes the warning. Wobblescope uses
+the warning's limit for both. The noise is "Fine" up to 30% of the test acceleration, "High" up
+to 60% and "Too high" beyond.
 
 ### Why does my axes map read cleaner than in Shake&Tune?
 
-An accelerometer does not read the same at rest before and after a move. The toolhead settles at a
-slightly different tilt, and on a reading of 1 g that is tens of mm/s². Shake&Tune reads the whole
-segment against one resting reading, so a small shift at rest can look as large as the move itself
-and change which axis, and which sign, the move is read as. Wobblescope measures the resting
-reading before the move and after it separately, and uses only the move and a short stretch around
-it. Where a segment has no rest before the move, it is read as Shake&Tune reads it.
+The toolhead settles at a slightly different tilt after a move, so the sensor's resting reading
+shifts. Shake&Tune uses one resting reading for the whole move, so that shift can change which
+axis, and which sign, the move is read as. Wobblescope measures the resting reading before and
+after the move separately. Where there is no rest before the move, it reads it as Shake&Tune does.
 
 ### Why is my Z axis taken from gravity?
 
-The Z move is slow, so its velocity is as small as the error in the baseline, and on a printer whose
-bed moves Z a toolhead chip feels almost nothing. Shake&Tune reads Z from that move all the same and
-can end with the same chip axis twice. Wobblescope checks which chip axis points up. If the X and
-Y moves are read with confidence and fit that axis, and the Z move is not confident or agrees, Z is
-taken from it and shown as computed, as when Z is worked out from the other two. A Z move that is
-confident on another axis, a chip that reads gravity downwards and a mirrored chip are left to the Z
-move.
+On a printer whose bed moves in Z, the toolhead sensor barely feels the Z move. Shake&Tune reads
+Z from that move anyway, and can end up with the same chip axis twice. Wobblescope takes Z from
+gravity instead, when the X and Y moves agree with it and the Z move doesn't contradict it. That Z
+is shown as computed.
 
 ## Vibrations profile
 
@@ -230,16 +221,15 @@ no longer be listed.
 ### Why is the motor resonance weighted differently?
 
 Shake&Tune combines the profiles of the two motor directions into one, weighting each by how much
-energy the printer shows at that angle. A lookup mistake makes it read the energy at the wrong
-angle. Wobblescope reads it at each motor's own angle. The resonance frequency stays the same on
+energy the printer shows at that angle. It reads the energy at the wrong angle. Wobblescope
+reads it at each motor's own angle. The resonance frequency stays the same on
 the recordings tested, and the damping ratio moves a little.
 
 ### Why do my speeds to avoid not change with the speed increment?
 
-Wobblescope smooths the speed curves and looks for vibration peaks over a fixed width in mm/s,
-so a finer or coarser speed increment only sets how finely the speeds are sampled. Shake&Tune
-uses a fixed number of grid points for both, so its list of speeds to avoid can change with the
-increment alone.
+Wobblescope smooths the speed curves and looks for peaks over a fixed width in mm/s, so the
+speed increment only sets how finely speeds are sampled. Shake&Tune uses a fixed number of points
+instead, so its list of speeds to avoid can change with the increment alone.
 
 ### Why is the motor resonance a lower frequency than the strongest vibration?
 
@@ -248,12 +238,9 @@ Shake&Tune reports the strongest point of the motor profile as the resonance. Wh
 ### Why is the damping ratio lower than in Shake&Tune?
 
 Shake&Tune smooths the motor profile over about 31 Hz before it measures the width of the
-resonance peak. That smoothing widens the peak, so the damping ratio comes out too high, and
-it can blend two nearby modes into one. It also pulls the ends of the profile down towards
-zero. Wobblescope uses much less smoothing and repeats the end values instead of padding with
-zeros, so the peak keeps its width and the ends stay put. Expect a lower damping ratio, and a
-resonance frequency that can sit a few hertz away from the one Shake&Tune reports for the same
-data when two modes were blended.
+resonance peak. That widens the peak, so the damping ratio comes out too high, and two nearby
+peaks can blend into one. Wobblescope smooths much less. Expect a lower damping ratio, and
+sometimes a resonance a few hertz away from Shake&Tune's.
 
 ### Why is the vibrations energy lower than Shake&Tune's at high speeds?
 
