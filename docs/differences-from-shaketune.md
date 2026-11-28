@@ -232,6 +232,12 @@ energy the printer shows at that angle. A lookup mistake makes it read the energ
 angle. Wobblescope reads it at each motor's own angle. The resonance frequency stays the same on
 the recordings tested, and the damping ratio moves a little.
 
+### Why do my speeds to avoid not change with the speed increment?
+
+Wobblescope looks for vibration peaks over a fixed width in mm/s, so a finer or coarser speed
+increment only sets how finely the speeds are sampled. Shake&Tune uses a fixed number of grid
+points, so its list of speeds to avoid can change with the increment alone.
+
 ### Why is the vibrations energy lower than Shake&Tune's at high speeds?
 
 Shake&Tune records each speed from the start of the run to the end of its moves and uses
