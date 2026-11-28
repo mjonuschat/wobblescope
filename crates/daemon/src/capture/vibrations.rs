@@ -280,28 +280,24 @@ pub fn plan_vibrations(
         if speed >= 100.0 {
             let profile = run.move_profile_for(speed, Some(stroke));
 
-            // Check worst case across all chips
+            // The worst class over the chips decides: a speed one chip cannot analyse is
+            // skipped, whatever the others get.
             let mut is_full = true;
-            let mut fits_some = false;
+            let mut is_skipped = false;
             for &rate in chip_rates {
                 let rate = rate.unwrap_or(UNKNOWN_RATE_HZ);
                 let samples = ((profile.cruise_s - ANCHOR_MARGIN_SECONDS) * rate) as usize;
                 let result = stretch_window(rate, samples);
                 if let Some(window) = full_window_seconds(rate) {
-                    let usual = (window * rate) as usize;
-                    if result != Some(usual) {
-                        is_full = false;
-                    }
-                    if result.is_some() {
-                        fits_some = true;
-                    }
+                    is_skipped |= result.is_none();
+                    is_full &= result == Some((window * rate).round() as usize);
                 }
             }
 
-            if !is_full && fits_some {
-                half_window_speeds.push(speed);
-            } else if !is_full && !fits_some {
+            if is_skipped {
                 skipped_speeds.push(speed);
+            } else if !is_full {
+                half_window_speeds.push(speed);
             }
         }
     }
@@ -1033,6 +1029,43 @@ mod tests {
         assert!((stroke - limit).abs() < 1e-9, "{stroke} vs {limit}");
         // The speed should be listed as half-window or skipped
         assert!(plan.half_window_speeds.contains(&200.0) || plan.skipped_speeds.contains(&200.0));
+    }
+
+    #[test]
+    fn the_worst_class_over_the_chips_decides() {
+        let mut r = request();
+        r.size = Some(50.0);
+        r.max_speed = Some(200.0);
+        r.accel = Some(3000.0);
+        let mut p = printer(Some("corexy"));
+        // A 73 mm bed limits the diagonal stroke to about 103 mm: a cruise of 0.45 s, so a
+        // 3200 Hz chip gets half a window and a 2050 Hz chip (a 2048-sample window) none.
+        p.axis_limits = Some(crate::moonraker::settings::AxisLimits {
+            x: Limits {
+                min: 0.0,
+                max: 73.0,
+            },
+            y: Limits {
+                min: 0.0,
+                max: 73.0,
+            },
+            z: Limits {
+                min: 0.0,
+                max: 250.0,
+            },
+        });
+        let alone = plan_vibrations(&r, &p, 600, &[Some(3200.0)])
+            .unwrap()
+            .vibrations
+            .unwrap();
+        assert!(alone.half_window_speeds.contains(&200.0));
+        assert!(!alone.skipped_speeds.contains(&200.0));
+        let both = plan_vibrations(&r, &p, 600, &[Some(3200.0), Some(2050.0)])
+            .unwrap()
+            .vibrations
+            .unwrap();
+        assert!(both.skipped_speeds.contains(&200.0), "{both:?}");
+        assert!(!both.half_window_speeds.contains(&200.0));
     }
 
     #[test]
