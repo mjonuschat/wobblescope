@@ -197,6 +197,28 @@ async fn step_windows_do_not_overlap_and_lie_inside_the_segment_window() {
 }
 
 #[tokio::test]
+async fn a_vibrations_session_records_each_steps_stroke() {
+    let rig = vibrations_rig(true).await;
+    let plan = plan();
+    let finished = run(&rig, &plan).await;
+    assert_eq!(finished.outcome, FinishedOutcome::Complete, "{finished:?}");
+    let meta = meta_of(&rig, &finished);
+    let vibrations = plan.vibrations.as_ref().unwrap();
+    for segment in &meta.segments {
+        for step in &segment.steps {
+            let expected = wobblescope::capture::vibrations::stroke_length(vibrations, step.speed);
+            assert_eq!(
+                step.stroke_mm,
+                Some(expected),
+                "step at {} mm/s should record stroke {} mm",
+                step.speed,
+                expected
+            );
+        }
+    }
+}
+
+#[tokio::test]
 async fn a_stop_in_the_second_angle_keeps_the_first_and_the_finished_steps_of_the_second() {
     let rig = vibrations_rig(true).await;
     let slot = rig.slot.clone();

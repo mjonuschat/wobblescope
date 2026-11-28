@@ -71,6 +71,48 @@ pub fn initial(
         .vibrations
         .as_ref()
         .filter(|v| v.run.angular_step.is_some());
+
+    // Build notes for vibrations plans with half-window or skipped speeds.
+    let mut notes = Vec::new();
+    if let Some(vibrations) = &plan.vibrations {
+        if !vibrations.half_window_speeds.is_empty() {
+            let speeds_str = vibrations
+                .half_window_speeds
+                .iter()
+                .map(|&s| {
+                    if s.fract() == 0.0 {
+                        format!("{}", s as i32)
+                    } else {
+                        format!("{}", s)
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            notes.push(format!(
+                "The stroke is too short for a full analysis window, so these speeds use half a window: {} mm/s",
+                speeds_str
+            ));
+        }
+        if !vibrations.skipped_speeds.is_empty() {
+            let speeds_str = vibrations
+                .skipped_speeds
+                .iter()
+                .map(|&s| {
+                    if s.fract() == 0.0 {
+                        format!("{}", s as i32)
+                    } else {
+                        format!("{}", s)
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            notes.push(format!(
+                "The stroke is too short to analyse these speeds: {} mm/s",
+                speeds_str
+            ));
+        }
+    }
+
     SessionMeta {
         format_version: if stepped.is_some() {
             FORMAT_VERSION_ANGLE
@@ -87,7 +129,7 @@ pub fn initial(
         settings: swept.then(|| plan.sweep_settings()),
         printer,
         outcome: Outcome::Complete,
-        notes: Vec::new(),
+        notes,
         probe_points: plan
             .points
             .iter()
@@ -132,6 +174,135 @@ pub fn apply_summaries(meta: &mut SessionMeta, summaries: &[ChipSummary]) {
         }
         if let Some(note) = undersampled_note(chip.nominal_rate_hz, chip.observed_rate_hz) {
             chip.health_notes.push(note);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::capture::vibrations::{VibrationsRequest, plan_vibrations};
+    use crate::moonraker::chips::ChipType;
+    use crate::moonraker::settings::{PrinterSettings, parse_settings};
+
+    fn test_printer(bed_size: f64) -> PrinterSettings {
+        let mut printer = parse_settings(
+            &serde_json::json!({
+                "status": {
+                    "configfile": {
+                        "settings": {
+                            "printer": {"kinematics": "corexy"},
+                            "stepper_x": {"position_min": "0", "position_max": bed_size.to_string()},
+                            "stepper_y": {"position_min": "0", "position_max": bed_size.to_string()},
+                            "input_shaper": {"shaper_type_x": "mzv"}
+                        }
+                    },
+                    "toolhead": {
+                        "axis_minimum": [0.0, 0.0, 0.0, 0.0],
+                        "axis_maximum": [bed_size, bed_size, 250.0, 250.0]
+                    }
+                }
+            }),
+            &serde_json::json!({}),
+        )
+        .unwrap();
+        printer.input_shaper_configured = true;
+        printer
+    }
+
+    #[test]
+    fn short_bed_notes_list_the_speeds() {
+        // A 60mm bed makes high speeds (200 mm/s) too short to analyze.
+        let printer = test_printer(60.0);
+        let request = VibrationsRequest {
+            chips: vec!["adxl345".to_owned()],
+            size: Some(50.0),
+            z_height: None,
+            min_speed: None,
+            max_speed: Some(200.0),
+            speed_increment: Some(2.0),
+            accel: Some(3000.0),
+            travel_speed: Some(120.0),
+            angular_step: None,
+        };
+        let plan = plan_vibrations(&request, &printer, 600, &[Some(3200.0)]).unwrap();
+        let vibrations = plan.vibrations.as_ref().unwrap();
+
+        // Verify that this plan actually has half-window and skipped speeds.
+        assert!(
+            !vibrations.half_window_speeds.is_empty() || !vibrations.skipped_speeds.is_empty(),
+            "Test setup should produce half-window or skipped speeds, got half: {:?}, skipped: {:?}",
+            vibrations.half_window_speeds,
+            vibrations.skipped_speeds
+        );
+
+        let chips = vec![ChipFacts {
+            section: "adxl345".to_owned(),
+            chip_type: ChipType::Adxl345,
+            nominal_rate_hz: Some(3200.0),
+            observed_rate_hz: 3200.0,
+            axes_map: None,
+            mcu: None,
+        }];
+
+        let meta = initial(&plan, "test-id", "2024-01-01T00:00:00Z", &chips, None);
+
+        let has_half = !vibrations.half_window_speeds.is_empty();
+        let has_skipped = !vibrations.skipped_speeds.is_empty();
+        let expected_notes = usize::from(has_half) + usize::from(has_skipped);
+
+        assert_eq!(
+            meta.notes.len(),
+            expected_notes,
+            "Expected {} note(s), got {}: {:?}",
+            expected_notes,
+            meta.notes.len(),
+            meta.notes
+        );
+
+        if has_half {
+            let half_note = meta.notes.iter().find(|n| n.contains("half"));
+            assert!(
+                half_note.is_some(),
+                "Expected a note about half-window speeds"
+            );
+            for &speed in &vibrations.half_window_speeds {
+                let speed_str = if speed.fract() == 0.0 {
+                    format!("{}", speed as i32)
+                } else {
+                    format!("{}", speed)
+                };
+                assert!(
+                    half_note.unwrap().contains(&speed_str),
+                    "Note should list speed {}: {}",
+                    speed,
+                    half_note.unwrap()
+                );
+            }
+        }
+
+        if has_skipped {
+            let skipped_note = meta
+                .notes
+                .iter()
+                .find(|n| n.contains("analyse") || n.contains("skip"));
+            assert!(
+                skipped_note.is_some(),
+                "Expected a note about skipped speeds"
+            );
+            for &speed in &vibrations.skipped_speeds {
+                let speed_str = if speed.fract() == 0.0 {
+                    format!("{}", speed as i32)
+                } else {
+                    format!("{}", speed)
+                };
+                assert!(
+                    skipped_note.unwrap().contains(&speed_str),
+                    "Note should list speed {}: {}",
+                    speed,
+                    skipped_note.unwrap()
+                );
+            }
         }
     }
 }

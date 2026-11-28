@@ -10,7 +10,7 @@ use wobblescope_session::meta::{StepMeta, TimeWindow};
 use super::{Current, Failure, Run, SWEEP_TIMEOUT_MARGIN_SECONDS, SegmentOutcome};
 use crate::capture::live::Phase;
 use crate::capture::position::{window_end, window_start_plain};
-use crate::capture::vibrations::{feed, step_script};
+use crate::capture::vibrations::{feed, step_script, stroke_length};
 use crate::hold::settings::{Saved, num};
 use crate::moonraker::rpc::Rpc;
 
@@ -122,7 +122,7 @@ impl Run {
                 self.angle_steps.push(StepMeta {
                     speed,
                     window: TimeWindow { start, end },
-                    stroke_mm: None,
+                    stroke_mm: Some(stroke_length(&plan, speed)),
                 });
             }
             let (Some(first), Some(last)) = (self.angle_steps.first(), self.angle_steps.last())
