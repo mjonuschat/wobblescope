@@ -180,7 +180,6 @@ export function saveResult(sessionId: string, body: SaveRequest) {
   });
 }
 
-/** Writes a new result from a saved one, with its own label and recommendation. */
 export function copyResult(rid: string, body: CopyRequest) {
   return apiJson<ResultSummary>(`results/${encodeURIComponent(rid)}/copy`, {
     method: "POST",

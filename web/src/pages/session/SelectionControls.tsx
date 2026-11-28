@@ -22,7 +22,6 @@ interface Props {
   profile: Profile;
   choice: SourceChoice;
   chips: string[];
-  /** Names the chip behind Best Y once there is one. */
   selection: Selection | null;
   onProfile: (profile: Profile) => void;
   onChoice: (choice: SourceChoice) => void;

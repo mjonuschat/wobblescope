@@ -173,27 +173,28 @@ pub(crate) fn derive(grid: &Grid, kinematics: Kinematics, reference: bool) -> Vi
         }
     }
     let deletion_range = (PEAK_CLEARANCE_MM_S / speed_step) as usize;
-    let (low_zones, split) = if reference {
-        (
-            low_energy_zones_as_reference as fn(&[f64], f64) -> Vec<Zone>,
-            filter_and_split_zones_as_reference
-                as fn(&[f64], &[Zone], &[(f64, usize)], usize) -> Vec<Zone>,
+    let speed_zones = if reference {
+        low_energy_zones_as_reference(&curves.metric, GOOD_SPEEDS_THRESHOLD)
+    } else {
+        low_energy_zones(&curves.metric, GOOD_SPEEDS_THRESHOLD)
+    };
+    let good_speeds = if reference {
+        filter_and_split_zones_as_reference(
+            &grid.speeds,
+            &speed_zones,
+            &peak_speed_indices,
+            deletion_range,
         )
     } else {
-        (
-            low_energy_zones as fn(&[f64], f64) -> Vec<Zone>,
-            filter_and_split_zones as fn(&[f64], &[Zone], &[(f64, usize)], usize) -> Vec<Zone>,
+        filter_and_split_zones(
+            &grid.speeds,
+            &speed_zones,
+            &peak_speed_indices,
+            deletion_range,
         )
     };
-    let speed_zones = low_zones(&curves.metric, GOOD_SPEEDS_THRESHOLD);
-    let good_speeds = split(
-        &grid.speeds,
-        &speed_zones,
-        &peak_speed_indices,
-        deletion_range,
-    );
     let good_angles = if reference {
-        low_zones(&angle_energy, GOOD_ANGLES_THRESHOLD)
+        low_energy_zones_as_reference(&angle_energy, GOOD_ANGLES_THRESHOLD)
     } else {
         low_energy_zones_circular(&angle_energy, GOOD_ANGLES_THRESHOLD)
     };

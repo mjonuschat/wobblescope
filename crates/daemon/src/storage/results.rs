@@ -564,7 +564,6 @@ impl Storage {
         let (meta_len, sample_sizes) = original.payload_sizes().map_err(|e| read_error(id, e))?;
 
         let (reservation, record) = self.reserve_result(now, |new_id| {
-            // Version 2 kept the Balanced or Combined snippet in the axes; the selection holds it now.
             let mut axes = original.record().axes.clone();
             for axis in &mut axes {
                 axis.snippets.worst_case = None;

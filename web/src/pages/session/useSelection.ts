@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 
 import { type AnalysisClient, getAnalysisClient } from "@/analysis/client";
 import type { Analysis } from "@/lib/generated/Analysis";
-import type { Axis } from "@/lib/generated/Axis";
 import type { Profile } from "@/lib/generated/Profile";
 import type { Selection } from "@/lib/generated/Selection";
 import type { SourceChoice } from "@/lib/generated/SourceChoice";
@@ -50,7 +49,7 @@ export function useSelection({ profile, choice, x, y, client = getAnalysisClient
     ] as const
   )
     .filter(([, input]) => input.state === "pending")
-    .map(([axis]) => axis satisfies Axis);
+    .map(([axis]) => axis);
   const anyReady = x.state === "ready" || y.state === "ready";
   const waiting = pendingAxes.length > 0 && (choice === "best_y" || !anyReady);
   const xAnalysis = analysisOf(x);

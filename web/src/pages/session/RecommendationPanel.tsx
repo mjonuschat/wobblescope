@@ -60,7 +60,6 @@ interface Props {
   chips: string[];
   /** The recommendation to show; null until the first one is computed. */
   selection: Selection | null;
-  /** True while an analysis or the selection is being computed. */
   pending: boolean;
   selectionFailed?: boolean;
   onProfile: (profile: Profile) => void;

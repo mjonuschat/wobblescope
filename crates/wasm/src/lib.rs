@@ -322,7 +322,6 @@ pub fn config_snippet(recommendation: &Recommendation, axis: Axis, source: &str)
     recommendation.config_snippet(axis, source)
 }
 
-/// The profile's picks for both axes from the source `choice` names, as `core` selects them.
 pub fn select_recommendation(
     profile: Profile,
     choice: &SourceChoice,

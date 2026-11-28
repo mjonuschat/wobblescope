@@ -24,7 +24,7 @@ describe("the root layout", () => {
     await waitFor(() => expect(screen.queryByText("A message that stays")).toBeNull());
   });
 
-  it("changes_the_default_profile_from_the_preferences_menu", async () => {
+  it("changes the default profile from the preferences menu", async () => {
     stubApiWithStatus(() => ({ status: 404, body: { error: "not_found", message: "no" } }));
     renderRoute("/");
     fireEvent.click(await screen.findByRole("button", { name: "Preferences" }));

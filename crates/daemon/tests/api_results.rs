@@ -469,8 +469,8 @@ async fn a_legacy_result_with_a_damping_ratio_opens_and_reanalyses_to_its_saved_
 }
 
 fn copy_body() -> Value {
-    let mut body = save_body(CREATED, "0.1.0");
-    json!({ "label": "after", "selection": body["selection"].take() })
+    let body = save_body(CREATED, "0.1.0");
+    json!({ "label": "after", "selection": body["selection"] })
 }
 
 #[tokio::test]

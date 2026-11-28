@@ -251,7 +251,6 @@ export function polarAngleOption(result: VibrationsResult, theme: ChartTheme = D
         const [x, y] = api.coord([r, angle]);
         return [x, y];
       };
-      // A zone that wraps across 0 degrees has its end before its start.
       const indices: number[] = [];
       if (end >= start) {
         for (let i = start; i <= end; i += 1) indices.push(i);

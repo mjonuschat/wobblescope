@@ -27,7 +27,6 @@ interface Props {
   axes: { axis: Axis; result: AnalysisResult | null; failed?: boolean }[];
   /** The profile and chip the user chose with their picks; null while they are being computed. */
   selection: Selection | null;
-  /** True when the selection could not be computed. */
   selectionFailed?: boolean;
 }
 

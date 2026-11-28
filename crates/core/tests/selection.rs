@@ -419,7 +419,6 @@ fn selection_round_trips_through_json() {
 
 const PROFILES: [Profile; 3] = [Profile::Balanced, Profile::Performance, Profile::Rethonance];
 
-/// Every choice a user can make: Combined, Best Y, a chip both axes have and one they lack.
 fn choices() -> [SourceChoice; 4] {
     [
         SourceChoice::Combined,
@@ -429,7 +428,6 @@ fn choices() -> [SourceChoice; 4] {
     ]
 }
 
-/// Every combination of the axes being present: both, X only, Y only, none.
 fn availabilities() -> [(bool, bool); 4] {
     [(true, true), (true, false), (false, true), (false, false)]
 }

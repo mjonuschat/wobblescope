@@ -377,14 +377,10 @@ fn score(grid: &Grid, main: [f64; 2], reference: bool) -> f64 {
         return 0.0;
     }
     let biased = 100.0 * correlation.powf(0.75) + 10.0;
-    if reference {
-        if biased.is_nan() {
-            biased
-        } else {
-            biased.min(100.0)
-        }
-    } else if biased.is_nan() {
+    if biased.is_nan() {
         biased
+    } else if reference {
+        biased.min(100.0)
     } else {
         biased.clamp(0.0, 100.0)
     }

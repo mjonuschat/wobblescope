@@ -6,7 +6,6 @@ export const RESULTS_LAYOUTS: readonly ResultsLayout[] = ["tabs", "side-by-side"
 
 const KEY = "wobblescope-results-layout";
 
-/** Side by side unless the person chose tabs. */
 export function parseLayout(value: unknown): ResultsLayout {
   return value === "tabs" ? value : "side-by-side";
 }

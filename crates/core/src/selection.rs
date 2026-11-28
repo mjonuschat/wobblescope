@@ -27,7 +27,6 @@ pub enum Profile {
 }
 
 impl Profile {
-    /// The profile's name as shown to the user.
     pub fn label(self) -> &'static str {
         match self {
             Self::Balanced => "Balanced",
@@ -94,7 +93,6 @@ fn least_vibration(
     pick
 }
 
-/// Where a pick comes from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
@@ -111,13 +109,11 @@ pub enum SourceChoice {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct Pick {
-    /// Shaper name.
     pub name: String,
     /// Shaper frequency in Hz.
     pub freq: f64,
 }
 
-/// Why an axis has no pick.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
@@ -132,7 +128,6 @@ pub enum Unavailable {
     NoQualifyingChip,
 }
 
-/// The selection for one axis.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct AxisSelection {
@@ -148,7 +143,6 @@ pub struct AxisSelection {
     pub unavailable: Option<Unavailable>,
 }
 
-/// A profile's picks for both axes from one source.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct Selection {

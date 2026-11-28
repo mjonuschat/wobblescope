@@ -19,16 +19,13 @@ interface Props {
   description: ReactNode;
   /** What the name field holds each time the dialog opens. */
   defaultName?: string;
-  /** The label of the submit button while it is idle. */
   submitLabel: string;
   pending: boolean;
-  /** The message of a failed submit, when there is one. */
   error: string | null;
   /** Called with the trimmed name; an empty name means no label. */
   onSubmit: (name: string) => void;
 }
 
-/** The dialog that asks for a result's name before it is written. */
 export function ResultNameDialog({
   open,
   onOpenChange,

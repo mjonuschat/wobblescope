@@ -295,7 +295,7 @@ describe("the worker handler", () => {
     ]);
   });
 
-  it("selects_a_profile_pick_through_the_real_wasm_module", async () => {
+  it("selects a profile pick through the real wasm module", async () => {
     const handle = createHandler(async () => realWasm());
     const response = await handle({
       type: "select",

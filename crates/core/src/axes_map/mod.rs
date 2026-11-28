@@ -224,7 +224,7 @@ pub struct AxesMapResult {
 /// from the nearest axis-aligned mounting (see [`AxesMapResult::euler_deg`]).
 ///
 /// This is a port of Shake&Tune's `AxesMapComputation.compute`, extended with the no-motion
-/// guard (deviation N1) and bed-mounted chips (`bed::classify` picks the case).
+/// guard and bed-mounted chips (`bed::classify` picks the case).
 ///
 /// # Errors
 /// Any segment error from `process_segment`, or `InvalidParameter` when two or more axes

@@ -173,11 +173,9 @@ function Loaded({ id, meta, header }: { id: string; meta: SessionMeta; header: H
   const inputOf = (a: Axis): AxisInput => {
     if (!axes.includes(a)) return { state: "absent" };
     const q = queryOf(a);
-    return q.data
-      ? { state: "ready", analysis: q.data.analysis }
-      : q.isError
-        ? { state: "absent" }
-        : { state: "pending" };
+    if (q.data) return { state: "ready", analysis: q.data.analysis };
+    if (q.isError) return { state: "absent" };
+    return { state: "pending" };
   };
   const x = inputOf("X");
   const y = inputOf("Y");
