@@ -238,6 +238,16 @@ Wobblescope looks for vibration peaks over a fixed width in mm/s, so a finer or 
 increment only sets how finely the speeds are sampled. Shake&Tune uses a fixed number of grid
 points, so its list of speeds to avoid can change with the increment alone.
 
+### Why is the damping ratio lower than in Shake&Tune?
+
+Shake&Tune smooths the motor profile over about 31 Hz before it measures the width of the
+resonance peak. That smoothing widens the peak, so the damping ratio comes out too high, and
+it can blend two nearby modes into one. It also pulls the ends of the profile down towards
+zero. Wobblescope uses much less smoothing and repeats the end values instead of padding with
+zeros, so the peak keeps its width and the ends stay put. Expect a lower damping ratio, and a
+resonance frequency that can sit a few hertz away from the one Shake&Tune reports for the same
+data when two modes were blended.
+
 ### Why is the vibrations energy lower than Shake&Tune's at high speeds?
 
 Shake&Tune records each speed from the start of the run to the end of its moves and uses
