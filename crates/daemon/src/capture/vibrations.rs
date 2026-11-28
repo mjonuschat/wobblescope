@@ -1,5 +1,6 @@
 use serde::Deserialize;
 use wobblescope_core::direction::Direction;
+use wobblescope_core::vibrations::{ANCHOR_MARGIN_SECONDS, full_window_seconds, stretch_window};
 use wobblescope_session::codec::MAX_SAMPLES;
 use wobblescope_session::meta::{ANGULAR_STEPS, Mode, VibrationsRun, expected_speeds};
 use wobblescope_session::moves::{STEP_PAUSE_SECONDS, length_multiplier, repeats};
@@ -76,6 +77,12 @@ pub struct VibrationsPlan {
     pub speeds: Vec<f64>,
     /// The middle of the XY travel, `[x, y]` in mm.
     pub mid: [f64; 2],
+    /// The planned stroke in mm for each speed, one per entry of `speeds`.
+    pub strokes: Vec<f64>,
+    /// Speeds that fit half the usual window, in mm/s.
+    pub half_window_speeds: Vec<f64>,
+    /// Speeds that cannot fit even half the window, in mm/s.
+    pub skipped_speeds: Vec<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -235,11 +242,78 @@ pub fn plan_vibrations(
         }
     }
     let speeds = expected_speeds(&run);
+
+    // Compute the maximum window duration from all chip rates
+    let window_s = chip_rates
+        .iter()
+        .filter_map(|&rate| full_window_seconds(rate.unwrap_or(UNKNOWN_RATE_HZ)))
+        .fold(0.0, f64::max)
+        .max(full_window_seconds(UNKNOWN_RATE_HZ).unwrap_or(0.0));
+
+    // Compute the travel limit: longest stroke that fits at every angle
+    let mut limit = f64::INFINITY;
+    for &angle in &angles {
+        let radians = angle.to_radians();
+        let (cos, sin) = (radians.cos(), radians.sin());
+        let mut half_stroke = f64::INFINITY;
+        if cos.abs() > 1e-9 {
+            half_stroke = half_stroke.min((mid[0] - limits.x.min) / cos.abs());
+            half_stroke = half_stroke.min((limits.x.max - mid[0]) / cos.abs());
+        }
+        if sin.abs() > 1e-9 {
+            half_stroke = half_stroke.min((mid[1] - limits.y.min) / sin.abs());
+            half_stroke = half_stroke.min((limits.y.max - mid[1]) / sin.abs());
+        }
+        limit = limit.min(2.0 * half_stroke);
+    }
+
+    // Compute strokes and classify speeds
+    let mut strokes = Vec::new();
+    let mut half_window_speeds = Vec::new();
+    let mut skipped_speeds = Vec::new();
+
+    for &speed in &speeds {
+        let stroke = planned_stroke(&run, speed, window_s, limit);
+        strokes.push(stroke);
+
+        // Classify speeds >= 100 mm/s based on whether they fit the window
+        if speed >= 100.0 {
+            let profile = run.move_profile_for(speed, Some(stroke));
+
+            // Check worst case across all chips
+            let mut is_full = true;
+            let mut fits_some = false;
+            for &rate in chip_rates {
+                let rate = rate.unwrap_or(UNKNOWN_RATE_HZ);
+                let samples = ((profile.cruise_s - ANCHOR_MARGIN_SECONDS) * rate) as usize;
+                let result = stretch_window(rate, samples);
+                if let Some(window) = full_window_seconds(rate) {
+                    let usual = (window * rate) as usize;
+                    if result != Some(usual) {
+                        is_full = false;
+                    }
+                    if result.is_some() {
+                        fits_some = true;
+                    }
+                }
+            }
+
+            if !is_full && fits_some {
+                half_window_speeds.push(speed);
+            } else if !is_full && !fits_some {
+                skipped_speeds.push(speed);
+            }
+        }
+    }
+
     let plan = VibrationsPlan {
         run,
         angles,
         speeds,
         mid,
+        strokes,
+        half_window_speeds,
+        skipped_speeds,
     };
     let segment_seconds = estimated_angle_seconds(&plan);
     let rate = chip_rates
@@ -292,14 +366,31 @@ pub fn plan_vibrations(
     })
 }
 
+/// Computes the planned stroke length in mm for a speed, based on window duration and travel limits.
+fn planned_stroke(run: &VibrationsRun, speed: f64, window_s: f64, limit: f64) -> f64 {
+    if speed < 100.0 {
+        return run.size * length_multiplier(speed);
+    }
+    let v = speed.min(run.max_velocity.unwrap_or(f64::INFINITY));
+    let full_window_stroke = (window_s * v + v * v / run.accel) * 1.1;
+    run.size.max(full_window_stroke).min(limit)
+}
+
+/// Returns the planned stroke length in mm for a given speed.
+#[must_use]
+pub fn stroke_length(plan: &VibrationsPlan, speed: f64) -> f64 {
+    plan.speeds
+        .iter()
+        .position(|&s| s == speed)
+        .map(|idx| plan.strokes[idx])
+        .unwrap_or_else(|| plan.run.size * length_multiplier(speed))
+}
+
 #[must_use]
 pub fn step_geometry(plan: &VibrationsPlan, angle: f64, speed: f64) -> StepGeometry {
-    let multiplier = length_multiplier(speed);
+    let stroke = stroke_length(plan, speed);
     let radians = angle.to_radians();
-    let d = [
-        plan.run.size / 2.0 * radians.cos() * multiplier,
-        plan.run.size / 2.0 * radians.sin() * multiplier,
-    ];
+    let d = [stroke / 2.0 * radians.cos(), stroke / 2.0 * radians.sin()];
     StepGeometry {
         start: [plan.mid[0] - d[0], plan.mid[1] - d[1]],
         end: [plan.mid[0] + d[0], plan.mid[1] + d[1]],
@@ -339,12 +430,13 @@ pub fn step_script(plan: &VibrationsPlan, angle: f64, speed: f64) -> String {
 
 /// The time one step at `requested` mm/s is expected to take, with its positioning move and
 /// pause, in seconds.
-fn estimated_step_seconds(run: &VibrationsRun, requested: f64) -> f64 {
+fn estimated_step_seconds(plan: &VibrationsPlan, requested: f64) -> f64 {
+    let run = &plan.run;
     // Klipper caps every move at max_velocity, so a faster step takes longer.
     let cap = run.max_velocity.unwrap_or(f64::INFINITY);
     let speed = requested.min(cap);
     let travel_speed = run.travel_speed.min(cap);
-    let length = run.size * length_multiplier(requested);
+    let length = stroke_length(plan, requested);
     let moves = f64::from(repeats(requested)) * 2.0;
     // Each move takes its length at speed plus the time to reach that speed. The positioning
     // move is taken at its full length.
@@ -355,7 +447,7 @@ fn estimated_step_seconds(run: &VibrationsRun, requested: f64) -> f64 {
 pub fn estimated_angle_seconds(plan: &VibrationsPlan) -> f64 {
     plan.speeds
         .iter()
-        .map(|&requested| estimated_step_seconds(&plan.run, requested))
+        .map(|&requested| estimated_step_seconds(plan, requested))
         .sum()
 }
 
@@ -363,7 +455,7 @@ pub fn estimated_angle_seconds(plan: &VibrationsPlan) -> f64 {
 pub fn slowest_step_seconds(plan: &VibrationsPlan) -> f64 {
     plan.speeds
         .iter()
-        .map(|&requested| estimated_step_seconds(&plan.run, requested))
+        .map(|&requested| estimated_step_seconds(plan, requested))
         .fold(0.0, f64::max)
 }
 
@@ -654,6 +746,7 @@ mod tests {
     fn estimate_caps_speed_and_travel_at_max_velocity() {
         let mut plan = vibrations(&request());
         plan.speeds = vec![200.0];
+        plan.strokes = vec![100.0]; // Stroke of 100mm
         plan.run.size = 100.0;
         plan.run.accel = 1000.0;
         plan.run.travel_speed = 400.0;
@@ -768,6 +861,12 @@ mod tests {
         plan.run.accel = 1000.0;
         plan.run.travel_speed = 400.0;
         plan.run.max_velocity = Some(300.0);
+        // Update strokes to match the old behavior (size * multiplier) for this test
+        plan.strokes = plan
+            .speeds
+            .iter()
+            .map(|&s| plan.run.size * length_multiplier(s))
+            .collect();
         // Speed 50: length 100 * 0.6 = 60, one repeat = two moves, no cap.
         let at_50 = 60.0 / 300.0_f64.min(400.0) + 2.0 * (60.0 / 50.0 + 50.0 / 1000.0) + 0.3;
         // Speed 150: length 100, two repeats = four moves.
@@ -782,9 +881,234 @@ mod tests {
             (250.0, at_250),
             (400.0, at_400),
         ] {
-            let got = estimated_step_seconds(&plan.run, speed);
+            let got = estimated_step_seconds(&plan, speed);
             assert!((got - want).abs() < 1e-9, "{speed}: {got} vs {want}");
         }
+    }
+
+    // Task 2: Tests for planned strokes
+
+    #[test]
+    fn strokes_are_unchanged_below_100_mm_s() {
+        let plan = vibrations(&request());
+        for &speed in &plan.speeds {
+            if speed < 100.0 {
+                let idx = plan.speeds.iter().position(|&s| s == speed).unwrap();
+                let expected = plan.run.size * length_multiplier(speed);
+                assert!(
+                    (plan.strokes[idx] - expected).abs() < 1e-9,
+                    "speed {speed}: {} vs {expected}",
+                    plan.strokes[idx]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_full_window_stroke_above_100_mm_s() {
+        use wobblescope_core::vibrations::{ANCHOR_MARGIN_SECONDS, stretch_window};
+        let mut r = request();
+        r.size = Some(100.0);
+        r.max_speed = Some(200.0);
+        r.accel = Some(3000.0);
+        let plan = plan_vibrations(&r, &printer(Some("corexy")), 600, &[Some(3200.0)])
+            .unwrap()
+            .vibrations
+            .unwrap();
+        let stroke = stroke_length(&plan, 200.0);
+        let expected = (0.64 * 200.0 + 200.0 * 200.0 / 3000.0) * 1.1;
+        assert!((stroke - expected).abs() < 1e-9, "{stroke} vs {expected}");
+        let profile = plan.run.move_profile_for(200.0, Some(stroke));
+        let samples = ((profile.cruise_s - ANCHOR_MARGIN_SECONDS) * 3200.0) as usize;
+        assert_eq!(stretch_window(3200.0, samples), Some(2048));
+    }
+
+    #[test]
+    fn an_unknown_rate_sizes_the_stroke_for_3200_hz() {
+        let mut r = request();
+        r.size = Some(100.0);
+        r.max_speed = Some(200.0);
+        r.accel = Some(3000.0);
+        let with_rate = plan_vibrations(&r, &printer(Some("corexy")), 600, &[Some(3200.0)])
+            .unwrap()
+            .vibrations
+            .unwrap();
+        let without_rate = plan_vibrations(&r, &printer(Some("corexy")), 600, &[None])
+            .unwrap()
+            .vibrations
+            .unwrap();
+        assert_eq!(
+            stroke_length(&with_rate, 200.0),
+            stroke_length(&without_rate, 200.0)
+        );
+    }
+
+    #[test]
+    fn the_slowest_chip_sets_the_window() {
+        let mut r = request();
+        r.size = Some(100.0);
+        r.max_speed = Some(200.0);
+        r.accel = Some(3000.0);
+        let both = plan_vibrations(
+            &r,
+            &printer(Some("corexy")),
+            600,
+            &[Some(1600.0), Some(3200.0)],
+        )
+        .unwrap()
+        .vibrations
+        .unwrap();
+        let fast = plan_vibrations(&r, &printer(Some("corexy")), 600, &[Some(3200.0)])
+            .unwrap()
+            .vibrations
+            .unwrap();
+        // Both give 0.64s windows, so strokes should be equal
+        assert_eq!(stroke_length(&both, 200.0), stroke_length(&fast, 200.0));
+        // A chip with longer window (2050 Hz gives ~1.0s)
+        let longer = plan_vibrations(&r, &printer(Some("corexy")), 600, &[Some(2050.0)])
+            .unwrap()
+            .vibrations
+            .unwrap();
+        assert!(stroke_length(&longer, 200.0) > stroke_length(&fast, 200.0));
+    }
+
+    #[test]
+    fn a_capped_speed_follows_max_velocity() {
+        let mut r = request();
+        r.size = Some(100.0);
+        r.max_speed = Some(200.0);
+        r.accel = Some(3000.0);
+        let mut p = printer(Some("corexy"));
+        p.machine.max_velocity = Some(100.0);
+        let plan = plan_vibrations(&r, &p, 600, &[Some(3200.0)])
+            .unwrap()
+            .vibrations
+            .unwrap();
+        // The stroke uses v=100 not v=200, but is at least size=100
+        let stroke = stroke_length(&plan, 200.0);
+        let from_formula = (0.64 * 100.0 + 100.0 * 100.0 / 3000.0) * 1.1;
+        assert!(
+            from_formula < 100.0,
+            "formula gives {from_formula}, expected < 100"
+        );
+        assert!((stroke - 100.0).abs() < 1e-9, "{stroke} vs 100.0");
+    }
+
+    #[test]
+    fn a_short_bed_keeps_the_longest_stroke_and_lists_the_speed() {
+        let mut r = request();
+        r.size = Some(100.0);
+        r.max_speed = Some(200.0);
+        r.accel = Some(3000.0);
+        let mut p = printer(Some("corexy"));
+        // 100mm bed so the travel limit constrains the stroke
+        p.axis_limits = Some(crate::moonraker::settings::AxisLimits {
+            x: Limits {
+                min: 0.0,
+                max: 100.0,
+            },
+            y: Limits {
+                min: 0.0,
+                max: 100.0,
+            },
+            z: Limits {
+                min: 0.0,
+                max: 250.0,
+            },
+        });
+        let plan = plan_vibrations(&r, &p, 600, &[Some(3200.0)]);
+        assert!(plan.is_ok());
+        let plan = plan.unwrap().vibrations.unwrap();
+        // Compute the travel limit for 100mm bed, mid at 50
+        let mid = [50.0, 50.0];
+        let angle_rad = 45.0_f64.to_radians();
+        let cos = angle_rad.cos();
+        let limit = 2.0 * (mid[0] / cos.abs());
+        assert!(
+            (limit - 141.42).abs() < 0.1,
+            "limit should be ~141.42, got {limit}"
+        );
+        // The stroke should be clamped by the travel limit
+        let stroke = stroke_length(&plan, 200.0);
+        assert!((stroke - limit).abs() < 1e-9, "{stroke} vs {limit}");
+        // The speed should be listed as half-window or skipped
+        assert!(plan.half_window_speeds.contains(&200.0) || plan.skipped_speeds.contains(&200.0));
+    }
+
+    #[test]
+    fn a_very_short_bed_lists_skipped_speeds() {
+        let mut r = request();
+        r.size = Some(50.0); // Minimum size
+        r.max_speed = Some(200.0);
+        r.accel = Some(3000.0);
+        let mut p = printer(Some("corexy"));
+        // 60mm bed to make the cruise phase too short for even half the window
+        p.axis_limits = Some(crate::moonraker::settings::AxisLimits {
+            x: Limits {
+                min: 0.0,
+                max: 60.0,
+            },
+            y: Limits {
+                min: 0.0,
+                max: 60.0,
+            },
+            z: Limits {
+                min: 0.0,
+                max: 250.0,
+            },
+        });
+        let plan = plan_vibrations(&r, &p, 600, &[Some(3200.0)]);
+        assert!(plan.is_ok(), "plan error: {:?}", plan.err());
+        let plan = plan.unwrap().vibrations.unwrap();
+        assert!(
+            plan.skipped_speeds.contains(&200.0),
+            "skipped_speeds: {:?}, half_window_speeds: {:?}",
+            plan.skipped_speeds,
+            plan.half_window_speeds
+        );
+    }
+
+    #[test]
+    fn the_estimate_uses_the_planned_stroke() {
+        let mut r = request();
+        r.size = Some(100.0);
+        r.max_speed = Some(200.0);
+        r.accel = Some(3000.0);
+        // Create a plan with long strokes
+        let plan = plan_vibrations(&r, &printer(Some("corexy")), 600, &[Some(3200.0)])
+            .unwrap()
+            .vibrations
+            .unwrap();
+        // Compute estimate using planned strokes
+        let with_strokes = estimated_angle_seconds(&plan);
+        // Manually compute what it would be with size * multiplier
+        let mut without_strokes = 0.0;
+        for &speed in &plan.speeds {
+            let old_length = plan.run.size * length_multiplier(speed);
+            let cap = plan.run.max_velocity.unwrap_or(f64::INFINITY);
+            let v = speed.min(cap);
+            let travel = plan.run.travel_speed.min(cap);
+            let moves = f64::from(repeats(speed)) * 2.0;
+            without_strokes += old_length / travel
+                + moves * (old_length / v + v / plan.run.accel)
+                + STEP_PAUSE_SECONDS;
+        }
+        assert!(
+            with_strokes > without_strokes,
+            "{with_strokes} should be > {without_strokes}"
+        );
+    }
+
+    #[test]
+    fn a_longer_stroke_can_still_hit_the_sample_limit() {
+        let mut r = request();
+        r.size = Some(50.0); // Smaller size so strokes grow significantly
+        r.max_speed = Some(600.0); // Higher max_speed for more total time
+        r.accel = Some(3000.0);
+        r.speed_increment = Some(1.0);
+        // With longer strokes, the estimate should exceed the sample limit
+        let err = plan_vibrations(&r, &printer(Some("corexy")), 600, &[Some(3200.0)]).unwrap_err();
+        assert_eq!(err.field, "max_speed");
     }
 
     fn journal_of(step: f64) -> (wobblescope_session::meta::SessionMeta, VibrationsPlan) {
