@@ -127,7 +127,9 @@ The damping ratio is estimated from the width of the main resonance peak. Shake&
 
 Wobblescope also stops measuring the width where the spectrum turns up again, by at least a tenth of the main peak, towards a second peak. Shake&Tune measures both peaks as one wide one.
 
-The higher ratio changes the shaper table and the `damping_ratio` lines in the config snippet.
+For a lightly damped resonance the estimate can come out lower than Shake&Tune's. Wobblescope reads the width from a spectrum made with a longer window when it knows how fast the sweep moved and the sweep is slow enough, because the usual window broadens a narrow peak and makes the ratio look too high. A recording without a recorded sweep, such as an imported file, keeps the usual window.
+
+The different ratio changes the shaper table and the `damping_ratio` lines in the config snippet.
 
 ### Why is a shaper in the table with a warning and no numbers?
 

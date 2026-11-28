@@ -164,7 +164,10 @@ parity_test! {
         meta.settings = Some(sweep_to(100.0));
         let s = loaded(&w, meta);
         let via = s.analyze(Axis::X, &FitParams::default(), &[]).unwrap();
-        let expected = FitParams { sweep_rate: Some(1.0), ..FitParams::default() };
+        let expected = FitParams {
+            sweep_rate: Some(1.0),
+            ..FitParams::default()
+        };
         assert_eq!(via, analyze(&direct(&w), &expected).unwrap());
     }
 }
