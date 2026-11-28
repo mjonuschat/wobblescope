@@ -168,6 +168,17 @@ describe("the vibrations view", () => {
     expect(within(motor).getByText(/too high an acceleration/)).toBeTruthy();
   });
 
+  it("warns_in_the_motor_card_when_a_stronger_vibration_lies_above_the_range", async () => {
+    const data = analysis();
+    data.per_chip[0].result = { ...data.per_chip[0].result!, motor: motorResult({ high_freq_warning: true }) };
+    fake.vibrations.mockResolvedValue(data);
+    renderView();
+    fireEvent.click(await screen.findByRole("tab", { name: "ADXL345" }));
+    const motor = await screen.findByRole("region", { name: "Motor resonance profile" });
+    expect(within(motor).getByText(/stronger vibration lies above the range/)).toBeTruthy();
+    expect(within(motor).queryByText(/too high an acceleration/)).toBeNull();
+  });
+
   it("offers_the_expand_button_the_other_session_charts_have_and_no_zoom_buttons", async () => {
     fake.vibrations.mockResolvedValue(analysis());
     renderView();

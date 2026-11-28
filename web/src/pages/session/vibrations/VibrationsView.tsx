@@ -18,6 +18,7 @@ import { GoodAngleRanges } from "./VibrationsSummary";
 import {
   ANGLE_PRESETS,
   defaultPreset,
+  HIGH_FREQ_WARNING,
   LOW_FREQ_WARNING,
   type AnglePreset,
   angularProfilesOption,
@@ -97,6 +98,11 @@ function MotorFigures({ motor }: { motor: MotorResult }) {
       {motor.low_freq_warning && (
         <Alert tone="warning" variant="inline">
           {LOW_FREQ_WARNING}
+        </Alert>
+      )}
+      {motor.high_freq_warning && (
+        <Alert tone="warning" variant="inline">
+          {HIGH_FREQ_WARNING}
         </Alert>
       )}
     </div>

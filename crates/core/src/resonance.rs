@@ -54,6 +54,9 @@ pub struct MechanicalParams {
     pub peak_index: usize,
     /// The strongest bin of the whole spectrum lies below `min_freq`.
     pub low_freq_max: bool,
+    /// The strongest bin at or above `min_freq` never falls to half its height above it, so the
+    /// peak continues beyond the top of the spectrum.
+    pub high_freq_max: bool,
 }
 
 /// Shake&Tune's `compute_mechanical_parameters` with a `min_freq`: the resonance is the strongest
@@ -85,11 +88,54 @@ pub fn estimate_damping_above(
         SHAKETUNE_HALF_POWER_LEVEL,
         false,
     );
+    let high_freq_max = !psd[peak_index..]
+        .iter()
+        .any(|p| *p <= psd[peak_index] * SHAKETUNE_HALF_POWER_LEVEL);
     Some(MechanicalParams {
         fr: found.fr,
         zeta: found.zeta,
         peak_index,
         low_freq_max,
+        high_freq_max,
+    })
+}
+
+/// [`estimate_damping_above`] with the resonance taken from the strongest peak that falls to half
+/// its height on both sides inside the spectrum. When the strongest bin is the slope of a peak
+/// above the top of the spectrum it has no such points, and the next strongest peak that has them
+/// is used. With none that does, the result is [`estimate_damping_above`]'s. `high_freq_max` tells
+/// when the strongest bin was passed over or has no upper half-power point.
+pub fn estimate_resonance_in_range(
+    freq_bins: &[f64],
+    psd: &[f64],
+    min_freq: f64,
+) -> Option<MechanicalParams> {
+    let strongest = estimate_damping_above(freq_bins, psd, min_freq)?;
+    let resolved = |peak: usize| edges(psd, peak, SHAKETUNE_HALF_POWER_LEVEL, false).is_some();
+    if resolved(strongest.peak_index) {
+        return Some(strongest);
+    }
+    let first = freq_bins.partition_point(|f| *f < min_freq);
+    let mut peaks: Vec<usize> = (first.max(1)..psd.len().saturating_sub(1))
+        .filter(|&i| psd[i] > psd[i - 1] && psd[i] >= psd[i + 1])
+        .filter(|&i| resolved(i))
+        .collect();
+    peaks.sort_by(|a, b| psd[*b].total_cmp(&psd[*a]));
+    let Some(&peak_index) = peaks.first() else {
+        return Some(strongest);
+    };
+    let found = half_power_estimate(
+        freq_bins,
+        psd,
+        peak_index,
+        SHAKETUNE_HALF_POWER_LEVEL,
+        false,
+    );
+    Some(MechanicalParams {
+        fr: found.fr,
+        zeta: found.zeta,
+        peak_index,
+        ..strongest
     })
 }
 

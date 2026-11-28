@@ -13,6 +13,7 @@ export function motorResult(overrides: Partial<MotorResult> = {}): MotorResult {
     zeta: 0.123,
     peak_index: 2,
     low_freq_warning: false,
+    high_freq_warning: false,
     ...overrides,
   };
 }

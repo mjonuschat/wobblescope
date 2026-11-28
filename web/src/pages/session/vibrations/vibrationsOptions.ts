@@ -14,6 +14,9 @@ const splitLine = (theme: ChartTheme) => ({ lineStyle: { color: theme.grid } });
 export const LOW_FREQ_WARNING =
   "A lot of low frequency vibrations were detected, which can alter the readings. The test was probably run at too high an acceleration.";
 
+/** Shown in the motor panel when the strongest vibration reaches the top of the analysed range. */
+export const HIGH_FREQ_WARNING = "A stronger vibration lies above the range. Increase the frequency range to see it.";
+
 /** The angle between the spokes and labels of the polar plots, in degrees. */
 const POLAR_SPOKE = 15;
 

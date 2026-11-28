@@ -18,7 +18,7 @@ use super::zones::{
 use crate::CORE_VERSION;
 use crate::error::CoreError;
 use crate::peaks::detect_peaks_relative;
-use crate::resonance::estimate_damping_above;
+use crate::resonance::{estimate_damping_above, estimate_resonance_in_range};
 
 /// Lowest frequency the motor resonance is looked for at, in Hz.
 const MOTOR_MIN_FREQ: f64 = 30.0;
@@ -91,6 +91,10 @@ pub struct MotorResult {
     pub peak_index: usize,
     /// The strongest bin of the profile lies below the resonance search range.
     pub low_freq_warning: bool,
+    /// The strongest bin of the profile reaches the top of the analysed range without falling to
+    /// half its height, so a stronger peak lies above it.
+    #[serde(default)]
+    pub high_freq_warning: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -387,7 +391,12 @@ fn analyze(
     } else {
         motor_profiles_by_angle(&freqs, &psds, &model_angle_energy, main)
     };
-    result.motor = estimate_damping_above(&freqs, &combined, MOTOR_MIN_FREQ).map(|m| MotorResult {
+    let resonance = if reference {
+        estimate_damping_above(&freqs, &combined, MOTOR_MIN_FREQ)
+    } else {
+        estimate_resonance_in_range(&freqs, &combined, MOTOR_MIN_FREQ)
+    };
+    result.motor = resonance.map(|m| MotorResult {
         freqs,
         profiles,
         combined,
@@ -395,6 +404,7 @@ fn analyze(
         zeta: m.zeta,
         peak_index: m.peak_index,
         low_freq_warning: m.low_freq_max,
+        high_freq_warning: m.high_freq_max,
     });
     result.measured = curves
         .into_iter()

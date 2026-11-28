@@ -24,4 +24,9 @@ zeta: number | null, peak_index: number,
 /**
  * The strongest bin of the profile lies below the resonance search range.
  */
-low_freq_warning: boolean, };
+low_freq_warning: boolean, 
+/**
+ * The strongest bin of the profile reaches the top of the analysed range without falling to
+ * half its height, so a stronger peak lies above it.
+ */
+high_freq_warning: boolean, };
