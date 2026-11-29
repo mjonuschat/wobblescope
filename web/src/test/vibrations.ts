@@ -43,6 +43,7 @@ export function vibrationsResult(overrides: Partial<VibrationsResult> = {}): Vib
     motor: motorResult(),
     measured: [],
     analysed_up_to: null,
+    above_range_share: 0,
     core_version: "0.0.0",
     ...overrides,
   };

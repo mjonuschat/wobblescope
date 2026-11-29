@@ -275,12 +275,27 @@ describe("the vibrations view", () => {
     expect(fake.vibrations).not.toHaveBeenCalled();
   });
 
-  it("opens_on_a_200_hz_range_and_asks_for_the_profile_up_to_it", async () => {
+  it("opens_on_a_1000_hz_range_and_asks_for_the_profile_up_to_it", async () => {
     fake.vibrations.mockResolvedValue(analysis());
     renderView();
     await screen.findByRole("tab", { name: "ADXL345" });
-    expect(fake.vibrations).toHaveBeenCalledWith(expect.objectContaining({ maxFreq: 200 }), expect.anything());
-    expect(within(screen.getByRole("combobox", { name: "Frequency range" })).getByText("200 Hz")).toBeTruthy();
+    expect(fake.vibrations).toHaveBeenCalledWith(expect.objectContaining({ maxFreq: 1000 }), expect.anything());
+    expect(within(screen.getByRole("combobox", { name: "Frequency range" })).getByText("1000 Hz")).toBeTruthy();
+  });
+
+  it("warns_under_the_picker_when_most_of_the_energy_lies_above_the_range", async () => {
+    const result = { ...vibrationsResult(), above_range_share: 0.71 };
+    fake.vibrations.mockResolvedValue({ ...analysis(), worst_case: result });
+    renderView();
+    await screen.findByRole("tab", { name: "ADXL345" });
+    expect(screen.getByText(/71% of the vibration energy lies above 1000 Hz/)).toBeTruthy();
+  });
+
+  it("has_no_range_warning_when_most_of_the_energy_is_inside_it", async () => {
+    fake.vibrations.mockResolvedValue(analysis());
+    renderView();
+    await screen.findByRole("tab", { name: "ADXL345" });
+    expect(screen.queryByText(/of the vibration energy lies above/)).toBeNull();
   });
 
   it("asks_again_for_a_new_range_and_keeps_the_picker_while_it_works", async () => {

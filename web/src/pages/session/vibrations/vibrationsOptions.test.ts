@@ -8,6 +8,7 @@ import { DEFAULT_CHART_THEME } from "@/ui-kit/chartTheme";
 import { linspaceVibrationsResult, motorResult, vibrationsResult } from "@/test/vibrations";
 
 import {
+  aboveRangeWarning,
   LOW_FREQ_WARNING,
   niceStep,
   ANGLE_PRESETS,
@@ -697,5 +698,24 @@ describe("every vibrations option", () => {
       expect(chart.renderToSVGString()).toContain("<svg");
       chart.dispose();
     }
+  });
+});
+
+describe("the warning for energy above the frequency range", () => {
+  it("is silent at or below half of the energy", () => {
+    expect(aboveRangeWarning(0, 200, 1000)).toBeNull();
+    expect(aboveRangeWarning(0.5, 200, 1000)).toBeNull();
+  });
+
+  it("names the share and the range, and points at the select, above half", () => {
+    expect(aboveRangeWarning(0.714, 200, 1000)).toBe(
+      "71% of the vibration energy lies above 200 Hz, so this profile may not show the strongest vibration. Choose a higher frequency range above.",
+    );
+  });
+
+  it("does not ask for a higher range when the highest one is chosen", () => {
+    expect(aboveRangeWarning(0.9, 1000, 1000)).toBe(
+      "90% of the vibration energy lies above 1000 Hz, so this profile may not show the strongest vibration.",
+    );
   });
 });

@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from "react";
 
 import { useVibrations } from "@/analysis/useVibrations";
+import { Alert } from "@/ui-kit/Alert";
 import { Panel } from "@/ui-kit/Panel";
 import { Waiting } from "@/components/Waiting";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -9,9 +10,10 @@ import type { SessionMeta } from "@/lib/generated/SessionMeta";
 
 import type { Header } from "../SessionResults";
 import { MaxFrequencyPicker } from "./MaxFrequencyPicker";
-import { setMaxFrequency, useMaxFrequency } from "./maxFrequency";
+import { MAX_FREQUENCIES, setMaxFrequency, useMaxFrequency } from "./maxFrequency";
 import { VibrationsSummary } from "./VibrationsSummary";
 import { VibrationsView } from "./VibrationsView";
+import { aboveRangeWarning } from "./vibrationsOptions";
 import { vibrationsProgress } from "./vibrationsProgress";
 
 /** The value of the tab that combines the chips. No chip is named like this. */
@@ -60,6 +62,9 @@ export function VibrationsResults({ id, meta, header }: { id: string; meta: Sess
       ? data.worst_case
       : (data.per_chip.find((c) => c.chip === tab)?.result ?? null)
     : null;
+  const aboveRange = shown
+    ? aboveRangeWarning(shown.above_range_share, maxFreq, MAX_FREQUENCIES[MAX_FREQUENCIES.length - 1])
+    : null;
   const summary: ReactNode = (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
@@ -81,6 +86,11 @@ export function VibrationsResults({ id, meta, header }: { id: string; meta: Sess
           <MaxFrequencyPicker value={maxFreq} onChange={setMaxFrequency} />
         </div>
       </div>
+      {shown && aboveRange && (
+        <Alert tone="warning" variant="inline">
+          {aboveRange}
+        </Alert>
+      )}
       {shown && <VibrationsSummary result={shown} />}
     </div>
   );

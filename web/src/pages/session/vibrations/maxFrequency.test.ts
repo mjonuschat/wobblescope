@@ -17,11 +17,11 @@ afterEach(() => {
 });
 
 describe("the vibrations frequency range", () => {
-  it("offers 200, 300, 400, 600 and 1000 Hz and opens on 200", () => {
+  it("offers 200, 300, 400, 600 and 1000 Hz and opens on 1000", () => {
     expect(MAX_FREQUENCIES).toEqual([200, 300, 400, 600, 1000]);
-    expect(DEFAULT_MAX_FREQUENCY).toBe(200);
+    expect(DEFAULT_MAX_FREQUENCY).toBe(1000);
     const { result } = renderHook(() => useMaxFrequency());
-    expect(result.current).toBe(200);
+    expect(result.current).toBe(1000);
   });
 
   it("remembers a choice in the browser", () => {
@@ -32,12 +32,12 @@ describe("the vibrations frequency range", () => {
     expect(renderHook(() => useMaxFrequency()).result.current).toBe(400);
   });
 
-  it("falls back to 200 for a stored value that is not a choice", () => {
+  it("falls back to 1000 for a stored value that is not a choice", () => {
     for (const stored of ["123", "abc", "", "1e3", "400.5", "-200"]) {
       window.localStorage.setItem(KEY, stored);
-      expect(renderHook(() => useMaxFrequency()).result.current).toBe(200);
+      expect(renderHook(() => useMaxFrequency()).result.current).toBe(1000);
     }
-    expect(parseMaxFrequency(null)).toBe(200);
+    expect(parseMaxFrequency(null)).toBe(1000);
     expect(parseMaxFrequency("600")).toBe(600);
   });
 

@@ -5,7 +5,8 @@ import { readPreference, subscribePreferences, writePreference } from "@/lib/loc
 /** The frequencies in Hz that the vibrations profile can be analysed up to. */
 export const MAX_FREQUENCIES = [200, 300, 400, 600, 1000] as const;
 
-export const DEFAULT_MAX_FREQUENCY = 200;
+/** Shake&Tune's range for this profile, five times its 200 Hz for the input shaper. */
+export const DEFAULT_MAX_FREQUENCY = 1000;
 
 const KEY = "wobblescope-vibrations-max-frequency";
 

@@ -17,6 +17,16 @@ export const LOW_FREQ_WARNING =
 /** Shown in the motor panel when the strongest vibration reaches the top of the analysed range. */
 export const HIGH_FREQ_WARNING = "A stronger vibration lies above the range. Increase the frequency range to see it.";
 
+/** The share of the energy above the analysed range from which the profile is flagged. */
+export const ABOVE_RANGE_SHARE_LIMIT = 0.5;
+
+/** Shown under the frequency range select when most of the vibration lies above the range. */
+export function aboveRangeWarning(share: number, maxFreq: number, highestRange: number): string | null {
+  if (share <= ABOVE_RANGE_SHARE_LIMIT) return null;
+  const lead = `${Math.round(share * 100)}% of the vibration energy lies above ${maxFreq} Hz, so this profile may not show the strongest vibration.`;
+  return maxFreq < highestRange ? `${lead} Choose a higher frequency range above.` : lead;
+}
+
 /** The angle between the spokes and labels of the polar plots, in degrees. */
 const POLAR_SPOKE = 15;
 
