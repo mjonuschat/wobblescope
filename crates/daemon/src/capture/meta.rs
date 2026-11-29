@@ -72,20 +72,13 @@ pub fn initial(
         .as_ref()
         .filter(|v| v.run.angular_step.is_some());
 
-    // Build notes for vibrations plans with half-window or skipped speeds.
     let mut notes = Vec::new();
     if let Some(vibrations) = &plan.vibrations {
         if !vibrations.half_window_speeds.is_empty() {
             let speeds_str = vibrations
                 .half_window_speeds
                 .iter()
-                .map(|&s| {
-                    if s.fract() == 0.0 {
-                        format!("{}", s as i32)
-                    } else {
-                        format!("{}", s)
-                    }
-                })
+                .map(f64::to_string)
                 .collect::<Vec<_>>()
                 .join(", ");
             notes.push(format!(
@@ -97,13 +90,7 @@ pub fn initial(
             let speeds_str = vibrations
                 .skipped_speeds
                 .iter()
-                .map(|&s| {
-                    if s.fract() == 0.0 {
-                        format!("{}", s as i32)
-                    } else {
-                        format!("{}", s)
-                    }
-                })
+                .map(f64::to_string)
                 .collect::<Vec<_>>()
                 .join(", ");
             notes.push(format!(
@@ -228,7 +215,6 @@ mod tests {
         let plan = plan_vibrations(&request, &printer, 600, &[Some(3200.0)]).unwrap();
         let vibrations = plan.vibrations.as_ref().unwrap();
 
-        // Verify that this plan actually has half-window and skipped speeds.
         assert!(
             !vibrations.half_window_speeds.is_empty() || !vibrations.skipped_speeds.is_empty(),
             "Test setup should produce half-window or skipped speeds, got half: {:?}, skipped: {:?}",
@@ -267,11 +253,7 @@ mod tests {
                 "Expected a note about half-window speeds"
             );
             for &speed in &vibrations.half_window_speeds {
-                let speed_str = if speed.fract() == 0.0 {
-                    format!("{}", speed as i32)
-                } else {
-                    format!("{}", speed)
-                };
+                let speed_str = speed.to_string();
                 assert!(
                     half_note.unwrap().contains(&speed_str),
                     "Note should list speed {}: {}",
@@ -291,11 +273,7 @@ mod tests {
                 "Expected a note about skipped speeds"
             );
             for &speed in &vibrations.skipped_speeds {
-                let speed_str = if speed.fract() == 0.0 {
-                    format!("{}", speed as i32)
-                } else {
-                    format!("{}", speed)
-                };
+                let speed_str = speed.to_string();
                 assert!(
                     skipped_note.unwrap().contains(&speed_str),
                     "Note should list speed {}: {}",

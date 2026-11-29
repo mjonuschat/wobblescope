@@ -84,8 +84,6 @@ pub fn stretch_window(fs: f64, shortest_stretch: usize) -> Option<usize> {
     (fitting >= usual / 2).then_some(fitting)
 }
 
-/// The usual Welch window length in seconds: `usual_window(rate_hz)` divided by `rate_hz`.
-/// `None` when the rate is too low (same condition as `usual_window`).
 pub fn full_window_seconds(rate_hz: f64) -> Option<f64> {
     let window = usual_window(rate_hz)?;
     Some(window as f64 / rate_hz)

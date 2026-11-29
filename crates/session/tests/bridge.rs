@@ -1436,7 +1436,6 @@ mod vibrations {
 
     parity_test! {
         fn a_step_with_a_recorded_stroke_is_cut_by_it() {
-            // Build a custom session where the 200 mm/s step has a 155 mm stroke
             let custom_run = VibrationsRun {
                 size: 100.0,
                 z_height: 20.0,
@@ -1455,7 +1454,6 @@ mod vibrations {
             };
 
             let (mut meta, files) = session_of(&setup_custom, &[("a", Health::Ok, 1.0)]);
-            // Set stroke_mm = 155.0 for the 200 mm/s step (index 1)
             meta.segments[0].steps[1].stroke_mm = Some(155.0);
 
             let inputs = vibrations_inputs(&meta, "a", loader(&files)).unwrap();
