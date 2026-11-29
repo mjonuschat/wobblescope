@@ -273,8 +273,10 @@ more and more to the energy.
 
 Wobblescope analyses only the part of each pass where the toolhead moves at constant speed.
 A speed whose constant-speed stretch is too short for a usable analysis at the chosen stroke
-is left out, and the result says up to which speed it analyses. If that is below the top
-speed of the run, a longer stroke brings the faster speeds back in.
+is left out, and the result says up to which speed it analyses. From 100 mm/s up, Wobblescope
+lengthens the stroke of a new capture to what one full analysis window needs, as far as the
+bed allows, and keeps Shake&Tune's number of passes. Where the bed is too short, the session's
+notes list the speeds that get only half a window or none.
 
 ### Why does the symmetry figure show 0% when Shake&Tune shows nothing?
 
