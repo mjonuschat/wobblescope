@@ -31,7 +31,7 @@ pub fn entry() -> Value {
     json!({
         "title": TITLE,
         "href": HREF,
-        "target": "_self",
+        "target": "_blank",
         "position": POSITION,
         "icon": ICON,
     })
