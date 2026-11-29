@@ -1,5 +1,3 @@
-//! The share of the vibration energy above the analysed frequency range.
-
 use std::f64::consts::TAU;
 
 use wobblescope_core::RawSamples;
@@ -7,7 +5,6 @@ use wobblescope_core::vibrations::{Kinematics, StepInput, VibrationsParams, anal
 
 const RATE: f64 = 3200.0;
 
-/// A one-second recording of a sine at `frequency` of amplitude `level`, plus a quiet 40 Hz tone.
 fn tone(frequency: f64, level: f64) -> RawSamples {
     let t: Vec<f64> = (0..3200).map(|i| f64::from(i) / RATE).collect();
     RawSamples {
@@ -54,4 +51,9 @@ fn a_tone_inside_the_range_leaves_almost_none_above_it() {
 #[test]
 fn widening_the_range_to_hold_the_tone_takes_it_from_the_share() {
     assert!(run(350.0, 1000.0) < 0.05);
+}
+
+#[test]
+fn a_range_above_the_whole_spectrum_leaves_exactly_nothing_above_it() {
+    assert_eq!(run(350.0, 5000.0), 0.0);
 }

@@ -17,7 +17,6 @@ export const LOW_FREQ_WARNING =
 /** Shown in the motor panel when the strongest vibration reaches the top of the analysed range. */
 export const HIGH_FREQ_WARNING = "A stronger vibration lies above the range. Increase the frequency range to see it.";
 
-/** The share of the energy above the analysed range from which the profile is flagged. */
 export const ABOVE_RANGE_SHARE_LIMIT = 0.5;
 
 /** Shown under the frequency range select when most of the vibration lies above the range. */

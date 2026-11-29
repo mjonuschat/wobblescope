@@ -615,7 +615,6 @@ where
     let mut grids: Vec<(Grid, Vec<MeasuredCurve>)> = Vec::new();
     // The chips of the worst case share one grid, so they share the speed it stops at.
     let mut worst_cutoff = None;
-    // The worst case is as short of the range as its most affected chip.
     let mut worst_above_range: f64 = 0.0;
     for chip in &meta.chips {
         // The decisions need only metadata, so the inputs are made without the samples.

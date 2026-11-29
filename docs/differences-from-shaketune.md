@@ -264,6 +264,14 @@ resonance peak. That widens the peak, so the damping ratio comes out too high, a
 peaks can blend into one. Wobblescope smooths much less. Expect a lower damping ratio, and
 sometimes a resonance a few hertz away from Shake&Tune's.
 
+### Why does the vibrations profile change with the frequency range?
+
+The profile opens on 1000 Hz, matching Shake&Tune. It only counts vibration up to the range you
+pick. If the printer's strongest vibration lies above it, that vibration is left out, and the motor
+resonance, the speeds to avoid and the symmetry all change. A warning under the Frequency range
+select appears when more than half of the vibration lies above the range. Pick a higher range to
+include it.
+
 ### Why is the vibrations energy lower than Shake&Tune's at high speeds?
 
 Shake&Tune records each speed from the start of the run to the end of its moves and uses

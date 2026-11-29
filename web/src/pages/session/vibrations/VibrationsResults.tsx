@@ -86,7 +86,7 @@ export function VibrationsResults({ id, meta, header }: { id: string; meta: Sess
           <MaxFrequencyPicker value={maxFreq} onChange={setMaxFrequency} />
         </div>
       </div>
-      {shown && aboveRange && (
+      {aboveRange && (
         <Alert tone="warning" variant="inline">
           {aboveRange}
         </Alert>
