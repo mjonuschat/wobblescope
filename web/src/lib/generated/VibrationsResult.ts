@@ -48,6 +48,11 @@ measured: Array<MeasuredCurve>,
  */
 analysed_up_to: number | null, 
 /**
+ * The share of the vibration energy above the analysed frequency range, from 0 to 1, over
+ * every step. Zero when the spectra end inside the range.
+ */
+above_range_share: number, 
+/**
  * `wobblescope-core` version that produced it.
  */
 core_version: string, };

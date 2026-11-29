@@ -1088,7 +1088,9 @@ mod vibrations {
             let grid = |i: usize| grid_of(out.per_chip[i].result.as_ref().unwrap());
             let measured = |i: usize| out.per_chip[i].result.as_ref().unwrap().measured.clone();
             let params = VibrationsParams { max_freq: 200.0, kinematics: Kinematics::Cartesian };
-            let expected = worst_case(&[(&grid(0), &measured(0)), (&grid(1), &measured(1))], &params).unwrap();
+            let mut expected = worst_case(&[(&grid(0), &measured(0)), (&grid(1), &measured(1))], &params).unwrap();
+            let share = |i: usize| out.per_chip[i].result.as_ref().unwrap().above_range_share;
+            expected.above_range_share = share(0).max(share(1));
             assert_eq!(out.worst_case.as_ref().unwrap(), &expected);
             let with_c = worst_case(
                 &[(&grid(0), &measured(0)), (&grid(1), &measured(1)), (&grid(2), &measured(2))],

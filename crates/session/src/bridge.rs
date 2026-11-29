@@ -615,6 +615,8 @@ where
     let mut grids: Vec<(Grid, Vec<MeasuredCurve>)> = Vec::new();
     // The chips of the worst case share one grid, so they share the speed it stops at.
     let mut worst_cutoff = None;
+    // The worst case is as short of the range as its most affected chip.
+    let mut worst_above_range: f64 = 0.0;
     for chip in &meta.chips {
         // The decisions need only metadata, so the inputs are made without the samples.
         let mut inputs = Vec::new();
@@ -685,6 +687,7 @@ where
             if grids.is_empty() {
                 worst_cutoff = profile.analysed_up_to;
             }
+            worst_above_range = worst_above_range.max(profile.above_range_share);
             grids.push((
                 Grid {
                     angles: profile.angles.clone(),
@@ -709,6 +712,7 @@ where
     let mut worst = worst_case(&grid_refs, &params);
     if let Some(worst) = &mut worst {
         worst.analysed_up_to = worst_cutoff;
+        worst.above_range_share = worst_above_range;
     }
     Ok(VibrationsAnalysis {
         per_chip,

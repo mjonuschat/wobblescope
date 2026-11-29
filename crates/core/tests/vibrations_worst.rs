@@ -111,6 +111,8 @@ fn worst_case_of_one_chip_matches_analyze_chip_in_every_other_field() {
     let mut got = worst_case(&[(&grid, &want.measured)], &params()).unwrap();
     want.steps.clear();
     want.motor = None;
+    // The chips' spectra are not in the grids, so the caller sets the share of the worst case.
+    want.above_range_share = 0.0;
     got.steps.clear();
     got.motor = None;
     assert_eq!(got, want);

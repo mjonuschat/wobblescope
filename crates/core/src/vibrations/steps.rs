@@ -30,6 +30,9 @@ pub struct StepPsd {
     pub psd: Vec<f64>,
     /// Trapezoid integral of the summed PSD up to the maximum frequency, over the step's own bins.
     pub energy: f64,
+    /// Trapezoid integral of the summed PSD above the maximum frequency, up to the highest bin of
+    /// the step's own spectrum.
+    pub energy_above: f64,
 }
 
 /// The spectrum of a step: the whole recording without stretches, else the Welch windows of its
@@ -81,6 +84,9 @@ pub fn step_psds(
             .count();
         let freqs = &data.freq_bins[..keep];
         let psd_sum = &data.psd_sum[..keep];
+        // The bin at the top of the range closes the integral above it, as it does below.
+        let above_from = keep.saturating_sub(1);
+        let energy_above = trapz(&data.psd_sum[above_from..], &data.freq_bins[above_from..]);
         if index == 0 {
             target_freqs = freqs.to_vec();
         }
@@ -89,6 +95,7 @@ pub fn step_psds(
             speed: step.speed,
             psd: interp(&target_freqs, freqs, psd_sum),
             energy: trapz(psd_sum, freqs),
+            energy_above,
         };
         match out
             .iter_mut()

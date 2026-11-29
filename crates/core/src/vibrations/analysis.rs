@@ -129,6 +129,10 @@ pub struct VibrationsResult {
     /// Highest speed in mm/s that was analysed, set only when higher speeds were left out because
     /// their constant-speed part is too short for a Welch window.
     pub analysed_up_to: Option<f64>,
+    /// The share of the vibration energy above the analysed frequency range, from 0 to 1, over
+    /// every step. Zero when the spectra end inside the range.
+    #[serde(default)]
+    pub above_range_share: f64,
     /// `wobblescope-core` version that produced it.
     pub core_version: String,
 }
@@ -227,6 +231,7 @@ pub(crate) fn derive(grid: &Grid, kinematics: Kinematics, reference: bool) -> Vi
         motor: None,
         measured: Vec::new(),
         analysed_up_to: None,
+        above_range_share: 0.0,
         core_version: CORE_VERSION.to_string(),
     }
 }
@@ -414,6 +419,13 @@ fn analyze(
             energy: m.energy,
         })
         .collect();
+    let below: f64 = step_psds.iter().map(|s| s.energy).sum();
+    let above: f64 = step_psds.iter().map(|s| s.energy_above).sum();
+    result.above_range_share = if below + above > 0.0 {
+        above / (below + above)
+    } else {
+        0.0
+    };
     result.steps = step_psds
         .iter()
         .map(|s| StepEnergy {
