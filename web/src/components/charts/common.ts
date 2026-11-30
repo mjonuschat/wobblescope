@@ -5,8 +5,22 @@ import type { ChartTheme } from "@/ui-kit/chartTheme";
 /** Pairs each value with its bin. `xs` may be longer than `ys`: a shaper whose range ends lower has fewer values. */
 export const zip = (xs: number[], ys: number[]) => ys.map((y, i) => [xs[i], y]);
 
+/** The value of `ys` (sampled at `xs`) at `at`, linearly between samples and held at the ends. */
+export function interp(xs: number[], ys: number[], at: number): number {
+  const n = Math.min(xs.length, ys.length);
+  if (n === 0) return 0;
+  if (at <= xs[0]) return ys[0];
+  for (let i = 1; i < n; i++) {
+    if (at <= xs[i]) {
+      const t = (at - xs[i - 1]) / (xs[i] - xs[i - 1]);
+      return ys[i - 1] + t * (ys[i] - ys[i - 1]);
+    }
+  }
+  return ys[n - 1];
+}
+
 export const splitLine = (theme: ChartTheme) => ({ lineStyle: { color: theme.grid } });
-const palette = (theme: ChartTheme) => [theme.accent, ...theme.series];
+export const palette = (theme: ChartTheme) => [theme.accent, ...theme.series];
 
 export function base(title: string | null, maxFreq: number, theme: ChartTheme): EChartsCoreOption {
   return {

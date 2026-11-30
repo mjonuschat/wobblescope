@@ -18,7 +18,9 @@ import {
   LABEL_GAP,
   LABEL_LIFT,
   base,
+  interp,
   labelLevels,
+  palette,
   splitLine,
   zip,
 } from "./common";
@@ -52,6 +54,11 @@ export function autoscale(chip: ChipAnalysis, maxFreq: number): number | undefin
 
 /** Where a legend row's items start, to the right of its switch (see `EChart`'s `legendSwitches`). */
 export const LEGEND_LEFT = 92;
+
+/** A shaper's `vals` is the worst case over all points, so a shaped line is only meaningful for one dataset. */
+export function hasShapedRow(chip: ChipAnalysis, recommendation: Recommendation | null): boolean {
+  return recommendation !== null && recommendation.all.length > 0 && chip.datasets.length === 1;
+}
 
 /**
  * One chip's PSDs on the left axis (the total per probe point, with X, Y and Z behind the
@@ -173,6 +180,8 @@ export function psdOption({
     };
   }
   const grid = recommendation?.freq_bins ?? [];
+  const measuredCount = series.length;
+  const colors = palette(theme);
   for (const candidate of recommendation?.all ?? []) {
     series.push({
       name: candidate.name,
@@ -184,15 +193,59 @@ export function psdOption({
       data: zip(grid, candidate.vals),
     });
   }
+  const shaped: string[] = [];
+  const shapedHidden: Record<string, boolean> = {};
+  if (recommendation && hasShapedRow(chip, recommendation)) {
+    const data = chip.datasets[0][1];
+    for (const [at, candidate] of recommendation.all.entries()) {
+      const name = `With ${candidate.name} applied`;
+      // The dashed curves are coloured by ECharts' palette by series index, so the shaped line takes the same colour as its dashed curve.
+      const color = colors[(measuredCount + at) % colors.length];
+      series.push({
+        name,
+        type: "line",
+        yAxisIndex: 0,
+        showSymbol: false,
+        color,
+        lineStyle: { color },
+        itemStyle: { color },
+        tooltip: { show: false },
+        data: zip(
+          grid,
+          candidate.vals.map((v, i) => interp(data.freq_bins, data.psd_sum, grid[i]) * v),
+        ),
+      });
+      shaped.push(name);
+      if (candidate.name !== recommendation.best.name) shapedHidden[name] = false;
+    }
+  }
   const measured = series.filter((s) => s.yAxisIndex === undefined).map((s) => s.name as string);
   const shapers = series.filter((s) => s.yAxisIndex === 1).map((s) => s.name as string);
   return {
     ...base(null, maxFreq, theme),
-    grid: { top: shapers.length > 0 ? 84 : 52, left: 64, right: 64, bottom: 40 },
+    grid: {
+      top: shapers.length > 0 ? (shaped.length > 0 ? 112 : 84) : 52,
+      left: 64,
+      right: 64,
+      bottom: 40,
+    },
     legend: [
       { type: "scroll", data: measured, top: 0, left: LEGEND_LEFT, selected, textStyle: { color: theme.text } },
       ...(shapers.length > 0
         ? [{ type: "scroll", data: shapers, top: 28, left: LEGEND_LEFT, textStyle: { color: theme.text } }]
+        : []),
+      ...(shaped.length > 0
+        ? [
+            {
+              type: "scroll",
+              data: shaped,
+              top: 56,
+              left: LEGEND_LEFT,
+              selected: shapedHidden,
+              formatter: (name: string) => name.replace(/^With (.+) applied$/, "$1"),
+              textStyle: { color: theme.text },
+            },
+          ]
         : []),
     ],
     yAxis: [

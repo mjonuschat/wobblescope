@@ -5,6 +5,7 @@ import { chipAxisColors } from "@/pages/stream/colors";
 import { DEFAULT_CHART_THEME } from "@/ui-kit/chartTheme";
 import { analysis, candidate, recommendation } from "@/test/fixtures";
 
+import { palette } from "./common";
 import { liveSpectrumOption, pointLabel, psdOption, summedOption } from "./options";
 
 type Series = {
@@ -46,11 +47,12 @@ describe("psdOption", () => {
     expect(Object.values(selected).every((v) => v === false)).toBe(true);
   });
 
-  it("puts the measured curves and the shapers in a legend of their own each", () => {
+  it("puts the measured curves, the shapers and the shaped lines in a legend row of their own each", () => {
     const legends = (option as { legend: { data: string[] }[] }).legend;
-    expect(legends).toHaveLength(2);
+    expect(legends).toHaveLength(3);
     expect(legends[0].data).toEqual(["Total", "X", "Y", "Z"]);
     expect(legends[1].data).toEqual(rec.all.map((c) => c.name));
+    expect(legends[2].data).toEqual(rec.all.map((c) => `With ${c.name} applied`));
   });
 
   it("has only the measured legend without a recommendation", () => {
@@ -135,6 +137,114 @@ describe("psdOption shaper curves", () => {
       [5.2, 0.5],
       [5.4, 0.1],
     ]);
+  });
+
+  it("draws the recommended shaper's remaining spectrum on the left axis", () => {
+    const one = analysis().per_chip[0];
+    const spectrum = { ...one.datasets[0][1], freq_bins: [4, 6, 8], psd_sum: [2, 6, 10] };
+    const chip = { ...one, datasets: [[0, spectrum]] as typeof one.datasets };
+    const best = candidate("mzv", 48.2, { vals: [1, 0.5, 0.25] });
+    const rec = { ...recommendation(best), freq_bins: [4, 5, 6], all: [candidate("zv", 55), best] };
+    const option = psdOption({ chip, recommendation: rec, maxFreq: 200 });
+    const shaped = series(option).filter((s) => s.name === "With mzv applied") as unknown as {
+      data: number[][];
+      yAxisIndex?: number;
+    }[];
+    expect(shaped).toHaveLength(1);
+    expect(shaped[0].yAxisIndex).toBe(0);
+    // 5 Hz lies between the measured bins: the Total of 4 there is the mean of 2 and 6.
+    expect(shaped[0].data).toEqual([
+      [4, 2],
+      [5, 2],
+      [6, 1.5],
+    ]);
+  });
+
+  it("draws no shaped lines when the chip has more than one dataset", () => {
+    const one = analysis().per_chip[0];
+    const chip = {
+      ...one,
+      datasets: [one.datasets[0], [1, one.datasets[0][1]] as (typeof one.datasets)[number]],
+    };
+    const option = psdOption({
+      chip,
+      recommendation: recommendation(candidate("mzv", 48.2)),
+      maxFreq: 200,
+    });
+    expect(series(option).filter((s) => s.name.startsWith("With "))).toEqual([]);
+    expect((option as { legend: unknown[] }).legend).toHaveLength(2);
+  });
+
+  it("draws one shaped line per fitted shaper", () => {
+    const rec = recommendation(candidate("mzv", 48.2));
+    const option = psdOption({
+      chip: analysis().per_chip[0],
+      recommendation: rec,
+      maxFreq: 200,
+    });
+    expect(
+      series(option)
+        .filter((s) => s.name.startsWith("With "))
+        .map((s) => s.name),
+    ).toEqual(rec.all.map((c) => `With ${c.name} applied`));
+  });
+
+  it("shows only the recommended shaper's line at first, in a third legend row", () => {
+    const rec = recommendation(candidate("mzv", 48.2));
+    const option = psdOption({
+      chip: analysis().per_chip[0],
+      recommendation: rec,
+      maxFreq: 200,
+    });
+    const legends = (
+      option as {
+        legend: { data: string[]; selected?: Record<string, boolean>; formatter?: (name: string) => string }[];
+      }
+    ).legend;
+    expect(legends).toHaveLength(3);
+    expect(legends[2].data).toEqual(["With zv applied", "With mzv applied"]);
+    expect(legends[2].selected).toEqual({ "With zv applied": false });
+    const formatter = legends[2].formatter as (name: string) => string;
+    expect(formatter("With mzv applied")).toBe("mzv");
+    expect(formatter("Total")).toBe("Total");
+  });
+
+  it("draws each shaped line solid in its shaper's colour", () => {
+    const rec = recommendation(candidate("mzv", 48.2));
+    const option = psdOption({
+      chip: analysis().per_chip[0],
+      recommendation: rec,
+      maxFreq: 200,
+    });
+    const all = series(option);
+    const shaped = all.find((s) => s.name === "With mzv applied") as unknown as {
+      lineStyle: { color: string; type?: string };
+    };
+    const colors = palette(DEFAULT_CHART_THEME);
+    const dashedAt = all.findIndex((s) => s.name === "mzv");
+    expect(shaped.lineStyle.type).toBeUndefined();
+    expect(shaped.lineStyle.color).toBe(colors[dashedAt % colors.length]);
+  });
+
+  it("hides the shaped lines from the tooltip and colours marker and icon with the line", () => {
+    const rec = recommendation(candidate("mzv", 48.2));
+    const option = psdOption({
+      chip: analysis().per_chip[0],
+      recommendation: rec,
+      maxFreq: 200,
+    });
+    const shaped = series(option).filter((s) => s.name.startsWith("With ")) as unknown as {
+      tooltip: { show: boolean };
+      color: string;
+      itemStyle: { color: string };
+      lineStyle: { color: string };
+    }[];
+    expect(shaped.length).toBeGreaterThan(0);
+    for (const line of shaped) {
+      expect(line.tooltip.show).toBe(false);
+      expect(line.color).toBe(line.lineStyle.color);
+      expect(line.itemStyle.color).toBe(line.lineStyle.color);
+    }
   });
 
   it("shows each shaper's remaining vibration as a percentage in the tooltip", () => {
