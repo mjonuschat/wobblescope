@@ -17,7 +17,6 @@ import { useChartTheme } from "@/ui-kit/chartTheme";
 import { chipColor } from "./colors";
 import { DEFAULT_BAND_HALF_WIDTH, EnergyStrip } from "./EnergyStrip";
 import { ChipPicker } from "./ChipPicker";
-import { ConsoleCard } from "./ConsoleCard";
 import { DisplaySettings, PauseButton, type Range } from "./DisplaySettings";
 import { HealthBadge } from "./HealthBadge";
 import { HoldPanel, MAX_HZ, MIN_HZ } from "./HoldPanel";
@@ -291,7 +290,6 @@ export function StreamPage({ createWorker }: Props) {
           ))}
         </Panel>
       )}
-      <ConsoleCard lines={stream.state.console} />
     </section>
   );
 }

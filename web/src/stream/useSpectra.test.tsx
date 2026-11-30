@@ -49,7 +49,7 @@ function setup() {
     return () => handlers.delete(handler);
   };
   const api = (chips: Record<string, ChipStreamState>): StreamApi => ({
-    state: { connected: true, hello: null, chips, console: [] },
+    state: { connected: true, hello: null, chips },
     subscribe() {},
     unsubscribe() {},
     onFrame,

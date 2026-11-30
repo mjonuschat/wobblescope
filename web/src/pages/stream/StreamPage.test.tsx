@@ -598,17 +598,6 @@ describe("the stream page", () => {
     expect(badge.getAttribute("aria-label")).toContain("wasm failed");
   });
 
-  it("shows console lines with errors in red and prefixes stripped", async () => {
-    open();
-    await connect();
-    expect(screen.queryByLabelText("Klipper console")).toBeNull();
-    server({ type: "console", lines: ["// info line", "echo: hello", "!! Move out of range"] });
-    expect(screen.getByLabelText("Klipper console")).toBeTruthy();
-    expect(screen.getByText("info line")).toBeTruthy();
-    expect(screen.getByText("hello")).toBeTruthy();
-    expect(screen.getByText("!! Move out of range").className).toContain("text-destructive");
-  });
-
   it("has a Live view link under Measure in the sidebar", async () => {
     stubApiWithStatus(() => ({ status: 404, body: { error: "not_found", message: "no" } }));
     renderRoute("/sessions");

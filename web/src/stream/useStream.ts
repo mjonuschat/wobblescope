@@ -9,8 +9,6 @@ import { type DecodedFrame, decodeFrame } from "./frames";
 export type Hello = Extract<ServerMessage, { type: "hello" }>;
 export type Health = Extract<ServerMessage, { type: "health" }>;
 
-const CONSOLE_LINES = 5;
-
 /** What the socket tells the page about one chip. */
 export interface ChipStreamState {
   index: number;
@@ -30,7 +28,6 @@ export interface StreamState {
   connected: boolean;
   hello: Hello | null;
   chips: Record<string, ChipStreamState>;
-  console: string[];
 }
 
 export interface StreamApi {
@@ -41,7 +38,7 @@ export interface StreamApi {
   onFrame: (handler: (chip: string, frame: DecodedFrame) => void) => () => void;
 }
 
-const INITIAL: StreamState = { connected: false, hello: null, chips: {}, console: [] };
+const INITIAL: StreamState = { connected: false, hello: null, chips: {} };
 
 /** The websocket URL. It is `api/stream` below the document base, with `ws` or `wss`. */
 export function streamUrl(): string {
@@ -135,9 +132,6 @@ export function useStream(): StreamApi {
           });
           break;
         }
-        case "console":
-          setState((old) => ({ ...old, console: [...old.console, ...message.lines].slice(-CONSOLE_LINES) }));
-          break;
       }
     };
 

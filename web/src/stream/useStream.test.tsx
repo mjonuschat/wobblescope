@@ -113,13 +113,4 @@ describe("useStream", () => {
     expect(second.sent).toEqual(first.sent);
     expect(second.sent).toHaveLength(1);
   });
-
-  it("keeps the last five console lines", () => {
-    const { result } = renderHook(() => useStream());
-    const socket = FakeSocket.latest;
-    act(() => socket.open());
-    act(() => socket.send({ type: "console", lines: ["1", "2", "3", "4"] }));
-    act(() => socket.send({ type: "console", lines: ["5", "6", "7"] }));
-    expect(result.current.state.console).toEqual(["3", "4", "5", "6", "7"]);
-  });
 });

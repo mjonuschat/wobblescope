@@ -10,7 +10,7 @@ let handler: ((chip: string, frame: DecodedFrame) => void) | null = null;
 let frames: FrameRequestCallback[] = [];
 
 const stream = {
-  state: { connected: true, hello: null, chips: {}, console: [] },
+  state: { connected: true, hello: null, chips: {} },
   subscribe: () => {},
   unsubscribe: () => {},
   onFrame: (h: (chip: string, frame: DecodedFrame) => void) => {
