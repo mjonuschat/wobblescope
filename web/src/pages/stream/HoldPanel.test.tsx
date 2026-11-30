@@ -143,7 +143,7 @@ describe("HoldPanel", () => {
     expect(api.stop).toHaveBeenCalled();
   });
 
-  it("lists every failure and points at the Home button", async () => {
+  it("lists every failure and points at the Home buttons on the Printer page", async () => {
     renderPanel(
       hold({
         failures: [
@@ -154,7 +154,7 @@ describe("HoldPanel", () => {
     );
     expect(await screen.findByText(/a print is paused/)).toBeTruthy();
     const homed = screen.getByText(/not homed: Z/);
-    expect(homed.textContent).toMatch(/Home button in the page header/);
+    expect(homed.textContent).toMatch(/Home buttons on the Printer page/);
   });
 
   it("says why a hold failed and nothing about one that ended normally", async () => {

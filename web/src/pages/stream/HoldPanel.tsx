@@ -208,7 +208,7 @@ export function HoldPanel({ hold, frequencyOfInterest, streaming }: Props) {
           {hold.failures.map((f) => (
             <li key={f.check}>
               {f.message}
-              {f.check === "homed" && ". Use the Home button in the page header."}
+              {f.check === "homed" && ". Use the Home buttons on the Printer page."}
             </li>
           ))}
         </ul>
