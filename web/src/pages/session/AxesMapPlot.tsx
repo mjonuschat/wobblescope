@@ -6,20 +6,11 @@ import { EChart } from "@/components/charts/EChart";
 import { WIDE_CHART } from "@/components/charts/size";
 import { InfoHint } from "@/components/InfoHint";
 import { cn } from "@/lib/utils";
+import { chipAxisColors } from "@/pages/stream/colors";
 import { DEFAULT_CHART_THEME, type ChartTheme, useChartTheme } from "@/ui-kit/chartTheme";
 import type { AxesMapResult } from "@/lib/generated/AxesMapResult";
 import type { AxisMatch } from "@/lib/generated/AxisMatch";
 import type { ChipAxis } from "@/lib/generated/ChipAxis";
-
-/**
- * The colors of the chip axes x, y and z: violet, the accent and magenta, the hues of Shake&Tune's purple,
- * orange and pink, taken from the theme so each reads on a light and a dark surface.
- */
-export const chipAxisColors = (theme: ChartTheme): readonly [string, string, string] => [
-  theme.series[0],
-  theme.accent,
-  theme.series[2],
-];
 
 const MACHINE_AXES = ["X", "Y", "Z"] as const;
 const CHIP_AXIS_INDEX: Record<ChipAxis, number> = { X: 0, Y: 1, Z: 2 };

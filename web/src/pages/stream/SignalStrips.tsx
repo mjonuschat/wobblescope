@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { UnitInput } from "@/components/UnitInput";
+import { useChartTheme } from "@/ui-kit/chartTheme";
+
+import { chipAxisColors } from "./colors";
 
 import type { ChipSignal } from "./useSignalBuffers";
 
@@ -93,19 +96,21 @@ function drawStrip(
 export function SignalStrips({ chips, paused }: Props) {
   const [drawn, setDrawn] = useState(chips);
   if (!paused && drawn !== chips) setDrawn(chips);
+  const theme = useChartTheme();
+  const axisColors = useMemo(() => chipAxisColors(theme), [theme]);
   const canvases = useRef(new Map<string, HTMLCanvasElement>());
   const [scales, setScales] = useState<Record<string, { auto: boolean; text: string }>>({});
 
   useEffect(() => {
-    for (const { chip, color, signal } of drawn) {
+    for (const { chip, signal } of drawn) {
       const fixed = scales[chip];
       const manual = fixed && !fixed.auto ? Number(fixed.text) : 0;
-      for (const axis of AXES) {
+      AXES.forEach((axis, i) => {
         const canvas = canvases.current.get(`${chip}/${axis}`);
-        if (canvas) drawStrip(canvas, signal, axis, color, Number.isFinite(manual) ? manual : 0);
-      }
+        if (canvas) drawStrip(canvas, signal, axis, axisColors[i], Number.isFinite(manual) ? manual : 0);
+      });
     }
-  }, [drawn, scales]);
+  }, [drawn, scales, axisColors]);
 
   return (
     <div className="space-y-4">
@@ -148,7 +153,7 @@ export function SignalStrips({ chips, paused }: Props) {
               />
             </div>
           </div>
-          {AXES.map((axis) => (
+          {AXES.map((axis, i) => (
             <div key={axis} className="relative">
               <canvas
                 width={WIDTH}
@@ -161,7 +166,7 @@ export function SignalStrips({ chips, paused }: Props) {
                   else canvases.current.delete(`${chip}/${axis}`);
                 }}
               />
-              <span className="pointer-events-none absolute top-1 left-2 text-xs text-muted-foreground">
+              <span className="pointer-events-none absolute top-1 left-2 text-xs" style={{ color: axisColors[i] }}>
                 {axis.toUpperCase()}
               </span>
             </div>

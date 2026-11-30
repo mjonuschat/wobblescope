@@ -19,7 +19,7 @@ import type { FinishedTest } from "@/lib/generated/FinishedTest";
 import type { Phase } from "@/lib/generated/Phase";
 import type { TestState } from "@/lib/generated/TestState";
 
-import { chipAxisColors } from "@/pages/session/AxesMapPlot";
+import { chipAxisColors } from "@/pages/stream/colors";
 import { useChartTheme } from "@/ui-kit/chartTheme";
 import { SessionResults } from "@/pages/session/SessionResults";
 

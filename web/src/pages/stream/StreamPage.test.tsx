@@ -210,6 +210,17 @@ describe("the stream page", () => {
     expect(JSON.parse(screen.getByTestId("spectrogram").textContent ?? "").range).not.toBe(3);
   });
 
+  it("shows the live spectrum above the signals", async () => {
+    open();
+    await connect();
+    pick("a1");
+    server(streamHeader("a1", 0));
+    act(() => worker.emit({ type: "spectrum", chip: "a1", spectrum: spectrum(1), peaks: [] }));
+    const chart = screen.getByTestId("spectrum-chart");
+    const strips = screen.getByTestId("strips");
+    expect(chart.compareDocumentPosition(strips) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("offers a picked frequency to the hold panel and draws no line while idle", async () => {
     open();
     await connect();

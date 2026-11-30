@@ -226,14 +226,6 @@ export function StreamPage({ createWorker }: Props) {
           </CardContent>
         </Card>
       )}
-      {selected.length > 0 && (
-        <Panel title="Signals">
-          <SignalStrips
-            paused={paused}
-            chips={selected.map((chip, i) => ({ chip, color: chipColor(i, theme), signal: shownSignals[chip] }))}
-          />
-        </Panel>
-      )}
       {shown.length > 0 && (
         <Panel
           title="Live spectrum"
@@ -258,6 +250,14 @@ export function StreamPage({ createWorker }: Props) {
               peakHold: entry.peakHold,
               axes,
             }))}
+          />
+        </Panel>
+      )}
+      {selected.length > 0 && (
+        <Panel title="Signals">
+          <SignalStrips
+            paused={paused}
+            chips={selected.map((chip, i) => ({ chip, color: chipColor(i, theme), signal: shownSignals[chip] }))}
           />
         </Panel>
       )}

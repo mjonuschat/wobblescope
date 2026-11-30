@@ -8,7 +8,7 @@ import type { Recommendation } from "@/lib/generated/Recommendation";
 import type { Spectrum } from "@/lib/generated/Spectrum";
 import type { SummedPsd } from "@/lib/generated/SummedPsd";
 import { AXIS_LABEL, type Axis3 } from "@/pages/stream/axes";
-import { chipColor } from "@/pages/stream/colors";
+import { chipAxisColors } from "@/pages/stream/colors";
 import { DEFAULT_CHART_THEME, type ChartTheme } from "@/ui-kit/chartTheme";
 
 import {
@@ -271,9 +271,11 @@ const SPECTRUM_VALUES = {
   sum: (s: Spectrum) => s.psd_sum,
 } as const;
 
+const CHIP_DASHES = ["solid", "dashed", "dotted"] as const;
+
 /**
- * The live spectra. One line per chip and chosen axis in the chip's colour, a faint peak-hold
- * line per chip (the summed spectrum's hold) and the chip's peaks marked on its first line.
+ * The live spectra. One line per chip and chosen axis, a faint peak-hold line per chip (the summed
+ * spectrum's hold) and the chip's peaks marked on its first line.
  */
 export function liveSpectrumOption({
   chips,
@@ -282,15 +284,23 @@ export function liveSpectrumOption({
   theme = DEFAULT_CHART_THEME,
 }: LiveSpectrumInput): EChartsCoreOption {
   const series: Record<string, unknown>[] = [];
+  const axisColors = {
+    x: chipAxisColors(theme)[0],
+    y: chipAxisColors(theme)[1],
+    z: chipAxisColors(theme)[2],
+    sum: theme.neutral[0],
+  };
   chips.forEach(({ chip, colorIndex, spectrum, peaks, peakHold, axes }, index) => {
-    const color = chipColor(colorIndex ?? index, theme);
+    const place = colorIndex ?? index;
+    const type = CHIP_DASHES[place % CHIP_DASHES.length];
     axes.forEach((axis, n) => {
+      const color = axisColors[axis];
       const line: Record<string, unknown> = {
         name: `${chip} ${AXIS_LABEL[axis]}`,
         type: "line",
         showSymbol: false,
         color,
-        lineStyle: { color, width: 1.5, type: axis === "sum" ? "solid" : axis === "x" ? "dashed" : "dotted" },
+        lineStyle: { color, width: 1.5, type },
         data: zip(spectrum.freq_bins, SPECTRUM_VALUES[axis](spectrum)),
       };
       if (n === 0) {
@@ -326,8 +336,8 @@ export function liveSpectrumOption({
       name: `${chip} Peak Hold`,
       type: "line",
       showSymbol: false,
-      color,
-      lineStyle: { color, width: 1, opacity: 0.3 },
+      color: axisColors.sum,
+      lineStyle: { color: axisColors.sum, width: 1, opacity: 0.3, type },
       data: zip(spectrum.freq_bins, peakHold),
     });
   });

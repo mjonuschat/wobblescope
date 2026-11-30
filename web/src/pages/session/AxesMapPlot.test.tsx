@@ -4,16 +4,10 @@ import { describe, expect, it, vi } from "vitest";
 import type { AxesMapResult } from "@/lib/generated/AxesMapResult";
 import type { AxisMatch } from "@/lib/generated/AxisMatch";
 import { dark, light, resolve } from "@/test/tokens";
+import { chipAxisColors } from "@/pages/stream/colors";
 import { chartThemeFrom, DEFAULT_CHART_THEME } from "@/ui-kit/chartTheme";
 
-import {
-  AxesMapPlot,
-  chipAxisColors,
-  isometric,
-  movementOption,
-  movementZones,
-  orientationArrows,
-} from "./AxesMapPlot";
+import { AxesMapPlot, isometric, movementOption, movementZones, orientationArrows } from "./AxesMapPlot";
 
 vi.mock("@/components/charts/EChart", () => ({
   EChart: ({ label }: { label: string }) => <div role="img" aria-label={label} />,

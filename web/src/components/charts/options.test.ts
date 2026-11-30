@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { formatHz } from "@/lib/format";
-import { chipColor } from "@/pages/stream/colors";
+import { chipAxisColors } from "@/pages/stream/colors";
+import { DEFAULT_CHART_THEME } from "@/ui-kit/chartTheme";
 import { analysis, candidate, recommendation } from "@/test/fixtures";
 
 import { liveSpectrumOption, pointLabel, psdOption, summedOption } from "./options";
@@ -189,7 +190,7 @@ describe("liveSpectrumOption", () => {
   type Live = {
     name: string;
     color: string;
-    lineStyle: { color: string; opacity?: number };
+    lineStyle: { color: string; opacity?: number; type: string };
     markPoint?: { data: { coord: number[]; label: { formatter: string } }[] };
   };
   const live = (option as { series: Live[] }).series;
@@ -203,20 +204,45 @@ describe("liveSpectrumOption", () => {
     expect(live.map((s) => s.name)).toEqual(["a X", "a Total", "a Peak Hold", "b Z", "b Peak Hold"]);
   });
 
-  it("colours every line of a chip with that chip\u2019s colour", () => {
-    for (const name of ["a X", "a Total", "a Peak Hold"]) {
-      expect(byName(name).color).toBe(chipColor(0));
-      expect(byName(name).lineStyle.color).toBe(chipColor(0));
-    }
-    for (const name of ["b Z", "b Peak Hold"]) expect(byName(name).lineStyle.color).toBe(chipColor(1));
+  const [xColor, yColor, zColor] = chipAxisColors(DEFAULT_CHART_THEME);
+  const total = DEFAULT_CHART_THEME.neutral[0];
+
+  it("colours a spectrum line by its axis and the total in a neutral, whatever the chip", () => {
+    expect(byName("a X").lineStyle.color).toBe(xColor);
+    expect(byName("b Z").lineStyle.color).toBe(zColor);
+    expect(byName("a Total").lineStyle.color).toBe(total);
+    expect(byName("a X").color).toBe(xColor);
+    const y = liveSpectrumOption({
+      chips: [{ chip: "c", spectrum, peaks: [], peakHold: [], axes: ["y"] }],
+      maxHz: 200,
+    });
+    expect((y as { series: Live[] }).series[0].lineStyle.color).toBe(yColor);
   });
 
-  it("colours by colorIndex when given, not by position", () => {
+  it("tells chips apart by line style: solid, then dashed, then dotted", () => {
+    const three = liveSpectrumOption({
+      chips: ["a", "b", "c"].map((chip) => ({ chip, spectrum, peaks: [], peakHold: [], axes: ["x" as const] })),
+      maxHz: 200,
+    });
+    const types = (three as { series: Live[] }).series
+      .filter((s) => s.name.endsWith(" X"))
+      .map((s) => s.lineStyle.type);
+    expect(types).toEqual(["solid", "dashed", "dotted"]);
+    expect(byName("a Total").lineStyle.type).toBe("solid");
+    expect(byName("b Z").lineStyle.type).toBe("dashed");
+  });
+
+  it("keeps a chip's style by colorIndex when given, not by position", () => {
     const picked = liveSpectrumOption({
       chips: [{ chip: "b", colorIndex: 1, spectrum, peaks: [], peakHold: [], axes: ["sum"] }],
       maxHz: 200,
     });
-    expect((picked as { series: Live[] }).series[0].lineStyle.color).toBe(chipColor(1));
+    expect((picked as { series: Live[] }).series[0].lineStyle.type).toBe("dashed");
+  });
+
+  it("draws a chip's peak-hold line in the neutral with the chip's line style", () => {
+    expect(byName("a Peak Hold").lineStyle.color).toBe(total);
+    expect(byName("b Peak Hold").lineStyle.type).toBe("dashed");
   });
 
   it("draws the peak-hold lines faintly and the spectra solidly", () => {

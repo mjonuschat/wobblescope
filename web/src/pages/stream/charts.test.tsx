@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Spectrum } from "@/lib/generated/Spectrum";
 
-import { chipColor } from "./colors";
+import { DEFAULT_CHART_THEME } from "@/ui-kit/chartTheme";
+
+import { chipAxisColors, chipColor } from "./colors";
 import { Spectrogram, frequencyTicks, timeTicks } from "./Spectrogram";
 import { SignalStrips } from "./SignalStrips";
 import type { ChipSignal } from "./useSignalBuffers";
@@ -23,8 +25,11 @@ function fakeContext(): CanvasRenderingContext2D {
     strokeStyle: "",
     lineWidth: 1,
     ...Object.fromEntries(
-      ["beginPath", "moveTo", "lineTo", "stroke", "clearRect", "drawImage", "putImageData"].map((n) => [n, record(n)]),
+      ["beginPath", "moveTo", "lineTo", "clearRect", "drawImage", "putImageData"].map((n) => [n, record(n)]),
     ),
+    stroke: () => {
+      calls.push(["stroke", context.strokeStyle]);
+    },
     createImageData: (width: number, height: number) => ({
       width,
       height,
@@ -65,6 +70,12 @@ describe("SignalStrips", () => {
   it("draws at most 200 trail buffers per axis, plus the solid line", () => {
     render(<SignalStrips chips={[{ chip: "a", color: "#fff", signal: signal(300) }]} paused={false} />);
     expect(count("stroke")).toBe(3 * (200 + 1));
+  });
+
+  it("draws the X, Y and Z strips in the axis colors, not the chip's", () => {
+    render(<SignalStrips chips={[{ chip: "a", color: "#fff", signal: signal(0) }]} paused={false} />);
+    const strokes = calls.filter(([n]) => n === "stroke").map((c) => c[1]);
+    expect(strokes).toEqual([...chipAxisColors(DEFAULT_CHART_THEME)]);
   });
 
   it("changes the plotted amplitude with a manual scale", () => {
