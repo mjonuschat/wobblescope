@@ -581,6 +581,50 @@ const MAJOR_ANGLES = [0, 45, 90, 135];
 
 const sameAngle = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 
+interface AngularTooltipItem {
+  seriesName?: string;
+  marker?: string;
+  value?: unknown;
+}
+
+const angularEnergy = (item: AngularTooltipItem): number => Number((item.value as number[] | undefined)?.[1]);
+
+export function angularProfilesTooltip(params: AngularTooltipItem | AngularTooltipItem[]): string {
+  const items = Array.isArray(params) ? params : [params];
+  const speed = Number((items[0]?.value as number[] | undefined)?.[0]);
+  const header = `<div style="font-weight:bold">${Number.isFinite(speed) ? speed.toFixed(1) : ""} mm/s</div>`;
+  const rows = [...items].sort((a, b) => {
+    const first = angularEnergy(a);
+    const second = angularEnergy(b);
+    if (Number.isFinite(first) && Number.isFinite(second)) return second - first;
+    if (Number.isFinite(second)) return 1;
+    if (Number.isFinite(first)) return -1;
+    return 0;
+  });
+  const lines = rows.map((item) => {
+    const energy = angularEnergy(item);
+    return `${item.marker ?? ""}${item.seriesName ?? ""}: ${Number.isFinite(energy) ? siEnergy(energy) : ""}`;
+  });
+  return [header, ...lines].join("<br/>");
+}
+
+/** Beside the cursor with a gap, falling back to the other side at the edge, so the box never covers the point. */
+export function angularTooltipPosition(
+  point: number[],
+  _params: unknown,
+  _dom: unknown,
+  _rect: unknown,
+  size: { viewSize: number[]; contentSize: number[] },
+): number[] {
+  const gap = 12;
+  const [x, y] = point;
+  const [viewWidth, viewHeight] = size.viewSize;
+  const [contentWidth, contentHeight] = size.contentSize;
+  const left = x + gap + contentWidth > viewWidth ? x - gap - contentWidth : x + gap;
+  const top = Math.max(0, Math.min(y - contentHeight / 2, Math.max(0, viewHeight - contentHeight)));
+  return [left, top];
+}
+
 /**
  * The speed profile of each angle of `preset`. With `hasStep` (the run recorded an angular step),
  * an angle the result measured is a solid series of its own recorded speeds and energy, named
@@ -623,7 +667,7 @@ export function angularProfilesOption(
   return {
     ...base(theme),
     color: curves.map(([angle]) => angleColor(angle, theme)),
-    tooltip: { trigger: "axis" },
+    tooltip: { trigger: "axis", formatter: angularProfilesTooltip, position: angularTooltipPosition },
     legend: [
       { type: "scroll", data: major, top: 0, left: LEGEND_LEFT, textStyle: { color: theme.text } },
       ...(minor.length > 0

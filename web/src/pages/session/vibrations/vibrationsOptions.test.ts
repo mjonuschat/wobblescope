@@ -455,6 +455,45 @@ describe("angularProfilesOption", () => {
     const limited = series(angularProfilesOption(vibrationsResult(), "limited_corexy")).map((x) => x.name);
     expect(limited[2]).toBe("A (45 deg)");
   });
+
+  it("lists the speed in a bold header and the angles sorted by compact energy", () => {
+    const option = angularProfilesOption(vibrationsResult(), "corexy") as Loose;
+    const formatter = option.tooltip.formatter as (
+      params: {
+        seriesName: string;
+        marker: string;
+        value: number[];
+      }[],
+    ) => string;
+    const html = formatter([
+      { seriesName: "A (45 deg)", marker: "<m-a>", value: [63.456, 42] },
+      { seriesName: "X (0 deg)", marker: "<m-x>", value: [63.456, 14731932.975026678] },
+      { seriesName: "Y (90 deg)", marker: "<m-y>", value: [63.456, 3200] },
+    ]);
+    expect(html).toContain("63.5 mm/s");
+    expect(html).toContain("bold");
+    expect(html.indexOf("X (0 deg)")).toBeLessThan(html.indexOf("Y (90 deg)"));
+    expect(html.indexOf("Y (90 deg)")).toBeLessThan(html.indexOf("A (45 deg)"));
+    expect(html).toContain("14.7M");
+    expect(html).toContain("3.2k");
+    expect(html).not.toContain("14731932");
+    expect(html).toContain("<m-x>");
+  });
+
+  it("keeps the tooltip clear of the cursor", () => {
+    const option = angularProfilesOption(vibrationsResult(), "corexy") as Loose;
+    const position = option.tooltip.position as (
+      point: number[],
+      params: unknown,
+      dom: unknown,
+      rect: unknown,
+      size: { viewSize: number[]; contentSize: number[] },
+    ) => number[];
+    const at = position([300, 200], [], null, null, { viewSize: [600, 400], contentSize: [150, 100] });
+    expect(Math.abs(at[0] - 300)).toBeGreaterThanOrEqual(8);
+    expect(at[0]).toBeGreaterThanOrEqual(0);
+    expect(at[0] + 150).toBeLessThanOrEqual(600);
+  });
 });
 
 describe("angle presets", () => {
