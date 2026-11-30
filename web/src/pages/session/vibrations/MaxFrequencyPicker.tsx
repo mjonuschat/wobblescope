@@ -1,3 +1,4 @@
+import { InfoHint } from "@/components/InfoHint";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
@@ -8,7 +9,12 @@ const items = MAX_FREQUENCIES.map((hz) => ({ value: String(hz), label: `${hz} Hz
 export function MaxFrequencyPicker({ value, onChange }: { value: number; onChange: (hz: number) => void }) {
   return (
     <div className="flex items-center gap-3">
-      <Label htmlFor="vibrations-max-frequency">Frequency range</Label>
+      <span className="flex items-center gap-1">
+        <Label htmlFor="vibrations-max-frequency">Frequency range</Label>
+        <InfoHint label="Frequency range">
+          The highest frequency the profile analyses. Vibration above it is left out.
+        </InfoHint>
+      </span>
       <Select
         items={items}
         value={String(value)}

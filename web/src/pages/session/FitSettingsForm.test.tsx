@@ -78,6 +78,12 @@ describe("FitSettingsForm", () => {
     expect(onApply).not.toHaveBeenCalled();
   });
 
+  it("says an empty or zero corner rounding means no limit", async () => {
+    render(<FitSettingsForm onApply={vi.fn()} />);
+    fireEvent.focus(screen.getByRole("button", { name: "About maximum corner rounding" }));
+    expect((await screen.findAllByText(/Empty or 0 means no limit\./)).length).toBeGreaterThan(0);
+  });
+
   it("takes the vibration limit as a percentage", () => {
     const onApply = vi.fn();
     render(<FitSettingsForm onApply={onApply} />);

@@ -36,7 +36,7 @@ function hintFor(key: keyof FitDraft, recorded: FitBaseline["recorded"]): string
         recorded,
       )}Empty estimates it from the data.`;
     case "max_smoothing":
-      return "Skip shapers that round corners more than this. Empty means no limit.";
+      return "Skip shapers that round corners more than this. Empty or 0 means no limit.";
     case "max_vibrations":
       return "When even the best shaper leaves more vibration than this, prefer sharper corners. Empty uses the default.";
   }
