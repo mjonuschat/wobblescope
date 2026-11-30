@@ -136,6 +136,22 @@ describe("psdOption shaper curves", () => {
       [5.4, 0.1],
     ]);
   });
+
+  it("shows each shaper's remaining vibration as a percentage in the tooltip", () => {
+    const rec = recommendation(candidate("mzv", 48.2));
+    const option = psdOption({
+      chip: analysis().per_chip[0],
+      recommendation: rec,
+      maxFreq: 200,
+    });
+    const curves = series(option).filter((s) => s.yAxisIndex === 1) as unknown as {
+      tooltip: { valueFormatter: (value: number) => string };
+    }[];
+    expect(curves.length).toBeGreaterThan(0);
+    for (const curve of curves) {
+      expect(curve.tooltip.valueFormatter(0.3897912564667283)).toBe("39%");
+    }
+  });
 });
 
 describe("pointLabel", () => {

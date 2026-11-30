@@ -180,6 +180,7 @@ export function psdOption({
       yAxisIndex: 1,
       showSymbol: false,
       lineStyle: { type: "dashed" },
+      tooltip: { valueFormatter: (value: number) => `${Math.round(value * 100)}%` },
       data: zip(grid, candidate.vals),
     });
   }
