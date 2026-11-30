@@ -13,20 +13,12 @@ import { ScaleDialog } from "./ScaleDialog";
 import { ShaperTable } from "./ShaperTable";
 import { useChartTheme } from "@/ui-kit/chartTheme";
 
-export interface SharedScale {
-  value: number | null;
-  onChange: (value: number | null) => void;
-  auto?: number;
-}
-
 interface Props {
   chip: ChipAnalysis;
   switcher: ReactNode;
   snippets: string[] | null;
   maxFreq: number;
   decisions: DatasetDecision[];
-  /** Replaces the chart's own scale, so two charts can be compared at one scale. */
-  scale?: SharedScale;
   /** Links the chart's tooltip and legend with the other charts of the group. */
   linkGroup?: string;
 }
@@ -37,15 +29,12 @@ function ChipDetails({
   maxFreq,
   decisions,
   maxScale,
-  autoScale,
   chartHeight,
   corner,
   linkGroup,
-}: Omit<Props, "switcher" | "scale"> & {
+}: Omit<Props, "switcher"> & {
   /** The left axis of the PSD chart ends here; `null` scales it to the data. */
   maxScale: number | null;
-  /** The scale to use when `maxScale` is `null`, in place of one fitted to this chart's data. */
-  autoScale?: number;
   chartHeight?: number | string;
   corner?: ReactNode;
 }) {
@@ -53,8 +42,8 @@ function ChipDetails({
   const rec = chip.recommendation;
   // The same option on a re-render keeps the legend choices.
   const option = useMemo(
-    () => psdOption({ chip, recommendation: rec, maxFreq, maxScale: maxScale ?? autoScale ?? null, theme }),
-    [chip, rec, maxFreq, maxScale, autoScale, theme],
+    () => psdOption({ chip, recommendation: rec, maxFreq, maxScale, theme }),
+    [chip, rec, maxFreq, maxScale, theme],
   );
   const reasons = decisions
     .filter((d) => d.chip === chip.chip)
@@ -83,12 +72,10 @@ function ChipDetails({
   );
 }
 
-export function ChipResult({ chip, switcher, snippets, maxFreq, decisions, scale, linkGroup }: Props) {
-  // Where the vibration axis ends. `null` fits it to the data.
-  const [ownScale, setOwnScale] = useState<number | null>(null);
-  const maxScale = scale ? scale.value : ownScale;
-  const setMaxScale = scale ? scale.onChange : setOwnScale;
-  const details = { chip, snippets, maxFreq, decisions, maxScale, autoScale: scale?.auto };
+export function ChipResult({ chip, switcher, snippets, maxFreq, decisions, linkGroup }: Props) {
+  // Where the vibration axis ends. `null` fits it to this chart's data.
+  const [maxScale, setMaxScale] = useState<number | null>(null);
+  const details = { chip, snippets, maxFreq, decisions, maxScale };
   const expand = (
     <ExpandDialog title={`Resonance and shapers: ${chip.chip}`}>
       <ChipDetails {...details} chartHeight={EXPANDED_CHART_HEIGHT} />

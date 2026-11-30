@@ -8,9 +8,15 @@ import { analysis, twoAxisMeta } from "@/test/fixtures";
 import { AxisPairResults } from "./AxisPairResults";
 
 const options = vi.hoisted(() => [] as { yAxis?: { max?: number } }[]);
+const psdMaxes = vi.hoisted(() => [] as number[]);
 vi.mock("@/components/charts/EChart", () => ({
-  EChart: ({ option, label }: { option: { yAxis?: { max?: number } }; label: string }) => {
-    if (label.startsWith("All chips")) options.push(option);
+  EChart: ({ option, label }: { option: { yAxis?: { max?: number } | { max?: number }[] }; label: string }) => {
+    if (label.startsWith("All chips")) options.push(option as { yAxis?: { max?: number } });
+    if (label.startsWith("PSD of")) {
+      const y = option.yAxis;
+      const max = Array.isArray(y) ? y[0]?.max : y?.max;
+      if (typeof max === "number") psdMaxes.push(max);
+    }
     return null;
   },
 }));
@@ -18,6 +24,17 @@ vi.mock("@/components/charts/EChart", () => ({
 function result(peak: number): AnalysisResult {
   const a = analysis();
   if (a.summed) a.summed = { ...a.summed, psd: [1, peak, 1] };
+  return { analysis: a, snippets: { perChip: [null, null] } };
+}
+
+function scaled(factor: number): AnalysisResult {
+  const a = analysis();
+  a.per_chip = a.per_chip.map((chip) => ({
+    ...chip,
+    datasets: chip.datasets.map(
+      ([point, data]) => [point, { ...data, psd_sum: data.psd_sum.map((v) => v * factor) }] as [number, typeof data],
+    ),
+  }));
   return { analysis: a, snippets: { perChip: [null, null] } };
 }
 
@@ -39,7 +56,14 @@ function pair(recommendedChips: string[], x: AnalysisResult, y: AnalysisResult) 
 }
 
 describe("AxisPairResults", () => {
-  it("gives the two all-chips charts one vibration scale, the larger of the two", () => {
+  it("gives each axis chart its own vibration scale", () => {
+    psdMaxes.length = 0;
+    render(pair([], scaled(1), scaled(3)));
+    expect(Math.min(...psdMaxes)).toBeCloseTo(5.25, 10);
+    expect(Math.max(...psdMaxes)).toBeCloseTo(15.75, 10);
+  });
+
+  it("gives each all-chips chart its own vibration scale", () => {
     options.length = 0;
     render(
       <QueryClientProvider client={new QueryClient()}>
@@ -59,7 +83,7 @@ describe("AxisPairResults", () => {
     fireEvent.mouseDown(tab);
     fireEvent.click(tab);
     const maxes = options.slice(-2).map((o) => o.yAxis?.max);
-    expect(maxes).toEqual([420, 420]);
+    expect(maxes).toEqual([105, 420]);
   });
 
   it("holds no recommendation, which the panel above owns", () => {

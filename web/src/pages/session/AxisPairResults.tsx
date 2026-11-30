@@ -1,12 +1,12 @@
 import { type ReactNode, useState } from "react";
 
 import type { AnalysisResult } from "@/analysis/protocol";
-import { autoscale } from "@/components/charts/options";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { chipLabel } from "@/lib/format";
 import type { Axis } from "@/lib/generated/Axis";
 import type { ChipAnalysis } from "@/lib/generated/ChipAnalysis";
 import type { SessionMeta } from "@/lib/generated/SessionMeta";
+import type { SummedPsd } from "@/lib/generated/SummedPsd";
 import { subheadingClass } from "@/ui-kit/CardLabel";
 
 import { ChipResult } from "./ChipResult";
@@ -55,6 +55,12 @@ function Cell({ order, axis, children }: { order: number; axis: Axis; children: 
   );
 }
 
+/** 1.05 times one axis's largest summed total up to `maxFreq`, so each axis scales to its own data. */
+function combinedMax(summed: SummedPsd, maxFreq: number): number | undefined {
+  const largest = Math.max(0, ...summed.psd.filter((_, i) => (summed.freq_bins[i] ?? 0) <= maxFreq));
+  return largest > 0 ? largest * 1.05 : undefined;
+}
+
 /** The analysis of the chip called `name`, or `null` for an axis that has no such chip. */
 function chipOf(result: AnalysisResult | null, name: string | null): { chip: ChipAnalysis; index: number } | null {
   const chips = result?.analysis.per_chip ?? [];
@@ -73,7 +79,6 @@ export function AxisPairResults({
   // X is always the first column, whatever order the session recorded the axes in.
   const columns = [...given].sort((a, b) => a.axis.localeCompare(b.axis));
   const [chipName, setChipName] = useState<string | null>(null);
-  const [userScale, setUserScale] = useState<number | null>(null);
   const ready = columns.map((c) => c.result).filter((r): r is AnalysisResult => r !== null);
   const maxFreq = Math.max(200, ...ready.map((r) => effectiveSettings(r.analysis)?.max_freq ?? 0));
 
@@ -86,26 +91,6 @@ export function AxisPairResults({
       ? chipName
       : (chipNames[0] ?? null);
   const shown = columns.map((c) => chipOf(c.result, showAll ? null : activeName));
-
-  const autoScales = shown
-    .map((s) => (s ? autoscale(s.chip, maxFreq) : undefined))
-    .filter((v): v is number => v !== undefined);
-  const scale = {
-    value: userScale,
-    onChange: setUserScale,
-    auto: autoScales.length > 0 ? Math.max(...autoScales) : undefined,
-  };
-
-  // The all-chips charts share their vibration axis too.
-  const combinedMax = Math.max(
-    0,
-    ...ready.flatMap((r) =>
-      r.analysis.summed
-        ? r.analysis.summed.psd.filter((_, i) => (r.analysis.summed?.freq_bins[i] ?? 0) <= maxFreq)
-        : [],
-    ),
-  );
-  const combinedScale = combinedMax > 0 ? combinedMax * 1.05 : undefined;
 
   const chipTabs = chipNames.length > 0 && (
     <Tabs value={activeName ?? ""} onValueChange={setChipName}>
@@ -159,7 +144,7 @@ export function AxisPairResults({
                   maxFreq={maxFreq}
                   switcher={null}
                   linkGroup={LINK_GROUP}
-                  max={combinedScale}
+                  max={combinedMax(analysis.summed, maxFreq)}
                 />
               ) : (
                 chosen && (
@@ -169,7 +154,6 @@ export function AxisPairResults({
                     snippets={snippets.perChip[chosen.index]}
                     maxFreq={maxFreq}
                     decisions={analysis.eligibility.decisions}
-                    scale={scale}
                     linkGroup={LINK_GROUP}
                   />
                 )

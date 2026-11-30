@@ -11,7 +11,7 @@ import { useChartTheme } from "@/ui-kit/chartTheme";
 interface Props {
   /** Links the chart's tooltip and legend with the other charts of the group. */
   linkGroup?: string;
-  /** Where the vibration axis ends, so two charts can share it. */
+  /** Where the vibration axis ends; the axis's own data sets it when omitted. */
   max?: number;
   summed: SummedPsd;
   maxFreq: number;
