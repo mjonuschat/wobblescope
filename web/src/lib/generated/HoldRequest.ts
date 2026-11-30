@@ -24,4 +24,8 @@ duration_seconds: number | null,
 /**
  * Where to hold, as X, Y and Z in mm.
  */
-start_point: [number, number, number] | null, };
+start_point: [number, number, number] | null, 
+/**
+ * Whether input shaping stays on during the hold. Off by default.
+ */
+input_shaping: boolean, };

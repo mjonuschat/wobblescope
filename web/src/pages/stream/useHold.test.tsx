@@ -13,6 +13,7 @@ const REQUEST: HoldRequest = {
   accel_per_hz: 60,
   duration_seconds: 30,
   start_point: null,
+  input_shaping: false,
 };
 
 const STATE = {

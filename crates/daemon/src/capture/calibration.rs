@@ -15,7 +15,7 @@ use crate::moonraker::rpc::{Rpc, RpcError};
 /// corner velocity counts as needed, because the calibration sets it to 5.
 pub(super) async fn read_saved(control: &Rpc, timeout: Duration) -> Result<Saved, String> {
     let status = control
-        .query_objects(
+        .query_objects_with_config(
             json!({
                 "toolhead": [
                     "max_velocity", "max_accel", "minimum_cruise_ratio", "square_corner_velocity",

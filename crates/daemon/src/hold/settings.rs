@@ -61,9 +61,33 @@ fn number(object: &Value, key: &str) -> Option<f64> {
     object.get(key).and_then(Value::as_f64)
 }
 
+impl Shaper {
+    /// The shaper in an `input_shaper` status object, or in the config's `input_shaper` section
+    /// when `config` is set. The config has `shaper_type` for both axes, which `shaper_type_x`
+    /// and `shaper_type_y` override. `None` when a value is missing.
+    fn from_object(object: &Value, config: bool) -> Option<Self> {
+        let text = |key: &str| object.get(key).and_then(Value::as_str).map(str::to_owned);
+        let kind = |axis: &str| {
+            text(&format!("shaper_type_{axis}"))
+                .or_else(|| config.then(|| text("shaper_type")).flatten())
+        };
+        Some(Self {
+            type_x: kind("x")?,
+            freq_x: number(object, "shaper_freq_x")?,
+            damping_x: number(object, "damping_ratio_x")?,
+            type_y: kind("y")?,
+            freq_y: number(object, "shaper_freq_y")?,
+            damping_y: number(object, "damping_ratio_y")?,
+        })
+    }
+}
+
 impl Saved {
     /// Reads the `status` object of a `printer.objects.query` answer for `toolhead` and
-    /// `input_shaper`. A missing or empty `input_shaper` means the printer has none.
+    /// `input_shaper`. A printer with no `input_shaper` section has no shaper. Klipper can report
+    /// an empty `input_shaper` status on a configured printer, so the shaper is then read from
+    /// `configfile.settings.input_shaper` when the status holds it. Those are the values the config
+    /// started Klipper with, so a shaper changed since without saving is put back as configured.
     ///
     /// # Errors
     /// A message naming the missing toolhead field.
@@ -72,17 +96,14 @@ impl Saved {
         let need = |key: &str| {
             number(toolhead, key).ok_or_else(|| format!("the toolhead's {key} is not reported"))
         };
-        let shaper = status.get("input_shaper").and_then(|s| {
-            let text = |key: &str| s.get(key).and_then(Value::as_str).map(str::to_owned);
-            Some(Shaper {
-                type_x: text("shaper_type_x")?,
-                freq_x: number(s, "shaper_freq_x")?,
-                damping_x: number(s, "damping_ratio_x")?,
-                type_y: text("shaper_type_y")?,
-                freq_y: number(s, "shaper_freq_y")?,
-                damping_y: number(s, "damping_ratio_y")?,
-            })
-        });
+        let configured = status
+            .get("configfile")
+            .and_then(|c| c.get("settings"))
+            .and_then(|s| s.get("input_shaper"));
+        let shaper = status
+            .get("input_shaper")
+            .and_then(|s| Shaper::from_object(s, false))
+            .or_else(|| configured.and_then(|s| Shaper::from_object(s, true)));
         Ok(Self {
             max_velocity: need("max_velocity")?,
             max_accel: need("max_accel")?,
@@ -386,6 +407,85 @@ mod tests {
                 .unwrap_err()
                 .contains("max_accel")
         );
+    }
+
+    fn buster_config() -> serde_json::Value {
+        json!({"settings": {"input_shaper": {
+            "shaper_type": "mzv",
+            "shaper_type_x": "mzv", "shaper_freq_x": 62.2, "damping_ratio_x": 0.059,
+            "shaper_type_y": "mzv", "shaper_freq_y": 40.8, "damping_ratio_y": 0.123
+        }}})
+    }
+
+    #[test]
+    fn an_empty_shaper_status_falls_back_to_the_config() {
+        let status = json!({
+            "toolhead": {"max_velocity": 500.0, "max_accel": 9000.0},
+            "input_shaper": {},
+            "configfile": buster_config()
+        });
+        let saved = Saved::from_status(&status).unwrap();
+        let shaper = saved
+            .shaper
+            .as_ref()
+            .expect("the shaper comes from the config");
+        assert_eq!((shaper.freq_x, shaper.freq_y), (62.2, 40.8));
+        assert_eq!((shaper.damping_x, shaper.damping_y), (0.059, 0.123));
+        let drive = Drive {
+            axis: crate::hold::pieces::HoldAxis::Y,
+            frequency: 150.0,
+            accel_per_hz: 60.0,
+        };
+        assert!(
+            setup_script(&saved, &drive)
+                .contains("SET_INPUT_SHAPER SHAPER_FREQ_X=0 SHAPER_FREQ_Y=0")
+        );
+        assert!(restore_script(&saved).contains(
+            "SET_INPUT_SHAPER SHAPER_TYPE_X=mzv SHAPER_FREQ_X=62.2 DAMPING_RATIO_X=0.059 \
+             SHAPER_TYPE_Y=mzv SHAPER_FREQ_Y=40.8 DAMPING_RATIO_Y=0.123"
+        ));
+    }
+
+    #[test]
+    fn the_config_types_fall_back_to_the_shared_shaper_type() {
+        let mut config = buster_config();
+        let section = config["settings"]["input_shaper"].as_object_mut().unwrap();
+        section.remove("shaper_type_x");
+        section.remove("shaper_type_y");
+        section.insert("shaper_type".to_owned(), json!("ei"));
+        let status = json!({
+            "toolhead": {"max_velocity": 500.0, "max_accel": 9000.0},
+            "configfile": config
+        });
+        let shaper = Saved::from_status(&status).unwrap().shaper.unwrap();
+        assert_eq!(
+            (shaper.type_x.as_str(), shaper.type_y.as_str()),
+            ("ei", "ei")
+        );
+    }
+
+    #[test]
+    fn a_status_that_reports_the_shaper_wins_over_the_config() {
+        let status = json!({
+            "toolhead": {"max_velocity": 500.0, "max_accel": 3000.0},
+            "input_shaper": {
+                "shaper_type_x": "zv", "shaper_freq_x": 51.2, "damping_ratio_x": 0.1,
+                "shaper_type_y": "zv", "shaper_freq_y": 44.0, "damping_ratio_y": 0.1
+            },
+            "configfile": buster_config()
+        });
+        let shaper = Saved::from_status(&status).unwrap().shaper.unwrap();
+        assert_eq!((shaper.type_x.as_str(), shaper.freq_x), ("zv", 51.2));
+    }
+
+    #[test]
+    fn a_printer_without_an_input_shaper_section_has_no_shaper() {
+        let status = json!({
+            "toolhead": {"max_velocity": 500.0, "max_accel": 3000.0},
+            "input_shaper": {},
+            "configfile": {"settings": {"printer": {}}}
+        });
+        assert_eq!(Saved::from_status(&status).unwrap().shaper, None);
     }
 
     #[test]

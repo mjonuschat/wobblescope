@@ -57,6 +57,9 @@ pub struct HoldRequest {
     /// Where to hold, as X, Y and Z in mm.
     #[serde(default)]
     pub start_point: Option<[f64; 3]>,
+    /// Whether input shaping stays on during the hold. Off by default.
+    #[serde(default)]
+    pub input_shaping: bool,
 }
 
 /// The limits and timings of a hold.
@@ -281,7 +284,7 @@ struct Toolhead {
 
 async fn read_toolhead(control: &Rpc, timeout: Duration) -> Result<Toolhead, Refusal> {
     let status = control
-        .query_objects(
+        .query_objects_with_config(
             json!({
                 "toolhead": [
                     "position", "axis_minimum", "axis_maximum",
@@ -324,8 +327,11 @@ fn resolve_plan(
         position,
         min,
         max,
-        saved,
+        mut saved,
     } = toolhead;
+    if request.input_shaping {
+        saved.shaper = None;
+    }
     let accel_per_hz = request
         .accel_per_hz
         .or(settings.settings.accel_per_hz.value)

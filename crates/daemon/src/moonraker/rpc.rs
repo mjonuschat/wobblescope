@@ -188,6 +188,25 @@ impl Rpc {
         Ok(answer.get_mut("status").map_or(Value::Null, Value::take))
     }
 
+    /// [`Rpc::query_objects`], with the config [`Rpc::query_config`] keeps added to the answer.
+    ///
+    /// # Errors
+    /// As [`Rpc::call`], for either query.
+    pub async fn query_objects_with_config(
+        &self,
+        objects: Value,
+        timeout: Duration,
+    ) -> Result<Value, RpcError> {
+        let mut status = self.query_objects(objects, timeout).await?;
+        let mut config = self.query_config(timeout).await?;
+        if let (Some(into), Some(configfile)) =
+            (status.as_object_mut(), config.get_mut("configfile"))
+        {
+            into.insert("configfile".to_owned(), configfile.take());
+        }
+        Ok(status)
+    }
+
     /// Queries Klipper's `configfile.settings` and returns a `status` object holding it.
     ///
     /// The answer is kept until Klipper's state changes or the connection ends: the config does

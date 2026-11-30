@@ -19,6 +19,7 @@ fn request(frequency: f64, seconds: Option<f64>) -> HoldRequest {
         accel_per_hz: Some(60.0),
         duration_seconds: seconds,
         start_point: None,
+        input_shaping: false,
     }
 }
 
@@ -102,12 +103,38 @@ async fn a_hold_runs_to_its_time_limit_and_restores() {
     let scripts = sim.scripts();
     assert!(scripts[0].starts_with("SAVE_GCODE_STATE"));
     assert!(scripts[1].starts_with("SET_VELOCITY_LIMIT ACCEL=3600"));
+    assert!(scripts[1].contains("SET_INPUT_SHAPER SHAPER_FREQ_X=0 SHAPER_FREQ_Y=0"));
     assert!(scripts.last().unwrap().contains("RESTORE_GCODE_STATE"));
     let moves = sim.piece_moves() as f64;
     assert!(
         (moves - 240.0).abs() <= 24.0,
         "{moves} moves in 2 s at 60 Hz"
     );
+}
+
+#[tokio::test]
+async fn a_hold_with_input_shaping_on_leaves_the_shaper_alone() {
+    let sim = HoldSim::start().await;
+    let hold = begin(
+        &deps(&sim, HoldTimings::default()),
+        HoldRequest {
+            input_shaping: true,
+            ..request(60.0, Some(1.0))
+        },
+    )
+    .await
+    .unwrap();
+    let ended = spawn(hold).handle.await.unwrap();
+    assert_eq!(ended.restore, Restore::Done);
+    assert!(
+        sim.scripts()
+            .iter()
+            .all(|s| !s.contains("SET_INPUT_SHAPER")),
+        "{:?}",
+        sim.scripts()
+    );
+    assert_eq!(sim.field("input_shaper", "shaper_freq_x"), 51.2);
+    assert_eq!(sim.field("input_shaper", "shaper_freq_y"), 44.0);
 }
 
 #[tokio::test]

@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -49,6 +49,14 @@ function renderPanel(api: HoldApi, frequencyOfInterest: number | null = null, st
   return calls;
 }
 
+async function choose(label: string, option: string) {
+  fireEvent.click(screen.getByRole("combobox", { name: label }));
+  const item = await screen.findByRole("option", { name: option });
+  fireEvent.pointerDown(item);
+  fireEvent.pointerUp(item);
+  fireEvent.click(item);
+}
+
 describe("HoldPanel", () => {
   it("defaults to 25 Hz and the printer's acceleration per Hz", async () => {
     renderPanel(hold());
@@ -76,7 +84,18 @@ describe("HoldPanel", () => {
       accel_per_hz: 60,
       duration_seconds: null,
       start_point: null,
+      input_shaping: false,
     });
+  });
+
+  it("keeps input shaping on only when asked to", async () => {
+    const api = hold();
+    renderPanel(api, 52);
+    await screen.findByDisplayValue("60");
+    expect(within(screen.getByRole("combobox", { name: "Input shaping" })).getByText("Off")).toBeTruthy();
+    await choose("Input shaping", "On");
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    expect(api.start).toHaveBeenCalledWith(expect.objectContaining({ input_shaping: true }));
   });
 
   it("will not start while no chip is streaming", async () => {

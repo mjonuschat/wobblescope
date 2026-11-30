@@ -59,6 +59,7 @@ export function HoldPanel({ hold, frequencyOfInterest, streaming }: Props) {
   const [frequency, setFrequency] = useState(String(frequencyOfInterest ?? DEFAULT_HZ));
   const [accel, setAccel] = useState<string | null>(null);
   const [custom, setCustom] = useState(false);
+  const [shaping, setShaping] = useState(false);
   const [point, setPoint] = useState(["", "", ""]);
 
   const running = hold.status === "running" || hold.status === "starting";
@@ -89,6 +90,7 @@ export function HoldPanel({ hold, frequencyOfInterest, streaming }: Props) {
       accel_per_hz: accelValue,
       duration_seconds: null,
       start_point: custom ? (pointValues as [number, number, number]) : null,
+      input_shaping: shaping,
     });
   }
 
@@ -164,6 +166,17 @@ export function HoldPanel({ hold, frequencyOfInterest, streaming }: Props) {
             disabled={running}
             onChange={(e) => setAccel(e.target.value)}
           />
+        </Row>
+        <Row label="Input shaping" htmlFor="hold-shaping">
+          <Select value={shaping ? "on" : "off"} onValueChange={(v) => setShaping(v === "on")} disabled={running}>
+            <SelectTrigger id="hold-shaping" className="w-40">
+              <SelectValue>{shaping ? "On" : "Off"}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="off">Off</SelectItem>
+              <SelectItem value="on">On</SelectItem>
+            </SelectContent>
+          </Select>
         </Row>
         <Row label="Start point" htmlFor="hold-point">
           <Select
