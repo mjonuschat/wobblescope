@@ -92,6 +92,14 @@ describe("the vibrations view", () => {
     expect(fake.vibrations).toHaveBeenCalledTimes(1);
   });
 
+  it("shows_the_speed_energy_profile_above_the_angular_energy", async () => {
+    fake.vibrations.mockResolvedValue(analysis());
+    renderView();
+    const speed = await screen.findByRole("region", { name: "Speed energy profile" });
+    const angular = screen.getByRole("region", { name: "Angular energy" });
+    expect(speed.compareDocumentPosition(angular) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("offers_the_angle_presets_above_the_angular_speed_profiles_with_motor_directions_selected", async () => {
     fake.vibrations.mockResolvedValue(analysis());
     renderView();

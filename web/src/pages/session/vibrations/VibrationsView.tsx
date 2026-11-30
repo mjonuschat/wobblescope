@@ -156,6 +156,12 @@ function Charts({
   );
   return (
     <>
+      <ChartPanel
+        minWidth={WIDE_CHART}
+        title="Speed energy profile"
+        option={options.speed}
+        label={`Speed energy profile of ${name}`}
+      />
       <div className="grid gap-4 lg:grid-cols-2">
         <ChartPanel
           title="Angular energy"
@@ -172,12 +178,6 @@ function Charts({
           height={POLAR_HEIGHT}
         />
       </div>
-      <ChartPanel
-        minWidth={WIDE_CHART}
-        title="Speed energy profile"
-        option={options.speed}
-        label={`Speed energy profile of ${name}`}
-      />
       <ChartPanel
         minWidth={WIDE_CHART}
         title="Angular speed profiles"
