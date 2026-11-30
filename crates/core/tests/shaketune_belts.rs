@@ -108,7 +108,7 @@ parity_test! {
             if health != want.health.as_str() && want.health != "Unknown mechanical health" {
                 assert!(got.imbalance.figure < 1.0, "{name}: only the imbalance may move the text");
             }
-            assert_eq!(got.health, health, "{name}: health");
+            assert_eq!(got.health.to_string(), health, "{name}: health");
             assert_eq!(got.max_freq, case.max_freq);
         }
     }

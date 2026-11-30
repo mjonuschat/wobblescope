@@ -3,6 +3,7 @@ import { type ReactNode, useState } from "react";
 import { useBelts } from "@/analysis/useBelts";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { chipLabel } from "@/lib/format";
+import type { BeltHealth } from "@/lib/generated/BeltHealth";
 import type { BeltImbalance } from "@/lib/generated/BeltImbalance";
 import type { SessionMeta } from "@/lib/generated/SessionMeta";
 
@@ -31,7 +32,7 @@ function BeltSummary({
   imbalance,
 }: {
   similarity: number;
-  health: string;
+  health: BeltHealth;
   imbalance: BeltImbalance;
 }) {
   return (

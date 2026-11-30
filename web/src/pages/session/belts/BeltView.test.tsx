@@ -123,7 +123,7 @@ describe("the belt view", () => {
 
   it("a_nan_similarity_shows_a_dash", async () => {
     fake.belts.mockResolvedValue(
-      beltsComparison("adxl345", beltsResult({ similarity: Number.NaN, health: "Unknown mechanical health" })),
+      beltsComparison("adxl345", beltsResult({ similarity: Number.NaN, health: "Unknown" })),
     );
     renderView();
     expect((await screen.findByText("Estimated similarity")).nextElementSibling?.textContent).toBe("\u2013");
@@ -261,15 +261,15 @@ describe("the belt view", () => {
 
   it("the_chip_selector_changes_the_result", async () => {
     fake.belts.mockImplementation(async ({ chip }: { chip: string }) =>
-      beltsComparison(chip, beltsResult({ health: `health of ${chip}` })),
+      beltsComparison(chip, beltsResult({ health: chip === "adxl345" ? "Good" : "Excellent" })),
     );
     renderView();
-    expect(await screen.findByText(/health of adxl345/)).toBeTruthy();
+    expect(await screen.findByText("Good (experimental)")).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: "LIS2DW EBB36" }));
-    expect(await screen.findByText(/health of lis2dw ebb36/)).toBeTruthy();
+    expect(await screen.findByText("Excellent (experimental)")).toBeTruthy();
     const top = screen.getByRole("region", { name: "Test result" });
-    expect(within(top).getByText(/health of lis2dw ebb36/)).toBeTruthy();
-    expect(within(top).queryByText(/health of adxl345/)).toBeNull();
+    expect(within(top).getByText("Excellent (experimental)")).toBeTruthy();
+    expect(within(top).queryByText("Good (experimental)")).toBeNull();
     expect(fake.belts.mock.calls.at(-1)?.[0]).toMatchObject({ chip: "lis2dw ebb36" });
   });
 

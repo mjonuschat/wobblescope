@@ -1,20 +1,19 @@
 import { describe, expect, it } from "vitest";
+
+import type { BeltHealth } from "@/lib/generated/BeltHealth";
+
 import { healthGrade } from "./healthGrade";
 
 describe("healthGrade", () => {
-  it.each([
-    ["Excellent mechanical health", "Excellent"],
-    ["Good mechanical health", "Good"],
-    ["Acceptable mechanical health", "Acceptable"],
-    ["Potential signs of a mechanical issue", "Potential signs of an issue"],
-    ["Likely a mechanical issue", "Likely an issue"],
-    ["Mechanical issue detected", "Issue detected"],
-    ["Unknown mechanical health", "Unknown"],
-  ])("maps %s to %s", (text, grade) => {
-    expect(healthGrade(text)).toBe(grade);
-  });
-
-  it("returns any other text unchanged", () => {
-    expect(healthGrade("Something new")).toBe("Something new");
+  it.each<[BeltHealth, string]>([
+    ["Excellent", "Excellent"],
+    ["Good", "Good"],
+    ["Acceptable", "Acceptable"],
+    ["PotentialIssue", "Potential signs of an issue"],
+    ["LikelyIssue", "Likely an issue"],
+    ["IssueDetected", "Issue detected"],
+    ["Unknown", "Unknown"],
+  ])("maps %s to %s", (health, grade) => {
+    expect(healthGrade(health)).toBe(grade);
   });
 });

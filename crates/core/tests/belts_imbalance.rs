@@ -52,8 +52,8 @@ parity_test! {
             assert_eq!((got.imbalance.lo_hz, got.imbalance.hi_hz), (case.lo_hz, case.hi_hz), "{label}");
             assert_eq!(got.pairs.len(), case.pairs, "{label}");
             assert!(got.imbalance.lo_hz < got.imbalance.hi_hz, "{label}");
-            assert_ne!(got.health, "Excellent mechanical health", "{label}");
-            assert_eq!(got.health, case.health, "{label}");
+            assert_ne!(got.health.to_string(), "Excellent mechanical health", "{label}");
+            assert_eq!(got.health.to_string(), case.health, "{label}");
         }
     }
 }
@@ -68,7 +68,7 @@ parity_test! {
             let label = format!("at {max_freq}");
             assert!(got.imbalance.figure >= TOLERANCE, "{label}: {:?}", got.imbalance);
             assert_eq!(got.pairs.len(), pairs, "{label}");
-            assert_eq!(got.health, health, "{label}");
+            assert_eq!(got.health.to_string(), health, "{label}");
         }
     }
 }

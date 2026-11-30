@@ -190,7 +190,7 @@ export function beltsResult(over: Partial<BeltsResult> = {}): BeltsResult {
     ],
     similarity: 87.65,
     imbalance: { state: "NoneFound", figure: 1, lo_hz: 0, hi_hz: 0, stronger: null },
-    health: "Good mechanical health",
+    health: "Good",
     max_freq: 200,
     ...over,
   };

@@ -104,6 +104,33 @@ pub enum ImbalanceState {
     Unavailable,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub enum BeltHealth {
+    Excellent,
+    Good,
+    Acceptable,
+    PotentialIssue,
+    LikelyIssue,
+    IssueDetected,
+    Unknown,
+}
+
+impl std::fmt::Display for BeltHealth {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let text = match self {
+            BeltHealth::Excellent => "Excellent mechanical health",
+            BeltHealth::Good => "Good mechanical health",
+            BeltHealth::Acceptable => "Acceptable mechanical health",
+            BeltHealth::PotentialIssue => "Potential signs of a mechanical issue",
+            BeltHealth::LikelyIssue => "Likely a mechanical issue",
+            BeltHealth::IssueDetected => "Mechanical issue detected",
+            BeltHealth::Unknown => "Unknown mechanical health",
+        };
+        write!(f, "{text}")
+    }
+}
+
 /// How much weaker one belt is than the other over the most lopsided stretch of the band.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
@@ -136,9 +163,9 @@ pub struct BeltsResult {
     pub similarity: f64,
     /// The level imbalance between the belts, which scales the health score.
     pub imbalance: BeltImbalance,
-    /// Mechanical health text: Shake&Tune's bands, applied to a score that the level
+    /// Mechanical health: Shake&Tune's bands, applied to a score that the level
     /// imbalance scales by the imbalance figure.
-    pub health: String,
+    pub health: BeltHealth,
     pub max_freq: f64,
 }
 
@@ -522,7 +549,7 @@ fn mechanical_health(
     b: &BeltCurve,
     pair_count: usize,
     highest: f64,
-) -> String {
+) -> BeltHealth {
     let mut score = similarity * (figure / TOLERANCE).min(1.0);
     if pair_count >= MAX_PEAKS {
         score *= MAX_PEAKS as f64 / pair_count as f64;
@@ -539,23 +566,22 @@ fn mechanical_health(
 
 /// Bands are open at the bottom, except the last, which includes 0: Shake&Tune's open
 /// bottom leaves a score of exactly 0 matching no band, so the worst result read "Unknown".
-fn health_text(score: f64) -> String {
-    let text = if score > 70.0 {
-        "Excellent mechanical health"
+fn health_text(score: f64) -> BeltHealth {
+    if score > 70.0 {
+        BeltHealth::Excellent
     } else if score > 55.0 {
-        "Good mechanical health"
+        BeltHealth::Good
     } else if score > 45.0 {
-        "Acceptable mechanical health"
+        BeltHealth::Acceptable
     } else if score > 30.0 {
-        "Potential signs of a mechanical issue"
+        BeltHealth::PotentialIssue
     } else if score > 15.0 {
-        "Likely a mechanical issue"
+        BeltHealth::LikelyIssue
     } else if score >= 0.0 {
-        "Mechanical issue detected"
+        BeltHealth::IssueDetected
     } else {
-        "Unknown mechanical health"
-    };
-    text.to_owned()
+        BeltHealth::Unknown
+    }
 }
 
 /// Maximum that is NaN when any value is, as `ndarray.max`.
@@ -677,13 +703,13 @@ mod tests {
         let got = compare(&[(50.0, 1.0), (80.0, 1.0)], &[(50.0, 1.0)], MAX_FREQ);
         assert_eq!(got.a.unpaired.len(), 1);
         assert_eq!(
-            unscaled_health(&got),
+            unscaled_health(&got).to_string(),
             "Potential signs of a mechanical issue"
         );
         // The imbalance check also sees that belt B has no power around 80 Hz, which
         // lowers the text further.
         assert_eq!(got.imbalance.state, ImbalanceState::Found);
-        assert_eq!(got.health, "Mechanical issue detected");
+        assert_eq!(got.health.to_string(), "Mechanical issue detected");
     }
 
     #[test]
@@ -826,8 +852,8 @@ mod tests {
         assert_eq!(band.b.peaks.len(), 1);
         assert!(band.b.unpaired.is_empty());
         assert_eq!(band.pairs.len(), 1);
-        assert_ne!(whole.health, "Excellent mechanical health");
-        assert_eq!(band.health, "Excellent mechanical health");
+        assert_ne!(whole.health.to_string(), "Excellent mechanical health");
+        assert_eq!(band.health.to_string(), "Excellent mechanical health");
     }
 
     #[test]
@@ -900,7 +926,7 @@ mod tests {
     fn an_anticorrelated_pair_reads_as_an_issue_not_unknown() {
         let got = compare(&[(30.0, 1.0)], &[(80.0, 1.0)], MAX_FREQ);
         assert_eq!(got.similarity, 0.0);
-        assert_eq!(got.health, "Mechanical issue detected");
+        assert_eq!(got.health.to_string(), "Mechanical issue detected");
     }
 
     #[test]
@@ -935,7 +961,44 @@ mod tests {
             (f64::NAN, "Unknown mechanical health"),
         ];
         for (score, text) in cases {
-            assert_eq!(health_text(score), text, "score {score}");
+            assert_eq!(health_text(score).to_string(), text, "score {score}");
+        }
+    }
+
+    #[test]
+    fn belt_health_display_is_shaketune_exact_text() {
+        let cases = [
+            (BeltHealth::Excellent, "Excellent mechanical health"),
+            (BeltHealth::Good, "Good mechanical health"),
+            (BeltHealth::Acceptable, "Acceptable mechanical health"),
+            (
+                BeltHealth::PotentialIssue,
+                "Potential signs of a mechanical issue",
+            ),
+            (BeltHealth::LikelyIssue, "Likely a mechanical issue"),
+            (BeltHealth::IssueDetected, "Mechanical issue detected"),
+            (BeltHealth::Unknown, "Unknown mechanical health"),
+        ];
+        for (health, text) in cases {
+            assert_eq!(health.to_string(), text);
+        }
+        let bands = [
+            (100.0, BeltHealth::Excellent),
+            (70.5, BeltHealth::Excellent),
+            (70.0, BeltHealth::Good),
+            (55.5, BeltHealth::Good),
+            (55.0, BeltHealth::Acceptable),
+            (45.5, BeltHealth::Acceptable),
+            (45.0, BeltHealth::PotentialIssue),
+            (30.5, BeltHealth::PotentialIssue),
+            (30.0, BeltHealth::LikelyIssue),
+            (15.5, BeltHealth::LikelyIssue),
+            (15.0, BeltHealth::IssueDetected),
+            (0.0, BeltHealth::IssueDetected),
+            (f64::NAN, BeltHealth::Unknown),
+        ];
+        for (score, health) in bands {
+            assert_eq!(health_text(score), health, "score {score}");
         }
     }
 
@@ -944,11 +1007,11 @@ mod tests {
         let a = curve(&[], &[]);
         let b = curve(&[], &[]);
         assert_eq!(
-            mechanical_health(80.0, 1.0, &a, &b, 2, 1.0),
+            mechanical_health(80.0, 1.0, &a, &b, 2, 1.0).to_string(),
             "Excellent mechanical health"
         );
         assert_eq!(
-            mechanical_health(80.0, 1.0, &a, &b, 4, 1.0),
+            mechanical_health(80.0, 1.0, &a, &b, 4, 1.0).to_string(),
             "Potential signs of a mechanical issue"
         );
     }
@@ -958,20 +1021,20 @@ mod tests {
         let a = curve(&[3], &[3]);
         let b = curve(&[], &[]);
         assert_eq!(
-            mechanical_health(100.0, 1.0, &a, &b, 0, 1.0),
+            mechanical_health(100.0, 1.0, &a, &b, 0, 1.0).to_string(),
             "Good mechanical health"
         );
         assert_eq!(
-            mechanical_health(80.0, 1.0, &a, &b, 0, 1.0),
+            mechanical_health(80.0, 1.0, &a, &b, 0, 1.0).to_string(),
             "Acceptable mechanical health"
         );
         let both = curve(&[3], &[3]);
         assert_eq!(
-            mechanical_health(100.0, 1.0, &a, &both, 0, 1.0),
+            mechanical_health(100.0, 1.0, &a, &both, 0, 1.0).to_string(),
             "Potential signs of a mechanical issue"
         );
         assert_eq!(
-            mechanical_health(50.0, 1.0, &a, &both, 0, 1.0),
+            mechanical_health(50.0, 1.0, &a, &both, 0, 1.0).to_string(),
             "Mechanical issue detected"
         );
     }
@@ -1029,7 +1092,7 @@ mod tests {
         move |f| if in_range(f, lo, hi) { 2.0 } else { 1.0 }
     }
 
-    fn score(similarity: f64, figure: f64) -> String {
+    fn score(similarity: f64, figure: f64) -> BeltHealth {
         let none = curve(&[], &[]);
         mechanical_health(similarity, figure, &none, &none, 0, 1.0)
     }
@@ -1043,7 +1106,7 @@ mod tests {
             .fold(0.0, f64::max)
     }
 
-    fn unscaled_health(got: &BeltsResult) -> String {
+    fn unscaled_health(got: &BeltsResult) -> BeltHealth {
         let highest = highest_of(got);
         mechanical_health(
             got.similarity,
@@ -1093,7 +1156,7 @@ mod tests {
         assert_eq!(got.imbalance.state, ImbalanceState::NoneFound);
         assert_eq!(got.imbalance.figure, 1.0);
         assert_eq!(got.health, unscaled_health(&got));
-        assert_eq!(got.health, "Excellent mechanical health");
+        assert_eq!(got.health.to_string(), "Excellent mechanical health");
     }
 
     #[test]
@@ -1226,8 +1289,11 @@ mod tests {
         assert_eq!(got.state, ImbalanceState::Found);
         assert_eq!(got.figure, 0.0);
         assert_eq!(got.stronger, Some(Belt::B));
-        assert_eq!(score(100.0, got.figure), "Mechanical issue detected");
-        assert_eq!(score(100.0, 1.0), "Excellent mechanical health");
+        assert_eq!(
+            score(100.0, got.figure).to_string(),
+            "Mechanical issue detected"
+        );
+        assert_eq!(score(100.0, 1.0).to_string(), "Excellent mechanical health");
     }
 
     #[test]
@@ -1242,7 +1308,10 @@ mod tests {
         let got = window_imbalance(&grid, &psd_a, &psd_b, BAND);
         assert_eq!(got.state, ImbalanceState::Found);
         assert_eq!(got.figure, 0.0);
-        assert_eq!(score(100.0, got.figure), "Mechanical issue detected");
+        assert_eq!(
+            score(100.0, got.figure).to_string(),
+            "Mechanical issue detected"
+        );
     }
 
     #[test]
@@ -1297,7 +1366,10 @@ mod tests {
         let got = window_imbalance(&grid, &psd_a, &psd_b, BAND);
         assert_eq!(got.state, ImbalanceState::NoneFound);
         assert_eq!(got.figure, 1.0);
-        assert_eq!(score(80.0, got.figure), "Excellent mechanical health");
+        assert_eq!(
+            score(80.0, got.figure).to_string(),
+            "Excellent mechanical health"
+        );
     }
 
     #[test]
@@ -1326,11 +1398,14 @@ mod tests {
     fn the_multiplier_is_one_at_and_above_0_8_figure_over_0_8_below_and_zero_at_zero() {
         // Similarity 68 with no pairs: an uncapped multiplier at 0.9 (1.125) would read 76.5,
         // Excellent. The rest give 68, 51 (0.6 / 0.8 = 0.75), 34 (0.4 / 0.8 = 0.5) and 0.
-        assert_eq!(score(68.0, 0.9), "Good mechanical health");
-        assert_eq!(score(68.0, 0.8), "Good mechanical health");
-        assert_eq!(score(68.0, 0.6), "Acceptable mechanical health");
-        assert_eq!(score(68.0, 0.4), "Potential signs of a mechanical issue");
-        assert_eq!(score(68.0, 0.0), "Mechanical issue detected");
+        assert_eq!(score(68.0, 0.9).to_string(), "Good mechanical health");
+        assert_eq!(score(68.0, 0.8).to_string(), "Good mechanical health");
+        assert_eq!(score(68.0, 0.6).to_string(), "Acceptable mechanical health");
+        assert_eq!(
+            score(68.0, 0.4).to_string(),
+            "Potential signs of a mechanical issue"
+        );
+        assert_eq!(score(68.0, 0.0).to_string(), "Mechanical issue detected");
     }
 
     #[test]
@@ -1358,7 +1433,7 @@ mod tests {
             "{}",
             got.similarity
         );
-        assert_eq!(got.health, "Good mechanical health");
+        assert_eq!(got.health.to_string(), "Good mechanical health");
     }
 
     #[test]
@@ -1452,17 +1527,17 @@ mod tests {
         ];
         for (boundary, above, below) in cases {
             assert_eq!(
-                score(100.0, (boundary + 0.005) * TOLERANCE),
+                score(100.0, (boundary + 0.005) * TOLERANCE).to_string(),
                 above,
                 "figure above {boundary}"
             );
             assert_eq!(
-                score(100.0, (boundary - 0.005) * TOLERANCE),
+                score(100.0, (boundary - 0.005) * TOLERANCE).to_string(),
                 below,
                 "figure below {boundary}"
             );
         }
-        assert_eq!(score(100.0, 0.0), "Mechanical issue detected");
+        assert_eq!(score(100.0, 0.0).to_string(), "Mechanical issue detected");
     }
 
     #[test]
@@ -1470,11 +1545,11 @@ mod tests {
         let flat = compare_fn(|_| 1.0, |_| 1.0, None);
         assert_eq!(flat.imbalance.state, ImbalanceState::NoneFound);
         assert_eq!(flat.imbalance.figure, 1.0);
-        assert_eq!(flat.health, "Mechanical issue detected");
+        assert_eq!(flat.health.to_string(), "Mechanical issue detected");
         let zero = compare_fn(|_| 0.0, |_| 0.0, None);
         assert_eq!(zero.imbalance.state, ImbalanceState::Unavailable);
         assert_eq!(zero.imbalance.figure, 1.0);
-        assert_eq!(zero.health, "Mechanical issue detected");
+        assert_eq!(zero.health.to_string(), "Mechanical issue detected");
         let one_flat = compare_fn(|_| 1.0, |f| (-((f - 50.0) / 4.0).powi(2) / 2.0).exp(), None);
         assert!(!one_flat.imbalance.figure.is_nan());
     }

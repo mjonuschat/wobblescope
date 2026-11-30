@@ -27,8 +27,8 @@ parity_test! {
             assert!((got.imbalance.figure - figure).abs() < 1e-4, "{label}: {:?}", got.imbalance);
             assert_eq!((got.imbalance.lo_hz, got.imbalance.hi_hz), (lo, hi), "{label}");
             assert_eq!(got.pairs.len(), pairs, "{label}");
-            assert_ne!(got.health, "Excellent mechanical health", "{label}");
-            assert_eq!(got.health, health, "{label}");
+            assert_ne!(got.health.to_string(), "Excellent mechanical health", "{label}");
+            assert_eq!(got.health.to_string(), health, "{label}");
         }
     }
 }
@@ -55,7 +55,7 @@ parity_test! {
                 let label = format!("{path} at {max_freq}");
                 assert!(got.imbalance.figure >= TOLERANCE, "{label}: {:?}", got.imbalance);
                 assert_eq!(got.pairs.len(), pairs, "{label}");
-                assert_eq!(got.health, health, "{label}");
+                assert_eq!(got.health.to_string(), health, "{label}");
             }
         }
     }
