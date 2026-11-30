@@ -20,7 +20,7 @@ import { ChipPicker } from "./ChipPicker";
 import { ConsoleCard } from "./ConsoleCard";
 import { DisplaySettings, PauseButton, type Range } from "./DisplaySettings";
 import { HealthBadge } from "./HealthBadge";
-import { HoldPanel } from "./HoldPanel";
+import { HoldPanel, MAX_HZ, MIN_HZ } from "./HoldPanel";
 import { SignalStrips } from "./SignalStrips";
 import { Spectrogram } from "./Spectrogram";
 import { SpectrogramScaleControls } from "./SpectrogramScaleControls";
@@ -59,7 +59,7 @@ export function StreamPage({ createWorker }: Props) {
 
   function pickFrequency(hz: number) {
     setFrequencyOfInterest(hz);
-    if (hold.status === "running") hold.set({ frequency: hz });
+    if (hold.status === "running" && hz >= MIN_HZ && hz <= MAX_HZ) hold.set({ frequency: hz });
   }
 
   const { subscribe } = stream;

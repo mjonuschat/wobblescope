@@ -14,8 +14,8 @@ import { PAUSE_COLOURS, RESUME_COLOURS } from "./DisplaySettings";
 import type { HoldApi } from "./useHold";
 import { Alert } from "@/ui-kit/Alert";
 
-const MIN_HZ = 5;
-const MAX_HZ = 200;
+export const MIN_HZ = 5;
+export const MAX_HZ = 200;
 const DEFAULT_HZ = 25;
 
 const AXES: { value: HoldAxis; text: string }[] = [

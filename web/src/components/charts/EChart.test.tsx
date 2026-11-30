@@ -3,9 +3,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EChart } from "./EChart";
 
+const zr = vi.hoisted(() => ({ on: vi.fn(), off: vi.fn() }));
 const instance = vi.hoisted(() => ({
   group: "",
-  getZr: () => ({ on: vi.fn(), off: vi.fn() }),
+  getZr: () => zr,
+  containPixel: vi.fn(() => true),
+  convertFromPixel: vi.fn(() => [204.2, 0]),
   setOption: vi.fn(),
   getOption: vi.fn(() => ({ legend: [] as { selected?: Record<string, boolean> }[] })),
   resize: vi.fn(),
@@ -38,6 +41,29 @@ describe("EChart", () => {
     render(<EChart option={{}} label="zoomable" zoom />);
     expect(screen.getByRole("button", { name: "Zoom in" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Reset zoom" })).toBeTruthy();
+  });
+
+  describe("clicks", () => {
+    function click(inside: boolean) {
+      instance.containPixel.mockReturnValue(inside);
+      const onClickX = vi.fn();
+      zr.on.mockClear();
+      render(<EChart option={{}} label="clickable" onClickX={onClickX} />);
+      const handler = zr.on.mock.calls.find(([name]) => name === "click")?.[1] as unknown as (e: {
+        offsetX: number;
+        offsetY: number;
+      }) => void;
+      handler({ offsetX: 1010, offsetY: 120 });
+      return onClickX;
+    }
+
+    it("reports the frequency of a click inside the plot", () => {
+      expect(click(true)).toHaveBeenCalledWith(204.2);
+    });
+
+    it("ignores a click outside the plot, such as the margin or the axis labels", () => {
+      expect(click(false)).not.toHaveBeenCalled();
+    });
   });
 
   describe("legend switches", () => {

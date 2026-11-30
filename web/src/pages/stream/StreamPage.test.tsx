@@ -29,6 +29,9 @@ vi.mock("./SpectrumChart", () => ({
       <button type="button" onClick={() => props.onPick(52.4)}>
         pick a peak
       </button>
+      <button type="button" onClick={() => props.onPick(204.2)}>
+        pick above the hold range
+      </button>
     </div>
   ),
 }));
@@ -294,6 +297,23 @@ describe("the stream page", () => {
     expect(chartProps().frequencyOfInterest).toBe(52.4);
     act(() => hold.send({ type: "ended", reason: "stopped", restore: "done" }));
     expect(chartProps().frequencyOfInterest).toBeNull();
+  });
+
+  it("moves the marker but does not retarget a running hold above its range", async () => {
+    open();
+    await connect();
+    pick("a1");
+    server(streamHeader("a1", 0));
+    act(() => worker.emit({ type: "spectrum", chip: "a1", spectrum: spectrum(1), peaks: [] }));
+    fireEvent.change(screen.getByLabelText("Acceleration per Hz"), { target: { value: "60" } });
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    const hold = FakeSocket.latest;
+    act(() => hold.open());
+    act(() => hold.send({ type: "started", id: "hold-1" }));
+    const sets = () => hold.sent.map((m) => JSON.parse(m)).filter((m) => m.type === "set");
+    fireEvent.click(screen.getByRole("button", { name: "pick above the hold range" }));
+    expect(sets()).toEqual([]);
+    expect(chartProps().frequencyOfInterest).toBe(204.2);
   });
 
   it("offers no chip before Hello arrives, then subscribes with the Hello defaults", async () => {

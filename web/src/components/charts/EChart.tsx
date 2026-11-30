@@ -147,7 +147,9 @@ export function EChart({ option, label, height = 340, minWidth, onClickX, zoom, 
     if (!instance || !clickable) return;
     const zr = instance.getZr();
     const handler = (event: { offsetX: number; offsetY: number }) => {
-      const at = instance.convertFromPixel({ gridIndex: 0 }, [event.offsetX, event.offsetY]);
+      const pixel = [event.offsetX, event.offsetY];
+      if (!instance.containPixel({ gridIndex: 0 }, pixel)) return;
+      const at = instance.convertFromPixel({ gridIndex: 0 }, pixel);
       if (Array.isArray(at) && Number.isFinite(at[0])) clickRef.current?.(at[0]);
     };
     zr.on("click", handler);
