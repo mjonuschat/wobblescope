@@ -111,6 +111,7 @@ Wobblescope builds on [Shake&Tune](https://github.com/Frix-x/klippain-shaketune)
 
 - [Klippain Shake&Tune](https://github.com/Frix-x/klippain-shaketune) is where the analysis started, including belt comparison and the vibrations profile. Wobblescope tests its results against it and differs on purpose in a few places.
 - [Klipper](https://github.com/Klipper3d/klipper) is the reference for the input shaper fitting.
+- Thanks to [Reth](https://github.com/The-Original-Reth/Resonance-Stuff) (@reth_xv on the Voron Discord) for his continued testing of Wobblescope and his feedback. The Rethonance recommendation profile follows his shaper selection rule.
 
 ## License
 
