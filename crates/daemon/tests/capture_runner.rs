@@ -14,6 +14,7 @@ use wobblescope::capture::preflight::Refusal;
 use wobblescope::capture::request::{
     Overrides, TestKind, TestPlan, TestRequest, diagonal_refusal, plan,
 };
+use wobblescope::capture::runner::TestHooks;
 use wobblescope::moonraker::settings::parse_settings;
 use wobblescope_core::axes_map::Mounting;
 use wobblescope_core::direction::Direction;
@@ -1318,4 +1319,86 @@ async fn calibration_records_observed_velocity_cap_without_changing_requested_sp
         10.0
     );
     assert_clean(&rig);
+}
+
+// ---- hooks ----
+
+fn hooks(before: Option<&str>, after: Option<&str>) -> TestHooks {
+    TestHooks {
+        before: before.map(str::to_owned),
+        after: after.map(str::to_owned),
+    }
+}
+
+fn count(rig: &Rig, script: &str) -> usize {
+    rig.sim.scripts().iter().filter(|s| *s == script).count()
+}
+
+#[tokio::test]
+async fn the_before_hook_runs_once_before_the_first_positioning() {
+    let mut rig = rig().await;
+    rig.runner.hooks = hooks(Some("PREP"), None);
+    let plan = test_plan(&CHIPS, &[Axis::X, Axis::Y]);
+    let task = start(&rig, &plan).await;
+    let finished = rig.finished().await;
+    task.await.unwrap();
+    assert_eq!(finished.outcome, FinishedOutcome::Complete, "{finished:?}");
+    let scripts = rig.sim.scripts();
+    assert_eq!(scripts[0], "PREP\nM400", "{scripts:#?}");
+    assert_eq!(count(&rig, "PREP\nM400"), 1);
+}
+
+#[tokio::test]
+async fn a_refused_before_hook_fails_the_test_and_stores_nothing() {
+    let mut rig = rig().await;
+    rig.runner.hooks = hooks(Some("PREP"), None);
+    rig.sim.intercept(|script| {
+        script
+            .starts_with("PREP")
+            .then(|| Script::error(400, "Unknown command"))
+    });
+    let plan = test_plan(&CHIPS, &[Axis::X]);
+    let task = start(&rig, &plan).await;
+    let finished = rig.finished().await;
+    task.await.unwrap();
+    assert_eq!(finished.outcome, FinishedOutcome::NoSession, "{finished:?}");
+    assert!(finished.session_id.is_none());
+    assert!(!finished.motion_uncertain);
+    assert!(
+        reason(&finished).contains("Unknown command"),
+        "{}",
+        reason(&finished)
+    );
+    assert!(rig.sim.sweeps().is_empty());
+    assert_eq!(rig.sim.g1_count(), 0);
+    assert_clean(&rig);
+}
+
+#[tokio::test]
+async fn a_before_hook_that_times_out_makes_motion_uncertain() {
+    let mut rig = rig().await;
+    rig.runner.hooks = hooks(Some("PREP"), None);
+    rig.sim
+        .intercept(|script| script.starts_with("PREP").then_some(Script::Silent));
+    let plan = test_plan(&CHIPS, &[Axis::X]);
+    let task = start(&rig, &plan).await;
+    let finished = rig.finished().await;
+    task.await.unwrap();
+    assert_eq!(finished.outcome, FinishedOutcome::NoSession, "{finished:?}");
+    assert!(finished.motion_uncertain);
+    assert!(rig.slot.quarantine_remaining().is_some());
+    assert_eq!(rig.sim.g1_count(), 0);
+}
+
+#[tokio::test]
+async fn the_before_hook_runs_before_the_calibration_saves_state() {
+    let mut rig = calibration_rig(Some(8.0)).await;
+    rig.runner.hooks = hooks(Some("PREP"), None);
+    let task = start(&rig, &calibration_plan()).await;
+    let finished = rig.finished().await;
+    task.await.unwrap();
+    assert_eq!(finished.outcome, FinishedOutcome::Complete, "{finished:?}");
+    let scripts = rig.sim.scripts();
+    assert_eq!(scripts[0], "PREP\nM400", "{scripts:#?}");
+    assert_eq!(scripts[1], "SAVE_GCODE_STATE NAME=wobblescope_calibration");
 }

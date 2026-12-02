@@ -38,7 +38,7 @@ pub use status::{StatusResponse, StorageState, StorageStatus};
 pub use tests::{StartedTest, StopDispatched};
 
 use crate::capture::live::LiveHub;
-use crate::capture::runner::{Runner, RunnerTimings};
+use crate::capture::runner::{Runner, RunnerTimings, TestHooks};
 use crate::capture::slot::TestSlot;
 use crate::config::Settings;
 use crate::moonraker::Moonraker;
@@ -135,7 +135,7 @@ impl CaptureState {
         }
     }
 
-    fn runner(&self, moonraker: Moonraker, storage: Storage) -> Runner {
+    fn runner(&self, moonraker: Moonraker, storage: Storage, hooks: TestHooks) -> Runner {
         Runner {
             moonraker,
             storage,
@@ -143,6 +143,7 @@ impl CaptureState {
             hub: self.hub.clone(),
             max_segment_seconds: self.max_segment_seconds,
             timings: self.timings,
+            hooks,
         }
     }
 }

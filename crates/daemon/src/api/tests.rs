@@ -11,7 +11,7 @@ use super::{ApiError, ApiState, settings};
 use crate::capture::axes_map::{AxesMapRequest, plan_axes_map};
 use crate::capture::preflight::{Deps, Refusal, run};
 use crate::capture::request::{TestPlan, TestRequest, plan};
-use crate::capture::runner::Job;
+use crate::capture::runner::{Job, TestHooks};
 use crate::capture::vibrations::{VibrationsRequest, plan_vibrations};
 
 /// The answer to a started test.
@@ -110,7 +110,11 @@ async fn start_plan(
     drop(
         state
             .capture
-            .runner(state.moonraker.clone(), storage)
+            .runner(
+                state.moonraker.clone(),
+                storage,
+                TestHooks::from(&*state.settings),
+            )
             .spawn(Job {
                 started,
                 plan,
