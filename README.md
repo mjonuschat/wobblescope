@@ -101,6 +101,8 @@ check_host_header = true
 | `trusted_proxies` | none | Proxies whose `Forwarded`, `X-Forwarded-For` and `X-Real-IP` headers the daemon believes. |
 | `check_host_header` | off | Refuses requests whose `Host` is not a name the daemon knows. |
 | `level_command` | none | G-code command the Z-TILT or QGL button on the Printer page sends instead of `Z_TILT_ADJUST` or `QUAD_GANTRY_LEVEL`. |
+| `before_test_command` | none | G-code command sent once before each test, before the daemon reads the printer's settings or positions the toolhead. If it fails, the test fails. It has two minutes to finish. |
+| `after_test_command` | none | G-code command sent once after each test, including a failed one. It is not sent after an emergency stop or a Klipper shutdown, and a failure is only logged. It has two minutes to finish. |
 | `allowed_hosts` | none | Extra host names to accept, used only when `check_host_header` is on. |
 
 ## Coming from Shake&Tune
