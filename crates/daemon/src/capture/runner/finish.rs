@@ -11,6 +11,29 @@ use crate::capture::seal::{Sealing, abandon, seal};
 use crate::moonraker::status::KlippyState;
 
 impl Run {
+    /// Sends the after hook, unless Klipper is down, a stop
+    /// was requested or motion is uncertain. A failure is only logged. Returns whether the macro
+    /// may still be moving the toolhead.
+    async fn run_after_hook(&mut self, failed_uncertain: bool, confirmed_down: bool) -> bool {
+        let Some(command) = self.r.hooks.after.clone() else {
+            return false;
+        };
+        if confirmed_down || failed_uncertain || self.permit.stop_requested() {
+            return false;
+        }
+        match self.run_hook(&command).await {
+            Ok(()) => false,
+            Err(failure) => {
+                tracing::warn!(command, reason = %failure.reason, "the after-test hook failed");
+                let down = matches!(
+                    self.status.borrow().klippy.state,
+                    KlippyState::Shutdown | KlippyState::Error
+                );
+                (failure.uncertain || failure.in_flight) && !down
+            }
+        }
+    }
+
     /// Adds the segment that was running when the test failed, as incomplete, when at least one
     /// chip delivered a sample at or after its window start.
     pub(super) async fn add_interrupted_segment(&mut self) {
@@ -96,6 +119,12 @@ impl Run {
         // An emergency stop shuts Klipper down, so a restore that fails after one is expected. The
         // restart the stop already needs brings the settings back, and asking for another one is noise.
         let needs_restart = self.restore_settings(confirmed_down).await && !stopped;
+        let hook_uncertain = self
+            .run_after_hook(
+                failure.as_ref().is_some_and(|f| f.uncertain),
+                confirmed_down,
+            )
+            .await;
         self.publish(Phase::Sealing);
         if failure.is_some() {
             self.add_interrupted_segment().await;
@@ -126,7 +155,10 @@ impl Run {
         };
         finished.code = code;
         finished.needs_restart = needs_restart;
-        self.end(finished, failure.is_some_and(|f| f.uncertain));
+        self.end(
+            finished,
+            hook_uncertain || failure.is_some_and(|f| f.uncertain),
+        );
     }
 
     pub(super) fn end(self, mut finished: FinishedTest, uncertain: bool) {

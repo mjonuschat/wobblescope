@@ -320,8 +320,6 @@ struct Run {
     /// What an axes-map calibration must put back, once it may have changed Klipper's state.
     restore: Option<Saved>,
     angle_steps: Vec<StepMeta>,
-    /// Whether the test got as far as the step that sends the before hook.
-    hooks_reached: bool,
 }
 
 impl Run {
@@ -362,7 +360,6 @@ impl Run {
             status,
             restore: None,
             angle_steps: Vec::new(),
-            hooks_reached: false,
         };
         let setup = Setup {
             reservation: started.reservation,
@@ -426,6 +423,10 @@ impl Run {
             chips,
             levels_tx,
         } = setup;
+        // First, so that whatever the macro changes is what the test reads and restores.
+        if let Some(command) = self.r.hooks.before.clone() {
+            self.run_hook(&command).await?;
+        }
         let facts: Vec<ChipFacts> = chips
             .iter()
             .map(|c| ChipFacts::of(&c.chip, c.observed_rate_hz))
@@ -460,10 +461,6 @@ impl Run {
             None => None,
             Some(_) => Some(self.read_vibrations_saved(&control).await?),
         };
-        self.hooks_reached = true;
-        if let Some(command) = self.r.hooks.before.clone() {
-            self.run_hook(&command).await?;
-        }
         let mut mcus: Vec<String> = facts.iter().filter_map(|f| f.mcu.clone()).collect();
         let printer = printer_info(&control, &mut mcus, self.r.timings.positioning.query).await;
         let meta = initial(&self.plan, &self.id, &self.created_at, &facts, printer);

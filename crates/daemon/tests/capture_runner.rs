@@ -1402,3 +1402,169 @@ async fn the_before_hook_runs_before_the_calibration_saves_state() {
     assert_eq!(scripts[0], "PREP\nM400", "{scripts:#?}");
     assert_eq!(scripts[1], "SAVE_GCODE_STATE NAME=wobblescope_calibration");
 }
+
+const DONE: &str = "DONE\nM400";
+
+#[tokio::test]
+async fn an_after_hook_alone_runs_after_a_successful_test() {
+    let mut rig = rig().await;
+    rig.runner.hooks = hooks(None, Some("DONE"));
+    let plan = test_plan(&CHIPS, &[Axis::X, Axis::Y]);
+    let task = start(&rig, &plan).await;
+    let finished = rig.finished().await;
+    task.await.unwrap();
+    assert_eq!(finished.outcome, FinishedOutcome::Complete, "{finished:?}");
+    assert_eq!(rig.sim.scripts().last().map(String::as_str), Some(DONE));
+    assert_eq!(count(&rig, DONE), 1);
+    assert!(!finished.motion_uncertain);
+}
+
+#[tokio::test]
+async fn the_after_hook_runs_after_the_calibration_restore() {
+    let mut rig = calibration_rig(Some(8.0)).await;
+    rig.runner.hooks = hooks(None, Some("DONE"));
+    let task = start(&rig, &calibration_plan()).await;
+    let finished = rig.finished().await;
+    task.await.unwrap();
+    assert_eq!(finished.outcome, FinishedOutcome::Complete, "{finished:?}");
+    let scripts = rig.sim.scripts();
+    assert_eq!(
+        scripts[scripts.len() - 2],
+        CALIBRATION_RESTORE,
+        "{scripts:#?}"
+    );
+    assert_eq!(scripts[scripts.len() - 1], DONE);
+}
+
+#[tokio::test]
+async fn the_after_hook_runs_after_a_refused_before_hook() {
+    let mut rig = rig().await;
+    rig.runner.hooks = hooks(Some("PREP"), Some("DONE"));
+    rig.sim.intercept(|script| {
+        script
+            .starts_with("PREP")
+            .then(|| Script::error(400, "Unknown command"))
+    });
+    let plan = test_plan(&CHIPS, &[Axis::X]);
+    let task = start(&rig, &plan).await;
+    let finished = rig.finished().await;
+    task.await.unwrap();
+    assert_eq!(finished.outcome, FinishedOutcome::NoSession, "{finished:?}");
+    assert_eq!(count(&rig, DONE), 1);
+}
+
+#[tokio::test]
+async fn the_after_hook_runs_after_an_ordinary_failure() {
+    let mut rig = rig().await;
+    rig.runner.hooks = hooks(None, Some("DONE"));
+    rig.sim.set_behavior(0, Sweep::Error("boom".to_owned()));
+    let plan = test_plan(&CHIPS, &[Axis::X]);
+    let task = start(&rig, &plan).await;
+    let finished = rig.finished().await;
+    task.await.unwrap();
+    assert_eq!(finished.outcome, FinishedOutcome::NoSession, "{finished:?}");
+    assert!(!finished.motion_uncertain);
+    assert_eq!(count(&rig, DONE), 1);
+}
+
+#[tokio::test]
+async fn the_after_hook_is_skipped_after_an_emergency_stop() {
+    let mut rig = rig().await;
+    rig.runner.hooks = hooks(None, Some("DONE"));
+    rig.sim.set_behavior(1, Sweep::Pending);
+    let plan = test_plan(&CHIPS, &[Axis::X, Axis::Y]);
+    let task = start(&rig, &plan).await;
+    let id = running_id(&rig).await;
+    rig.until("the second sweep", || rig.sim.sweeps().len() == 2)
+        .await;
+    assert!(rig.slot.request_stop(&id));
+    rig.sim.release_pending(false);
+    let finished = rig.finished().await;
+    task.await.unwrap();
+    assert_eq!(reason(&finished), "emergency stop");
+    assert_eq!(count(&rig, DONE), 0);
+}
+
+#[tokio::test]
+async fn the_after_hook_is_skipped_after_a_klipper_shutdown() {
+    let mut rig = rig().await;
+    rig.runner.hooks = hooks(None, Some("DONE"));
+    rig.sim.set_behavior(0, Sweep::Pending);
+    let plan = test_plan(&CHIPS, &[Axis::X]);
+    let task = start(&rig, &plan).await;
+    rig.until("the sweep", || rig.sim.sweeps().len() == 1).await;
+    rig.sim.printer.set_state("shutdown");
+    rig.sim
+        .printer
+        .set_message("MCU 'mcu' shutdown: Timer too close");
+    rig.sim.fake.push("notify_klippy_shutdown", json!([]));
+    rig.until("Klipper down", || {
+        rig.moonraker.status().klippy.state != wobblescope::moonraker::status::KlippyState::Ready
+    })
+    .await;
+    rig.sim.release_pending(false);
+    let finished = rig.finished().await;
+    task.await.unwrap();
+    assert_eq!(finished.outcome, FinishedOutcome::Failed);
+    assert_eq!(count(&rig, DONE), 0);
+}
+
+#[tokio::test]
+async fn the_after_hook_is_skipped_when_motion_is_uncertain() {
+    let mut rig = rig().await;
+    rig.runner.hooks = hooks(None, Some("DONE"));
+    rig.sim.set_behavior(0, Sweep::Silent);
+    let plan = test_plan(&CHIPS, &[Axis::X]);
+    let task = start(&rig, &plan).await;
+    let finished = rig.finished().await;
+    task.await.unwrap();
+    assert!(finished.motion_uncertain);
+    assert_eq!(count(&rig, DONE), 0);
+}
+
+#[tokio::test]
+async fn both_hooks_run_around_a_test_that_fails_while_reading_its_settings() {
+    let mut rig = calibration_rig(Some(8.0)).await;
+    rig.runner.hooks = hooks(Some("PREP"), Some("DONE"));
+    // The calibration refuses a toolhead with no usable max_velocity.
+    rig.sim
+        .printer
+        .set_field("toolhead", "max_velocity", json!(0.0));
+    let task = start(&rig, &calibration_plan()).await;
+    let finished = rig.finished().await;
+    task.await.unwrap();
+    assert_eq!(finished.outcome, FinishedOutcome::NoSession, "{finished:?}");
+    assert_eq!(rig.sim.scripts(), ["PREP\nM400", DONE]);
+}
+
+#[tokio::test]
+async fn a_refused_after_hook_does_not_fail_the_test() {
+    let mut rig = rig().await;
+    rig.runner.hooks = hooks(None, Some("DONE"));
+    rig.sim.intercept(|script| {
+        script
+            .starts_with("DONE")
+            .then(|| Script::error(400, "Unknown command"))
+    });
+    let plan = test_plan(&CHIPS, &[Axis::X]);
+    let task = start(&rig, &plan).await;
+    let finished = rig.finished().await;
+    task.await.unwrap();
+    assert_eq!(finished.outcome, FinishedOutcome::Complete, "{finished:?}");
+    assert!(!finished.motion_uncertain);
+}
+
+#[tokio::test]
+async fn an_after_hook_that_times_out_marks_motion_uncertain_but_keeps_the_outcome() {
+    let mut rig = rig().await;
+    rig.runner.hooks = hooks(None, Some("DONE"));
+    rig.sim
+        .intercept(|script| script.starts_with("DONE").then_some(Script::Silent));
+    let plan = test_plan(&CHIPS, &[Axis::X]);
+    let task = start(&rig, &plan).await;
+    let finished = rig.finished().await;
+    task.await.unwrap();
+    assert_eq!(finished.outcome, FinishedOutcome::Complete, "{finished:?}");
+    assert!(finished.motion_uncertain);
+    assert!(rig.slot.quarantine_remaining().is_some());
+}
