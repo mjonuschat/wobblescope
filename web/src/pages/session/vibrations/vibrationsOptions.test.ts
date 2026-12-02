@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CHART_PARTS } from "@/components/charts/register";
 import { ON_HEATMAP } from "@/components/charts/colormaps";
+import { LEGEND_LEFT } from "@/components/charts/options";
 import { DEFAULT_CHART_THEME } from "@/ui-kit/chartTheme";
 import { linspaceVibrationsResult, motorResult, vibrationsResult } from "@/test/vibrations";
 
@@ -435,6 +436,48 @@ describe("speedProfileOption", () => {
     // The motor resonance is neither, so it keeps a neutral badge.
     const motor = series(motorProfileOption(motorResult(), 100, "corexy"))[0].markPoint.data[0].label.rich.index;
     expect([PEAK_COLOR, GOOD_COLOR]).not.toContain(motor.backgroundColor);
+  });
+});
+
+describe("the speed charts' zoom", () => {
+  const legendsOf = (option: unknown) => {
+    const legend = (option as Loose).legend;
+    return (Array.isArray(legend) ? legend : [legend]) as Loose[];
+  };
+
+  const axesOf = (option: unknown) => {
+    const yAxis = (option as Loose).yAxis;
+    return (Array.isArray(yAxis) ? yAxis : [yAxis]) as Loose[];
+  };
+
+  it("zooms the speed energy profile on the speed axis with room for the buttons", () => {
+    const option = speedProfileOption(vibrationsResult()) as Loose;
+    expect(option.toolbox.feature.dataZoom.yAxisIndex).toBe("none");
+    expect(option.dataZoom).toEqual([{ type: "inside", xAxisIndex: 0 }]);
+    for (const axis of axesOf(option)) {
+      expect("min" in axis).toBe(false);
+      expect("max" in axis).toBe(false);
+      expect("scale" in axis).toBe(false);
+    }
+    const first = legendsOf(option)[0];
+    expect(first.right).toBeGreaterThanOrEqual(96);
+    expect(typeof first.left).toBe("number");
+    expect(first.left).toBe(64);
+  });
+
+  it("zooms the angular speed profiles on the speed axis with room for the buttons", () => {
+    const option = angularProfilesOption(vibrationsResult(), "corexy") as Loose;
+    expect(option.toolbox.feature.dataZoom.yAxisIndex).toBe("none");
+    expect(option.dataZoom).toEqual([{ type: "inside", xAxisIndex: 0 }]);
+    for (const axis of axesOf(option)) {
+      expect("min" in axis).toBe(false);
+      expect("max" in axis).toBe(false);
+      expect("scale" in axis).toBe(false);
+    }
+    const first = legendsOf(option)[0];
+    expect(first.right).toBeGreaterThanOrEqual(96);
+    expect(typeof first.left).toBe("number");
+    expect(first.left).toBe(LEGEND_LEFT);
   });
 });
 

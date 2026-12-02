@@ -31,6 +31,8 @@ import { useChartTheme } from "@/ui-kit/chartTheme";
 /** The height of the two polar plots, which leaves room for their 15 degree labels. */
 const POLAR_HEIGHT = 440;
 
+const SPEED_ZOOM_LINK = "vibrations-speed";
+
 /** The heatmap and its colour bar side by side need this much, or the bar covers the 330 degree labels. */
 const POLAR_HEATMAP_MIN_WIDTH = 460;
 
@@ -44,6 +46,8 @@ function ChartPanel({
   selector,
   below,
   legendSwitches,
+  zoom,
+  zoomLink,
 }: {
   title: string;
   option: EChartsCoreOption;
@@ -57,6 +61,8 @@ function ChartPanel({
   /** What the chart's numbers refer to, shown under it and in the expanded view. */
   below?: ReactNode;
   legendSwitches?: string[];
+  zoom?: boolean;
+  zoomLink?: string;
 }) {
   return (
     <Panel
@@ -68,14 +74,28 @@ function ChartPanel({
           <ExpandDialog title={title}>
             {selector}
             {intro}
-            <EChart option={option} label={label} height={EXPANDED_CHART_HEIGHT} legendSwitches={legendSwitches} />
+            <EChart
+              option={option}
+              label={label}
+              height={EXPANDED_CHART_HEIGHT}
+              legendSwitches={legendSwitches}
+              zoom={zoom}
+            />
             {below}
           </ExpandDialog>
         </div>
       }
     >
       {intro}
-      <EChart option={option} label={label} height={height} minWidth={minWidth} legendSwitches={legendSwitches} />
+      <EChart
+        option={option}
+        label={label}
+        height={height}
+        minWidth={minWidth}
+        legendSwitches={legendSwitches}
+        zoom={zoom}
+        zoomLink={zoomLink}
+      />
       {below}
     </Panel>
   );
@@ -136,6 +156,8 @@ function Charts({
         title="Speed energy profile"
         option={options.speed}
         label={`Speed energy profile of ${name}`}
+        zoom
+        zoomLink={SPEED_ZOOM_LINK}
       />
       <div className="grid gap-4 lg:grid-cols-2">
         <ChartPanel
@@ -159,6 +181,8 @@ function Charts({
         option={options.angular}
         label={`Angular speed profiles of ${name}`}
         legendSwitches={["Major", "22.5°", "15°"]}
+        zoom
+        zoomLink={SPEED_ZOOM_LINK}
       />
       <ChartPanel
         minWidth={WIDE_CHART}

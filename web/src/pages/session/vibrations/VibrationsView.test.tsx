@@ -29,8 +29,14 @@ vi.mock("@/components/charts/EChart", () => ({
     label,
     option,
     legendSwitches,
+    zoom,
+    zoomLink,
+    group,
   }: {
     label: string;
+    zoom?: boolean;
+    zoomLink?: string;
+    group?: string;
     option?: {
       legend?:
         | { data?: string[]; selected?: Record<string, boolean> }
@@ -41,7 +47,13 @@ vi.mock("@/components/charts/EChart", () => ({
     const legends = option?.legend === undefined ? [] : Array.isArray(option.legend) ? option.legend : [option.legend];
     return (
       <>
-        <div role="img" aria-label={label} />
+        <div
+          role="img"
+          aria-label={label}
+          data-zoom={zoom === true ? "true" : undefined}
+          data-zoom-link={zoomLink}
+          data-group={group}
+        />
         {(legendSwitches ?? []).map((name, i) => {
           const names = legends[i]?.data ?? [];
           const checked = names.length > 0 && names.every((n) => legends[i]?.selected?.[n] !== false);
@@ -224,6 +236,50 @@ describe("the vibrations view", () => {
     const motor = await screen.findByRole("region", { name: "Motor resonance profile" });
     expect(within(motor).getByText(/stronger vibration lies above the range/)).toBeTruthy();
     expect(within(motor).queryByText(/too high an acceleration/)).toBeNull();
+  });
+
+  it("zooms_the_two_speed_charts_together", async () => {
+    fake.vibrations.mockResolvedValue(analysis());
+    renderView();
+    const speed = within(await screen.findByRole("region", { name: "Speed energy profile" })).getByRole("img", {
+      name: "Speed energy profile of all chips",
+    });
+    const angular = within(screen.getByRole("region", { name: "Angular speed profiles" })).getByRole("img", {
+      name: "Angular speed profiles of all chips",
+    });
+    expect(speed.getAttribute("data-zoom")).toBe("true");
+    expect(angular.getAttribute("data-zoom")).toBe("true");
+    const link = speed.getAttribute("data-zoom-link");
+    expect(link).toBeTruthy();
+    expect(angular.getAttribute("data-zoom-link")).toBe(link);
+    expect(speed.getAttribute("data-group")).toBeNull();
+    expect(angular.getAttribute("data-group")).toBeNull();
+  });
+
+  it("does_not_zoom_the_other_charts", async () => {
+    fake.vibrations.mockResolvedValue(analysis());
+    renderView();
+    await screen.findByRole("region", { name: "Speed energy profile" });
+    for (const name of ["Angular energy", "Polar energy heatmap", "Energy heatmap"]) {
+      const chart = within(screen.getByRole("region", { name })).getByRole("img");
+      expect(chart.getAttribute("data-zoom")).not.toBe("true");
+      expect(chart.getAttribute("data-zoom-link")).toBeNull();
+    }
+    fireEvent.click(await screen.findByRole("tab", { name: "ADXL345" }));
+    const motor = within(await screen.findByRole("region", { name: "Motor resonance profile" })).getByRole("img");
+    expect(motor.getAttribute("data-zoom")).not.toBe("true");
+    expect(motor.getAttribute("data-zoom-link")).toBeNull();
+  });
+
+  it("the_expanded_chart_zooms_but_is_not_linked", async () => {
+    fake.vibrations.mockResolvedValue(analysis());
+    renderView();
+    const region = await screen.findByRole("region", { name: "Speed energy profile" });
+    fireEvent.click(within(region).getByRole("button", { name: /Expand the chart/ }));
+    const dialog = await screen.findByRole("dialog");
+    const chart = within(dialog).getByRole("img", { name: "Speed energy profile of all chips" });
+    expect(chart.getAttribute("data-zoom")).toBe("true");
+    expect(chart.getAttribute("data-zoom-link")).toBeNull();
   });
 
   it("offers_the_expand_button_the_other_session_charts_have_and_no_zoom_buttons", async () => {

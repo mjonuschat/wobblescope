@@ -3,6 +3,7 @@ import type { EChartsCoreOption } from "echarts/core";
 import type { MotorResult } from "@/lib/generated/MotorResult";
 import type { VibrationsResult } from "@/lib/generated/VibrationsResult";
 import { INFERNO, ON_HEATMAP } from "@/components/charts/colormaps";
+import { zoomControls } from "@/components/charts/common";
 import { clampIndex, closestIndex } from "@/components/charts/indexes";
 import { LEGEND_LEFT } from "@/components/charts/options";
 import { mixColors } from "@/ui-kit/color";
@@ -461,10 +462,11 @@ export function speedProfileOption(
   const metricName = `Vibration metric (${result.peaks.length} bad peaks)`;
   return {
     ...base(theme),
+    ...zoomControls(false, theme),
     // The vibration metric is what the chart is about, so it takes the accent and the rest stay neutral.
     color: [theme.neutral[2], theme.neutral[0], theme.neutral[1], theme.accent],
     tooltip: { trigger: "axis" },
-    legend: { type: "scroll", top: 0, textStyle: { color: theme.text } },
+    legend: { type: "scroll", top: 0, left: 64, right: 96, textStyle: { color: theme.text } },
     grid: { top: 48, left: 64, right: 64, bottom: 40 },
     xAxis: { type: "value", name: "Speed (mm/s)", min: "dataMin", max: "dataMax", splitLine: splitLine(theme) },
     yAxis: [
@@ -640,10 +642,18 @@ export function angularProfilesOption(
   }));
   return {
     ...base(theme),
+    ...zoomControls(false, theme),
     color: angles.map((angle) => angleColor(angle, theme)),
     tooltip: { trigger: "axis", formatter: angularProfilesTooltip, position: angularTooltipPosition },
     legend: [
-      { type: "scroll", data: MAJOR_ANGLES.map(curve), top: 0, left: LEGEND_LEFT, textStyle: { color: theme.text } },
+      {
+        type: "scroll",
+        data: MAJOR_ANGLES.map(curve),
+        top: 0,
+        left: LEGEND_LEFT,
+        right: 96,
+        textStyle: { color: theme.text },
+      },
       ...MINOR_TIERS.map((tier, i) => ({
         type: "scroll",
         data: tier.angles.map(curve),
