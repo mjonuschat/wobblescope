@@ -534,32 +534,17 @@ function angleLabels(kinematics: string): [number, string][] {
   ];
 }
 
-export type AnglePreset = "motors" | "step-45" | "step-22.5" | "step-15";
+export type MinorTier = "22.5" | "15";
 
-export const ANGLE_PRESETS: { value: AnglePreset; label: string; short: string }[] = [
-  { value: "motors", label: "Motor directions", short: "Motors" },
-  { value: "step-45", label: "Every 45 degrees", short: "45°" },
-  { value: "step-22.5", label: "Every 22.5 degrees", short: "22.5°" },
-  { value: "step-15", label: "Every 15 degrees", short: "15°" },
+/** The angle tiers beside the majors, in legend order: each row holds exactly its own angles. */
+export const MINOR_TIERS: { value: MinorTier; label: string; angles: number[] }[] = [
+  { value: "22.5", label: "22.5°", angles: [22.5, 67.5, 112.5, 157.5] },
+  { value: "15", label: "15°", angles: [15, 30, 60, 75, 105, 120, 150, 165] },
 ];
 
-export function defaultPreset(angularStep: number | null): AnglePreset {
-  return ANGLE_PRESETS.find((p) => p.value === `step-${angularStep}`)?.value ?? "motors";
-}
-
-const PRESET_STEP: Record<Exclude<AnglePreset, "motors">, number> = { "step-45": 45, "step-22.5": 22.5, "step-15": 15 };
-
-/** The angles of a preset in ascending order below 180, as a direction repeats every 180 degrees. */
-export function presetAngles(preset: AnglePreset): number[] {
-  if (preset === "motors") return [0, 45, 90, 135];
-  const step = PRESET_STEP[preset];
-  return Array.from({ length: Math.round(180 / step) }, (_, i) => i * step);
-}
-
-function presetCurves(preset: AnglePreset, kinematics: string): [number, string][] {
-  if (preset === "motors") return angleLabels(kinematics);
-  const names = new Map(angleLabels(kinematics));
-  return presetAngles(preset).map((angle) => [angle, names.get(angle) ?? `${angle} deg`]);
+export function defaultTiers(angularStep: number | null): MinorTier[] {
+  const tier = MINOR_TIERS.find((t) => t.value === String(angularStep));
+  return tier ? [tier.value] : [];
 }
 
 /**
@@ -576,10 +561,14 @@ export function angleColor(angle: number, theme: ChartTheme): string {
   return mixColors(stops[low], stops[(low + 1) % stops.length], at - low);
 }
 
-/** X, Y and the two belt directions: the angles the motors drive. */
+/** X, Y and the two belt directions: the angles the motors drive, always drawn. */
 const MAJOR_ANGLES = [0, 45, 90, 135];
 
-const sameAngle = (a: number, b: number) => Math.abs(a - b) < 1e-6;
+function tierStyle(tier: MinorTier | null): { width: number; type?: string | number[] } {
+  if (tier === "22.5") return { width: 1.7, type: "dashed" };
+  if (tier === "15") return { width: 1.5, type: [4, 2] };
+  return { width: 2.6 };
+}
 
 interface AngularTooltipItem {
   seriesName?: string;
@@ -626,55 +615,45 @@ export function angularTooltipPosition(
 }
 
 /**
- * The speed profile of each angle of `preset`. With `hasStep` (the run recorded an angular step),
- * an angle the result measured is a solid series of its own recorded speeds and energy, named
- * "(measured)", and any other is dashed from the grid row, named "(computed)". Without it every
- * curve is read from the grid and carries no suffix.
+ * The speed profile of every angle: the four majors plus the 22.5 and 15 degree tiers, ascending,
+ * each read from the grid row nearest its angle. Each tier has its own legend row and line style;
+ * `shown` switches the tier rows on at first, while the majors are always on.
  */
 export function angularProfilesOption(
   result: VibrationsResult,
   kinematics: string,
   theme: ChartTheme = DEFAULT_CHART_THEME,
-  preset: AnglePreset = "motors",
-  hasStep = false,
+  shown: readonly MinorTier[] = [],
 ): EChartsCoreOption {
-  const curves = presetCurves(preset, kinematics);
-  const fromGrid = (angle: number) =>
-    (result.grid[closestIndex(result.angles, angle)] ?? []).map((v, i) => [result.speeds[i], v]);
-  const series = curves.map(([angle, name]) => {
-    const measured = hasStep ? result.measured.find((m) => sameAngle(m.angle, angle)) : undefined;
-    if (measured) {
-      return {
-        name: `${name} (measured)`,
-        type: "line",
-        showSymbol: false,
-        data: measured.energy.map((v, i) => [measured.speeds[i], v]),
-      };
-    }
-    return {
-      name: hasStep ? `${name} (computed)` : name,
-      type: "line",
-      showSymbol: false,
-      ...(hasStep ? { lineStyle: { type: "dashed" } } : {}),
-      // The rows run every half degree from 0, so the preset angles have a row of their own; the
-      // nearest row stands in for any other result.
-      data: fromGrid(angle),
-    };
-  });
-  const isMajor = (angle: number) => MAJOR_ANGLES.some((m) => sameAngle(m, angle));
-  const major = series.filter((_, i) => isMajor(curves[i][0])).map((s) => s.name);
-  const minor = series.filter((_, i) => !isMajor(curves[i][0])).map((s) => s.name);
+  const names = new Map(angleLabels(kinematics));
+  const curve = (angle: number) => names.get(angle) ?? `${angle} deg`;
+  const tierOf = (angle: number) => MINOR_TIERS.find((tier) => tier.angles.includes(angle))?.value ?? null;
+  const angles = [...MAJOR_ANGLES, ...MINOR_TIERS.flatMap((tier) => tier.angles)].sort((a, b) => a - b);
+  const series = angles.map((angle) => ({
+    name: curve(angle),
+    type: "line",
+    showSymbol: false,
+    lineStyle: tierStyle(tierOf(angle)),
+    // The rows run every half degree from 0, so most angles have a row of their own; the nearest
+    // row stands in for any other result.
+    data: (result.grid[closestIndex(result.angles, angle)] ?? []).map((v, i) => [result.speeds[i], v]),
+  }));
   return {
     ...base(theme),
-    color: curves.map(([angle]) => angleColor(angle, theme)),
+    color: angles.map((angle) => angleColor(angle, theme)),
     tooltip: { trigger: "axis", formatter: angularProfilesTooltip, position: angularTooltipPosition },
     legend: [
-      { type: "scroll", data: major, top: 0, left: LEGEND_LEFT, textStyle: { color: theme.text } },
-      ...(minor.length > 0
-        ? [{ type: "scroll", data: minor, top: 28, left: LEGEND_LEFT, textStyle: { color: theme.text } }]
-        : []),
+      { type: "scroll", data: MAJOR_ANGLES.map(curve), top: 0, left: LEGEND_LEFT, textStyle: { color: theme.text } },
+      ...MINOR_TIERS.map((tier, i) => ({
+        type: "scroll",
+        data: tier.angles.map(curve),
+        top: 28 * (i + 1),
+        left: LEGEND_LEFT,
+        textStyle: { color: theme.text },
+        selected: Object.fromEntries(tier.angles.map((angle) => [curve(angle), shown.includes(tier.value)])),
+      })),
     ],
-    grid: { top: minor.length > 0 ? 84 : 52, left: 64, right: 64, bottom: 40 },
+    grid: { top: 116, left: 64, right: 64, bottom: 40 },
     xAxis: { type: "value", name: "Speed (mm/s)", min: "dataMin", max: "dataMax", splitLine: splitLine(theme) },
     yAxis: { type: "value", name: "Energy", splitLine: splitLine(theme) },
     series,

@@ -1,5 +1,5 @@
 import type { EChartsCoreOption } from "echarts/core";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useMemo } from "react";
 
 import { EXPANDED_CHART_HEIGHT, ExpandDialog } from "@/components/ExpandDialog";
 import { Field, Fields } from "@/ui-kit/Fields";
@@ -7,7 +7,6 @@ import { Panel } from "@/ui-kit/Panel";
 import { EChart } from "@/components/charts/EChart";
 import { WIDE_CHART } from "@/components/charts/size";
 import { Button } from "@/components/ui/button";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { chipLabel } from "@/lib/format";
 import type { ChipVibrations } from "@/lib/generated/ChipVibrations";
 import type { MotorResult } from "@/lib/generated/MotorResult";
@@ -16,12 +15,10 @@ import type { VibrationsResult } from "@/lib/generated/VibrationsResult";
 import { explainReason } from "../EligibilityPanel";
 import { GoodAngleRanges } from "./VibrationsSummary";
 import {
-  ANGLE_PRESETS,
-  defaultPreset,
   HIGH_FREQ_WARNING,
   LOW_FREQ_WARNING,
-  type AnglePreset,
   angularProfilesOption,
+  defaultTiers,
   heatmapOption,
   motorProfileOption,
   polarAngleOption,
@@ -106,26 +103,6 @@ function MotorFigures({ motor }: { motor: MotorResult }) {
   );
 }
 
-function AnglePresetPicker({ value, onChange }: { value: AnglePreset; onChange: (value: AnglePreset) => void }) {
-  return (
-    <ToggleGroup
-      variant="outline"
-      size="sm"
-      aria-label="Angles"
-      value={[value]}
-      onValueChange={(next) => {
-        if (next.length > 0) onChange(next[0] as AnglePreset);
-      }}
-    >
-      {ANGLE_PRESETS.map((item) => (
-        <ToggleGroupItem key={item.value} value={item.value} aria-label={item.label}>
-          {item.short}
-        </ToggleGroupItem>
-      ))}
-    </ToggleGroup>
-  );
-}
-
 /** The charts of one result, made once for it as the heatmaps are large. */
 function Charts({
   result,
@@ -141,18 +118,16 @@ function Charts({
   name: string;
 }) {
   const theme = useChartTheme();
-  const [preset, setPreset] = useState<AnglePreset>(() => defaultPreset(angularStep));
-  const hasStep = angularStep !== null;
   const options = useMemo(
     () => ({
       polarAngle: polarAngleOption(result, theme),
       polarHeatmap: polarHeatmapOption(result, theme),
       speed: speedProfileOption(result, theme),
-      angular: angularProfilesOption(result, kinematics, theme, preset, hasStep),
+      angular: angularProfilesOption(result, kinematics, theme, defaultTiers(angularStep)),
       heatmap: heatmapOption(result, theme),
       motor: result.motor ? motorProfileOption(result.motor, maxFreq, kinematics, theme) : null,
     }),
-    [result, kinematics, theme, preset, hasStep, maxFreq],
+    [result, kinematics, theme, angularStep, maxFreq],
   );
   return (
     <>
@@ -183,8 +158,7 @@ function Charts({
         title="Angular speed profiles"
         option={options.angular}
         label={`Angular speed profiles of ${name}`}
-        selector={<AnglePresetPicker value={preset} onChange={setPreset} />}
-        legendSwitches={["Major", "Minor"]}
+        legendSwitches={["Major", "22.5°", "15°"]}
       />
       <ChartPanel
         minWidth={WIDE_CHART}

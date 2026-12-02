@@ -25,7 +25,39 @@ vi.mock("@/analysis/client", async (importOriginal) => ({
   getAnalysisClient: () => fake,
 }));
 vi.mock("@/components/charts/EChart", () => ({
-  EChart: ({ label }: { label: string }) => <div role="img" aria-label={label} />,
+  EChart: ({
+    label,
+    option,
+    legendSwitches,
+  }: {
+    label: string;
+    option?: {
+      legend?:
+        | { data?: string[]; selected?: Record<string, boolean> }
+        | { data?: string[]; selected?: Record<string, boolean> }[];
+    };
+    legendSwitches?: string[];
+  }) => {
+    const legends = option?.legend === undefined ? [] : Array.isArray(option.legend) ? option.legend : [option.legend];
+    return (
+      <>
+        <div role="img" aria-label={label} />
+        {(legendSwitches ?? []).map((name, i) => {
+          const names = legends[i]?.data ?? [];
+          const checked = names.length > 0 && names.every((n) => legends[i]?.selected?.[n] !== false);
+          return (
+            <button
+              key={name}
+              type="button"
+              role="switch"
+              aria-checked={checked}
+              aria-label={`Show all ${name.toLowerCase()}`}
+            />
+          );
+        })}
+      </>
+    );
+  },
 }));
 
 function vibrationsMeta(): SessionMeta {
@@ -100,36 +132,42 @@ describe("the vibrations view", () => {
     expect(speed.compareDocumentPosition(angular) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("offers_the_angle_presets_above_the_angular_speed_profiles_with_motor_directions_selected", async () => {
+  it("has_no_angle_picker", async () => {
     fake.vibrations.mockResolvedValue(analysis());
     renderView();
-    await screen.findByRole("region", { name: "Angular speed profiles" });
-    const group = within(screen.getByRole("region", { name: "Angular speed profiles" })).getByRole("group", {
-      name: "Angles",
-    });
-    const motors = within(group).getByRole("button", { name: "Motor directions" });
-    expect(within(group).getByRole("button", { name: "Every 45 degrees" })).toBeTruthy();
-    const steps = within(group).getByRole("button", { name: "Every 22.5 degrees" });
-    expect(within(group).getByRole("button", { name: "Every 15 degrees" })).toBeTruthy();
-    expect(motors.getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(steps);
-    expect(steps.getAttribute("aria-pressed")).toBe("true");
-    expect(motors.getAttribute("aria-pressed")).toBe("false");
+    const region = await screen.findByRole("region", { name: "Angular speed profiles" });
+    expect(within(region).queryByRole("group", { name: "Angles" })).toBeNull();
+    for (const name of ["Motor directions", "22.5°", "15°"]) {
+      expect(within(region).queryByRole("button", { name })).toBeNull();
+    }
+  });
+
+  it("has_a_switch_per_legend_row", async () => {
+    fake.vibrations.mockResolvedValue(analysis());
+    renderView();
+    const region = await screen.findByRole("region", { name: "Angular speed profiles" });
+    for (const name of ["Show all major", "Show all 22.5°", "Show all 15°"]) {
+      expect(within(region).getByRole("switch", { name })).toBeTruthy();
+    }
   });
 
   it("the_panel_opens_on_the_runs_step", async () => {
-    const measured = [
-      { angle: 0, speeds: [20, 40], energy: [1, 2] },
-      { angle: 22.5, speeds: [20, 40], energy: [1, 2] },
-    ];
-    fake.vibrations.mockResolvedValue(analysis({ worst_case: vibrationsResult({ measured }) }));
-    const meta = vibrationsMeta();
-    meta.vibrations_run!.angular_step = 22.5;
-    renderView(meta);
-    const panelEl = await screen.findByRole("region", { name: "Angular speed profiles" });
-    expect(within(panelEl).getByRole("button", { name: "Every 22.5 degrees" }).getAttribute("aria-pressed")).toBe(
-      "true",
-    );
+    const checked = async (step: number | null) => {
+      fake.vibrations.mockResolvedValue(analysis());
+      const meta = vibrationsMeta();
+      meta.vibrations_run!.angular_step = step;
+      const { unmount } = renderView(meta);
+      const region = await screen.findByRole("region", { name: "Angular speed profiles" });
+      const state = {
+        tier225: within(region).getByRole("switch", { name: "Show all 22.5°" }).getAttribute("aria-checked"),
+        tier15: within(region).getByRole("switch", { name: "Show all 15°" }).getAttribute("aria-checked"),
+      };
+      unmount();
+      return state;
+    };
+    expect(await checked(22.5)).toEqual({ tier225: "true", tier15: "false" });
+    expect(await checked(15)).toEqual({ tier225: "false", tier15: "true" });
+    expect(await checked(null)).toEqual({ tier225: "false", tier15: "false" });
   });
 
   it("shows_the_motor_panel_on_a_chip_tab", async () => {

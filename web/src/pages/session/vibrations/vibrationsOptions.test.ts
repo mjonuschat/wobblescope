@@ -11,17 +11,17 @@ import {
   aboveRangeWarning,
   LOW_FREQ_WARNING,
   niceStep,
-  ANGLE_PRESETS,
+  MINOR_TIERS,
   angleColor,
   angularProfilesOption,
+  defaultTiers,
   heatmapOption,
-  defaultPreset,
-  presetAngles,
   motorProfileOption,
   polarAngleOption,
   polarHeatmapOption,
   siEnergy,
   speedProfileOption,
+  type MinorTier,
 } from "./vibrationsOptions";
 
 const GOOD_COLOR = DEFAULT_CHART_THEME.success;
@@ -439,21 +439,22 @@ describe("speedProfileOption", () => {
 });
 
 describe("angularProfilesOption", () => {
-  it("plots the rows nearest 0, 90, 45 and 135 degrees with corexy names", () => {
+  it("plots the rows nearest 0, 45, 90 and 135 degrees with corexy names", () => {
     const r = vibrationsResult();
     const s = series(angularProfilesOption(r, "corexy"));
-    expect(s.map((x) => x.name)).toEqual(["X (0 deg)", "Y (90 deg)", "A (45 deg)", "B (135 deg)"]);
-    expect(s[0].data.map((d: number[]) => d[1])).toEqual(r.grid[0]);
-    expect(s[1].data.map((d: number[]) => d[1])).toEqual(r.grid[2]);
-    expect(s[2].data.map((d: number[]) => d[1])).toEqual(r.grid[1]);
-    expect(s[3].data.map((d: number[]) => d[1])).toEqual(r.grid[3]);
+    const at = (name: string) => s.find((x) => x.name === name);
+    expect(at("X (0 deg)")?.data.map((d: number[]) => d[1])).toEqual(r.grid[0]);
+    expect(at("A (45 deg)")?.data.map((d: number[]) => d[1])).toEqual(r.grid[1]);
+    expect(at("Y (90 deg)")?.data.map((d: number[]) => d[1])).toEqual(r.grid[2]);
+    expect(at("B (135 deg)")?.data.map((d: number[]) => d[1])).toEqual(r.grid[3]);
   });
 
   it("names the diagonals plainly for other kinematics", () => {
     const names = series(angularProfilesOption(vibrationsResult(), "cartesian")).map((x) => x.name);
-    expect(names).toEqual(["X (0 deg)", "Y (90 deg)", "45 deg", "135 deg"]);
+    expect(names).toHaveLength(16);
+    expect([names[0], names[4], names[8], names[12]]).toEqual(["X (0 deg)", "45 deg", "Y (90 deg)", "135 deg"]);
     const limited = series(angularProfilesOption(vibrationsResult(), "limited_corexy")).map((x) => x.name);
-    expect(limited[2]).toBe("A (45 deg)");
+    expect(limited[4]).toBe("A (45 deg)");
   });
 
   it("lists the speed in a bold header and the angles sorted by compact energy", () => {
@@ -496,55 +497,104 @@ describe("angularProfilesOption", () => {
   });
 });
 
-describe("angle presets", () => {
-  const names = (preset: "motors" | "step-45" | "step-22.5" | "step-15", kinematics = "corexy") =>
-    series(angularProfilesOption(vibrationsResult(), kinematics, DEFAULT_CHART_THEME, preset)).map((x) => x.name);
+describe("angular tiers", () => {
+  const corexyNames = [
+    "X (0 deg)",
+    "15 deg",
+    "22.5 deg",
+    "30 deg",
+    "A (45 deg)",
+    "60 deg",
+    "67.5 deg",
+    "75 deg",
+    "Y (90 deg)",
+    "105 deg",
+    "112.5 deg",
+    "120 deg",
+    "B (135 deg)",
+    "150 deg",
+    "157.5 deg",
+    "165 deg",
+  ];
 
-  it("draws the four motor directions by default", () => {
-    const defaults = series(angularProfilesOption(vibrationsResult(), "corexy")).map((x) => x.name);
-    expect(defaults).toEqual(names("motors"));
-    expect(defaults).toEqual(["X (0 deg)", "Y (90 deg)", "A (45 deg)", "B (135 deg)"]);
-    expect(ANGLE_PRESETS.map((p) => p.value)).toEqual(["motors", "step-45", "step-22.5", "step-15"]);
+  it("the tiers hold exactly their own angles", () => {
+    expect(MINOR_TIERS.map((t) => t.value)).toEqual(["22.5", "15"]);
+    expect(MINOR_TIERS.map((t) => t.label)).toEqual(["22.5°", "15°"]);
+    expect(MINOR_TIERS[0].angles).toEqual([22.5, 67.5, 112.5, 157.5]);
+    expect(MINOR_TIERS[1].angles).toEqual([15, 30, 60, 75, 105, 120, 150, 165]);
+    for (const tier of MINOR_TIERS) expect(tier.angles.every((angle) => angle < 180)).toBe(true);
   });
 
-  it("step_45_preset_has_four_angles", () => {
-    expect(presetAngles("step-45")).toEqual([0, 45, 90, 135]);
-    expect(names("step-45")).toEqual(["X (0 deg)", "A (45 deg)", "Y (90 deg)", "B (135 deg)"]);
-    expect(ANGLE_PRESETS.find((p) => p.value === "step-45")).toEqual({
-      value: "step-45",
-      label: "Every 45 degrees",
-      short: "45°",
-    });
-  });
-
-  it("the_panel_opens_on_each_recorded_step", () => {
-    expect(defaultPreset(45)).toBe("step-45");
-    expect(defaultPreset(22.5)).toBe("step-22.5");
-    expect(defaultPreset(15)).toBe("step-15");
-    expect(defaultPreset(null)).toBe("motors");
-  });
-
-  it("lists the angles of each preset, all below 180", () => {
-    expect(presetAngles("motors")).toEqual([0, 45, 90, 135]);
-    expect(presetAngles("step-22.5")).toEqual([0, 22.5, 45, 67.5, 90, 112.5, 135, 157.5]);
-    expect(presetAngles("step-15")).toEqual([0, 15, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165]);
-  });
-
-  it("names the curves, keeping the motor names where an angle is one", () => {
-    expect(names("step-22.5")).toEqual([
+  it("draws all 16 curves, ascending, with no measured or computed suffix", () => {
+    const names = series(angularProfilesOption(vibrationsResult(), "corexy")).map((x) => x.name);
+    expect(names).toEqual(corexyNames);
+    expect(names.every((n) => !n.includes("(measured)") && !n.includes("(computed)"))).toBe(true);
+    const cartesian = series(angularProfilesOption(vibrationsResult(), "cartesian")).map((x) => x.name);
+    expect([cartesian[0], cartesian[4], cartesian[8], cartesian[12]]).toEqual([
       "X (0 deg)",
-      "22.5 deg",
-      "A (45 deg)",
-      "67.5 deg",
+      "45 deg",
       "Y (90 deg)",
-      "112.5 deg",
-      "B (135 deg)",
-      "157.5 deg",
+      "135 deg",
     ]);
-    const fifteen = names("step-15", "cartesian");
-    expect(fifteen).toHaveLength(12);
-    expect(fifteen.slice(0, 4)).toEqual(["X (0 deg)", "15 deg", "30 deg", "45 deg"]);
-    expect(fifteen[6]).toBe("Y (90 deg)");
+  });
+
+  it("the default tiers follow the run's angular step", () => {
+    expect(defaultTiers(22.5)).toEqual(["22.5"]);
+    expect(defaultTiers(15)).toEqual(["15"]);
+    expect(defaultTiers(45)).toEqual([]);
+    expect(defaultTiers(null)).toEqual([]);
+  });
+
+  it("has three legend rows with the tier rows off at first", () => {
+    const legendsOf = (shown: readonly MinorTier[] = []) =>
+      (angularProfilesOption(vibrationsResult(), "corexy", DEFAULT_CHART_THEME, shown) as Loose).legend as {
+        data: string[];
+        top: number;
+        selected?: Record<string, boolean>;
+      }[];
+    const off = legendsOf();
+    expect(off).toHaveLength(3);
+    expect(off.map((row) => row.top)).toEqual([0, 28, 56]);
+    expect(off[0].data).toEqual(["X (0 deg)", "A (45 deg)", "Y (90 deg)", "B (135 deg)"]);
+    expect(off[1].data).toEqual(["22.5 deg", "67.5 deg", "112.5 deg", "157.5 deg"]);
+    expect(off[2].data).toEqual(["15 deg", "30 deg", "60 deg", "75 deg", "105 deg", "120 deg", "150 deg", "165 deg"]);
+    expect(Object.values(off[0].selected ?? {}).some((v) => v === false)).toBe(false);
+    for (const row of off.slice(1)) {
+      expect(Object.values(row.selected ?? {})).toHaveLength(row.data.length);
+      expect(Object.values(row.selected ?? {}).every((v) => v === false)).toBe(true);
+    }
+    const half = legendsOf(["22.5"]);
+    expect(Object.values(half[1].selected ?? {}).every((v) => v !== false)).toBe(true);
+    expect(Object.values(half[2].selected ?? {}).every((v) => v === false)).toBe(true);
+    for (const row of legendsOf(["22.5", "15"])) {
+      expect(Object.values(row.selected ?? {}).every((v) => v !== false)).toBe(true);
+    }
+  });
+
+  it("grid top makes room for three rows", () => {
+    expect((angularProfilesOption(vibrationsResult(), "corexy") as Loose).grid.top).toBe(116);
+  });
+
+  it("styles each tier", () => {
+    const r = vibrationsResult({ measured: [{ angle: 0, speeds: [20, 40], energy: [7, 8] }] });
+    const s = series(angularProfilesOption(r, "corexy"));
+    const styleOf = (name: string) => s.find((x) => x.name === name)?.lineStyle as { width: number; type?: unknown };
+    expect(styleOf("X (0 deg)").width).toBeGreaterThan(styleOf("22.5 deg").width);
+    expect(styleOf("22.5 deg").width).toBeGreaterThan(styleOf("15 deg").width);
+    expect(styleOf("X (0 deg)").type).toBeUndefined();
+    expect(styleOf("22.5 deg").type).toBe("dashed");
+    expect(styleOf("15 deg").type).not.toBe(styleOf("22.5 deg").type);
+    expect(Array.isArray(styleOf("15 deg").type)).toBe(true);
+    expect(styleOf("X (0 deg)")).toEqual(styleOf("A (45 deg)"));
+  });
+
+  it("colours every curve by its angle, 16 different colours", () => {
+    const theme = DEFAULT_CHART_THEME;
+    const angles = [0, 15, 22.5, 30, 45, 60, 67.5, 75, 90, 105, 112.5, 120, 135, 150, 157.5, 165];
+    const option = angularProfilesOption(vibrationsResult(), "corexy", theme) as Loose;
+    expect(option.color).toEqual(angles.map((angle) => angleColor(angle, theme)));
+    expect(option.color).toHaveLength(16);
+    expect(new Set(option.color).size).toBe(16);
   });
 
   it("takes the row nearest the angle, not the first at or above it", () => {
@@ -552,88 +602,10 @@ describe("angle presets", () => {
       angles: [0, 22, 50, 90, 135, 180],
       grid: [0, 1, 2, 3, 4, 5].map((a) => [a, a + 10]),
     });
-    const s = series(angularProfilesOption(r, "corexy", DEFAULT_CHART_THEME, "step-22.5"));
-    expect(s[1].data.map((d: number[]) => d[1])).toEqual(r.grid[1]);
-    expect(s[3].data.map((d: number[]) => d[1])).toEqual(r.grid[2]);
-  });
-
-  it("colors an angle the same in every preset, and one color per curve", () => {
-    const theme = DEFAULT_CHART_THEME;
-    const colors = (preset: "motors" | "step-22.5" | "step-15") =>
-      (angularProfilesOption(vibrationsResult(), "corexy", theme, preset) as Loose).color as string[];
-    expect(colors("motors")).toEqual([0, 90, 45, 135].map((a) => angleColor(a, theme)));
-    expect(colors("motors")).toEqual(theme.series.slice(0, 4));
-    expect(colors("step-22.5")).toHaveLength(8);
-    expect(colors("step-15")).toHaveLength(12);
-    expect(colors("step-15")[3]).toBe(colors("motors")[2]);
-    expect(new Set(colors("step-15")).size).toBe(12);
-    expect(angleColor(0, theme)).toBe(angleColor(180, theme));
-  });
-});
-
-describe("angularProfilesOption measured and computed", () => {
-  const measured = [
-    { angle: 0, speeds: [20, 40], energy: [7, 8] },
-    { angle: 22.5, speeds: [20, 40], energy: [5, 6] },
-  ];
-
-  it("a_session_without_a_step_keeps_todays_series", () => {
-    const r = vibrationsResult({ measured });
-    const s = series(angularProfilesOption(r, "corexy", DEFAULT_CHART_THEME, "step-22.5", false));
-    expect(s.map((x) => x.name)).toContain("X (0 deg)");
-    expect(s.every((x) => x.lineStyle === undefined)).toBe(true);
-    expect(s[0].data.map((d: number[]) => d[1])).toEqual(r.grid[0]);
-  });
-
-  it("the_legend_has_a_major_row_for_x_y_a_b_and_a_minor_row_for_every_other_angle", () => {
-    const r = vibrationsResult({ measured });
-    const legend = angularProfilesOption(r, "corexy", DEFAULT_CHART_THEME, "step-22.5", true).legend as {
-      data: string[];
-    }[];
-    expect(legend).toHaveLength(2);
-    expect(legend[0].data).toEqual([
-      "X (0 deg) (measured)",
-      "A (45 deg) (computed)",
-      "Y (90 deg) (computed)",
-      "B (135 deg) (computed)",
-    ]);
-    expect(legend[1].data).toHaveLength(4);
-    expect(legend[1].data).toContain("22.5 deg (measured)");
-  });
-
-  it("the_motor_preset_has_only_the_major_legend_row", () => {
-    const r = vibrationsResult({ measured });
-    const legend = angularProfilesOption(r, "corexy", DEFAULT_CHART_THEME, "motors", false).legend as unknown[];
-    expect(legend).toHaveLength(1);
-  });
-
-  it("a_measured_angle_is_solid_and_named_measured_from_its_own_steps", () => {
-    const r = vibrationsResult({ measured });
-    const s = series(angularProfilesOption(r, "corexy", DEFAULT_CHART_THEME, "step-22.5", true));
-    expect(s[0].name).toBe("X (0 deg) (measured)");
-    expect(s[0].lineStyle).toBeUndefined();
-    expect(s[0].data).toEqual([
-      [20, 7],
-      [40, 8],
-    ]);
-    expect(s[1].name).toBe("22.5 deg (measured)");
-  });
-
-  it("an_unmeasured_angle_is_dashed_and_named_computed", () => {
-    const r = vibrationsResult({ measured });
-    const s = series(angularProfilesOption(r, "corexy", DEFAULT_CHART_THEME, "step-22.5", true));
-    expect(s[2].name).toBe("A (45 deg) (computed)");
-    expect(s[2].lineStyle).toEqual({ type: "dashed" });
-    expect(s[2].data.map((d: number[]) => d[1])).toEqual(r.grid[1]);
-  });
-
-  it("a_combined_result_labels_only_the_angles_all_chips_measured", () => {
-    const combined = vibrationsResult({ measured: [measured[0]] });
-    const names = series(angularProfilesOption(combined, "corexy", DEFAULT_CHART_THEME, "step-22.5", true)).map(
-      (x) => x.name,
-    );
-    expect(names.filter((n) => n.endsWith("(measured)"))).toEqual(["X (0 deg) (measured)"]);
-    expect(names.filter((n) => n.endsWith("(computed)"))).toHaveLength(7);
+    const s = series(angularProfilesOption(r, "corexy"));
+    const at = (name: string) => s.find((x) => x.name === name);
+    expect(at("22.5 deg")?.data.map((d: number[]) => d[1])).toEqual(r.grid[1]);
+    expect(at("67.5 deg")?.data.map((d: number[]) => d[1])).toEqual(r.grid[2]);
   });
 });
 
