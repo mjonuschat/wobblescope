@@ -412,3 +412,21 @@ fn the_documented_defaults_hold() {
     assert_eq!(s.max_segment_seconds, 600);
     assert!(!s.check_host_header);
 }
+
+#[test]
+fn hook_commands_are_unset_by_default_and_must_be_one_command_name() {
+    let s = load_text("").unwrap();
+    assert_eq!(s.before_test_command, None);
+    assert_eq!(s.after_test_command, None);
+    let s = load_text(
+        "before_test_command = \"MY_BEFORE_TEST\"\nafter_test_command = \"MY_AFTER_TEST\"\n",
+    )
+    .unwrap();
+    assert_eq!(s.before_test_command.as_deref(), Some("MY_BEFORE_TEST"));
+    assert_eq!(s.after_test_command.as_deref(), Some("MY_AFTER_TEST"));
+    for key in ["before_test_command", "after_test_command"] {
+        for bad in ["", "A B", "X; M112", "1X", "X Y=1"] {
+            refused_naming(&format!("{key} = \"{bad}\"\n"), key);
+        }
+    }
+}
