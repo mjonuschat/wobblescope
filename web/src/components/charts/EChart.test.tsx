@@ -138,6 +138,29 @@ describe("EChart", () => {
     });
   });
 
+  describe("a zoom link", () => {
+    it("joins_a_zoom_link_when_given_one", () => {
+      instance.on.mockClear();
+      const { unmount } = render(<EChart option={{}} label="x" zoomLink="k" />);
+      expect(instance.on).toHaveBeenCalledWith("dataZoom", expect.any(Function));
+      unmount();
+    });
+
+    it("leaves_the_zoom_link_on_unmount", () => {
+      instance.off.mockClear();
+      const { unmount } = render(<EChart option={{}} label="x" zoomLink="k" />);
+      unmount();
+      expect(instance.off).toHaveBeenCalledWith("dataZoom", expect.any(Function));
+    });
+
+    it("registers_no_zoom_link_handler_without_a_link", () => {
+      instance.on.mockClear();
+      const { unmount } = render(<EChart option={{}} label="x" />);
+      expect(instance.on.mock.calls.filter(([name]) => name === "dataZoom")).toEqual([]);
+      unmount();
+    });
+  });
+
   describe("a group", () => {
     it("connects the chart to the charts of the same group", () => {
       connect.mockClear();

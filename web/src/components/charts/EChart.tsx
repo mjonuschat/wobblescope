@@ -6,6 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 
 import { joinGroup, namesOf, setRow, syncWithGroup } from "./legendGroup";
+import { joinZoomLink } from "./zoomLink";
 
 import { ChartZoomControls } from "./ChartZoomControls";
 import "./register";
@@ -54,6 +55,11 @@ interface Props {
   /** Adds zoom buttons at the top right. The option must set up the zoom (see the belt options). */
   zoom?: boolean;
   /**
+   * Charts of the same zoom link share only their zoom window: zooming or resetting one sets the
+   * same window on the others, without linking their legends.
+   */
+  zoomLink?: string;
+  /**
    * One label per legend of the option, in order: each gets a switch beside it that shows or hides
    * every curve of that legend. The option leaves room for it (see `LEGEND_LEFT`).
    */
@@ -66,7 +72,17 @@ interface Props {
 }
 
 /** A chart that fills its container's width and follows its size. */
-export function EChart({ option, label, height = 340, minWidth, onClickX, zoom, legendSwitches, group }: Props) {
+export function EChart({
+  option,
+  label,
+  height = 340,
+  minWidth,
+  onClickX,
+  zoom,
+  zoomLink,
+  legendSwitches,
+  group,
+}: Props) {
   const element = useRef<HTMLDivElement>(null);
   const chart = useRef<echarts.ECharts | null>(null);
   const pointer = useRef<{ x: number; y: number } | null>(null);
@@ -138,6 +154,12 @@ export function EChart({ option, label, height = 340, minWidth, onClickX, zoom, 
     echarts.connect(group);
     return leave;
   }, [group]);
+
+  useEffect(() => {
+    const instance = chart.current;
+    if (!instance || !zoomLink) return;
+    return joinZoomLink(instance, zoomLink);
+  }, [zoomLink]);
 
   const clickRef = useRef(onClickX);
   clickRef.current = onClickX;
