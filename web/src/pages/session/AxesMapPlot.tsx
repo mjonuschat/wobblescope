@@ -2,6 +2,7 @@ import type { EChartsCoreOption } from "echarts/core";
 import { useId } from "react";
 
 import { EXPANDED_CHART_HEIGHT, ExpandDialog } from "@/components/ExpandDialog";
+import { axisTooltip } from "@/components/charts/common";
 import { EChart } from "@/components/charts/EChart";
 import { WIDE_CHART } from "@/components/charts/size";
 import { InfoHint } from "@/components/InfoHint";
@@ -135,7 +136,7 @@ export function movementOption(result: AxesMapResult, theme: ChartTheme = DEFAUL
   return {
     backgroundColor: "transparent",
     textStyle: { color: theme.text },
-    tooltip: { trigger: "axis", valueFormatter: (v: number) => `${v.toFixed(1)} mm/s` },
+    tooltip: axisTooltip("s", (value) => `${value.toFixed(1)} mm/s`),
     legend: {
       type: "scroll",
       data: series.map((s) => s.name as string),

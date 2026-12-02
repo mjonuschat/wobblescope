@@ -17,7 +17,9 @@ import {
   BADGE_WIDTH,
   LABEL_GAP,
   LABEL_LIFT,
+  axisTooltip,
   base,
+  formatReading,
   interp,
   labelLevels,
   palette,
@@ -189,7 +191,6 @@ export function psdOption({
       yAxisIndex: 1,
       showSymbol: false,
       lineStyle: { type: "dashed" },
-      tooltip: { valueFormatter: (value: number) => `${Math.round(value * 100)}%` },
       data: zip(grid, candidate.vals),
     });
   }
@@ -223,6 +224,10 @@ export function psdOption({
   const shapers = series.filter((s) => s.yAxisIndex === 1).map((s) => s.name as string);
   return {
     ...base(null, maxFreq, theme),
+    // A shaper's curve is the share of vibration it lets through; a measured curve is a strength.
+    tooltip: axisTooltip("Hz", (value, item) =>
+      shapers.includes(item.seriesName ?? "") ? `${Math.round(value * 100)}%` : formatReading(value),
+    ),
     grid: {
       top: shapers.length > 0 ? (shaped.length > 0 ? 112 : 84) : 52,
       left: 64,

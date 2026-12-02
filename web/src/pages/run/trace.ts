@@ -1,5 +1,6 @@
 import type { EChartsCoreOption } from "echarts/core";
 
+import { axisTooltip } from "@/components/charts/common";
 import type { ChipLive } from "@/lib/generated/ChipLive";
 import type { Direction } from "@/lib/generated/Direction";
 import type { TestState } from "@/lib/generated/TestState";
@@ -61,7 +62,7 @@ export function liveSignalOption(
     textStyle: { color: theme.text },
     animation: false,
     color: [theme.accent, ...theme.series],
-    tooltip: { trigger: "axis" },
+    tooltip: axisTooltip("Hz", (value) => `${value.toFixed(1)} mm/s²`),
     legend: series.length > 1 ? { type: "scroll", top: 0, textStyle: { color: theme.text } } : undefined,
     grid: { top: series.length > 1 ? 36 : 16, left: 64, right: 24, bottom: 36 },
     xAxis: {

@@ -1,6 +1,7 @@
 import type { EChartsCoreOption } from "echarts/core";
 
 import { type ChartTheme, DEFAULT_CHART_THEME } from "@/ui-kit/chartTheme";
+import { axisTooltip } from "@/components/charts/common";
 
 export interface BandSeries {
   chip: string;
@@ -20,7 +21,7 @@ export function bandOption(
     animation: false,
     backgroundColor: "transparent",
     textStyle: { color: theme.text },
-    tooltip: { trigger: "axis" },
+    tooltip: axisTooltip("s", (value) => `${value.toFixed(1)} mm/s²`),
     legend: series.length > 1 ? { type: "scroll", top: 0, textStyle: { color: theme.text } } : undefined,
     grid: { top: series.length > 1 ? 36 : 16, left: 64, right: 24, bottom: 36 },
     xAxis: { type: "value", name: "s", nameLocation: "middle", nameGap: 24, min: -spanSeconds, max: 0, splitLine },

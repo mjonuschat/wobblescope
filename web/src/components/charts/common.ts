@@ -1,6 +1,7 @@
 import type { EChartsCoreOption } from "echarts/core";
 
 import type { ChartTheme } from "@/ui-kit/chartTheme";
+import { formatFrequency } from "./format";
 
 /** Pairs each value with its bin. `xs` may be longer than `ys`: a shaper whose range ends lower has fewer values. */
 export const zip = (xs: number[], ys: number[]) => ys.map((y, i) => [xs[i], y]);
@@ -44,6 +45,33 @@ export function zoomControls(both: boolean, theme: ChartTheme): EChartsCoreOptio
   };
 }
 
+/** One series of an axis tooltip, as ECharts passes it. */
+export interface AxisTooltipItem {
+  seriesName?: string;
+  marker?: string;
+  value?: unknown;
+}
+
+export function formatReading(value: number): string {
+  if (!Number.isFinite(value)) return "";
+  if (value !== 0 && Math.abs(value) < 0.01) return value.toExponential(3);
+  return value.toLocaleString("en-US", { maximumSignificantDigits: 4 });
+}
+
+export function axisTooltip(xUnit = "Hz", format: (value: number, item: AxisTooltipItem) => string = formatReading) {
+  return {
+    trigger: "axis" as const,
+    formatter: (params: AxisTooltipItem | AxisTooltipItem[]): string => {
+      const items = Array.isArray(params) ? params : [params];
+      const x = Number((items[0]?.value as number[] | undefined)?.[0]);
+      const lines = items.map(
+        (item) => `${item.marker ?? ""}${item.seriesName ?? ""}: ${format(Number((item.value as number[])[1]), item)}`,
+      );
+      return [`${formatFrequency(x)} ${xUnit}`, ...lines].join("<br/>");
+    },
+  };
+}
+
 export function base(title: string | null, maxFreq: number, theme: ChartTheme): EChartsCoreOption {
   return {
     backgroundColor: "transparent",
@@ -52,7 +80,7 @@ export function base(title: string | null, maxFreq: number, theme: ChartTheme): 
     title: title
       ? { text: title, left: 0, textStyle: { color: theme.text, fontSize: 13, fontWeight: 500 } }
       : undefined,
-    tooltip: { trigger: "axis" },
+    tooltip: axisTooltip(),
     grid: { top: title ? 92 : 64, left: 64, right: 64, bottom: 40 },
     xAxis: { type: "value", name: "Hz", min: 0, max: maxFreq, splitLine: splitLine(theme) },
   };

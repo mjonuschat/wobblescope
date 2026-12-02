@@ -3,7 +3,7 @@ import type { EChartsCoreOption } from "echarts/core";
 import type { MotorResult } from "@/lib/generated/MotorResult";
 import type { VibrationsResult } from "@/lib/generated/VibrationsResult";
 import { INFERNO, ON_HEATMAP } from "@/components/charts/colormaps";
-import { zoomControls } from "@/components/charts/common";
+import { axisTooltip, zoomControls } from "@/components/charts/common";
 import { clampIndex, closestIndex } from "@/components/charts/indexes";
 import { LEGEND_LEFT } from "@/components/charts/options";
 import { mixColors } from "@/ui-kit/color";
@@ -316,7 +316,13 @@ export function polarAngleOption(result: VibrationsResult, theme: ChartTheme = D
       left: "center",
       textStyle: { color: theme.text, fontSize: 13, fontWeight: 500 },
     },
-    tooltip: { trigger: "item" },
+    tooltip: {
+      trigger: "item",
+      formatter: (item: { value?: unknown }) => {
+        const [energy, angle] = (item.value as number[] | undefined) ?? [];
+        return Number.isFinite(energy) && Number.isFinite(angle) ? `${angle.toFixed(0)}°: ${siEnergy(energy)}` : "";
+      },
+    },
     polar: { radius: "74%", center: ["50%", "55%"] },
     angleAxis: {
       type: "value",
@@ -465,7 +471,7 @@ export function speedProfileOption(
     ...zoomControls(false, theme),
     // The vibration metric is what the chart is about, so it takes the accent and the rest stay neutral.
     color: [theme.neutral[2], theme.neutral[0], theme.neutral[1], theme.accent],
-    tooltip: { trigger: "axis" },
+    tooltip: axisTooltip("mm/s", siEnergy),
     legend: { type: "scroll", top: 0, left: 64, right: 96, textStyle: { color: theme.text } },
     grid: { top: 48, left: 64, right: 64, bottom: 40 },
     xAxis: { type: "value", name: "Speed (mm/s)", min: "dataMin", max: "dataMax", splitLine: splitLine(theme) },
@@ -752,7 +758,7 @@ export function motorProfileOption(
   const peak = motor.combined[motor.peak_index];
   return {
     ...base(theme),
-    tooltip: { trigger: "axis" },
+    tooltip: axisTooltip("Hz", siEnergy),
     legend: { type: "scroll", top: 0, textStyle: { color: theme.text } },
     grid: { top: 48, left: 64, right: 64, bottom: 40 },
     xAxis: { type: "value", name: "Frequency (Hz)", min: 0, max: maxFreq, splitLine: splitLine(theme) },
