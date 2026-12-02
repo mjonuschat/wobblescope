@@ -13,7 +13,7 @@ use time::OffsetDateTime;
 use wobblescope::capture::live::{FinishedOutcome, LiveHub, LiveSnapshot};
 use wobblescope::capture::preflight::{Deps, Refusal, run as preflight};
 use wobblescope::capture::request::TestPlan;
-use wobblescope::capture::runner::{Job, Runner, RunnerTimings};
+use wobblescope::capture::runner::{Job, Runner, RunnerTimings, TestHooks};
 use wobblescope::capture::slot::TestSlot;
 use wobblescope::config::Settings;
 use wobblescope::moonraker::tls::Tls;
@@ -577,6 +577,7 @@ async fn rig_on(sim: Sim, timings: RunnerTimings, cap: u64) -> Rig {
         hub: hub.clone(),
         max_segment_seconds: 600,
         timings,
+        hooks: TestHooks::default(),
     };
     Rig {
         cell: super::cell(Some(storage.clone())),

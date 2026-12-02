@@ -86,6 +86,24 @@ impl Default for RunnerTimings {
     }
 }
 
+/// The G-code commands sent around each test.
+#[derive(Debug, Clone, Default)]
+pub struct TestHooks {
+    /// Sent once before the toolhead is positioned. A failure fails the test.
+    pub before: Option<String>,
+    /// Sent once when the test ends while Klipper is still ready. A failure is only logged.
+    pub after: Option<String>,
+}
+
+impl From<&crate::config::Settings> for TestHooks {
+    fn from(settings: &crate::config::Settings) -> Self {
+        Self {
+            before: settings.before_test_command.clone(),
+            after: settings.after_test_command.clone(),
+        }
+    }
+}
+
 /// What the runner works with. Clones share it.
 #[derive(Clone)]
 pub struct Runner {
@@ -101,6 +119,8 @@ pub struct Runner {
     pub max_segment_seconds: u32,
     /// Timings.
     pub timings: RunnerTimings,
+    /// The commands sent around each test.
+    pub hooks: TestHooks,
 }
 
 /// A test ready to run.
@@ -300,6 +320,8 @@ struct Run {
     /// What an axes-map calibration must put back, once it may have changed Klipper's state.
     restore: Option<Saved>,
     angle_steps: Vec<StepMeta>,
+    /// Whether the test got as far as the step that sends the before hook.
+    hooks_reached: bool,
 }
 
 impl Run {
@@ -340,6 +362,7 @@ impl Run {
             status,
             restore: None,
             angle_steps: Vec::new(),
+            hooks_reached: false,
         };
         let setup = Setup {
             reservation: started.reservation,
@@ -437,6 +460,10 @@ impl Run {
             None => None,
             Some(_) => Some(self.read_vibrations_saved(&control).await?),
         };
+        self.hooks_reached = true;
+        if let Some(command) = self.r.hooks.before.clone() {
+            self.run_hook(&command).await?;
+        }
         let mut mcus: Vec<String> = facts.iter().filter_map(|f| f.mcu.clone()).collect();
         let printer = printer_info(&control, &mut mcus, self.r.timings.positioning.query).await;
         let meta = initial(&self.plan, &self.id, &self.created_at, &facts, printer);
@@ -626,6 +653,25 @@ impl Run {
                 _ = self.status.changed() => {}
                 () = tokio::time::sleep(Duration::from_millis(25)) => {}
             }
+        }
+    }
+
+    /// Sends the hook `command` and waits for it, as `position` waits for a move. The macro may
+    /// move the toolhead, so a lost answer leaves the motion uncertain.
+    async fn run_hook(&mut self, command: &str) -> Result<(), Failure> {
+        let control = self.control()?;
+        let call = control.call(
+            "printer.gcode.script",
+            Some(json!({"script": format!("{command}\nM400")})),
+            self.r.timings.positioning.script,
+        );
+        tokio::pin!(call);
+        tokio::select! {
+            result = &mut call => result.map(|_| ()).map_err(|e| match e {
+                RpcError::Moonraker { message, .. } => Failure::certain(message),
+                e => Failure::unknown(format!("the outcome of {command} is unknown: {e}")),
+            }),
+            failure = self.interrupted() => Err(failure.left_in_flight()),
         }
     }
 

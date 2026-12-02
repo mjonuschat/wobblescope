@@ -7,6 +7,7 @@ use common::sim_printer::{Rig, rig};
 use serde_json::{Value, json};
 use wobblescope::capture::live::{FinishedOutcome, FinishedTest};
 use wobblescope::capture::request::TestPlan;
+use wobblescope::capture::runner::TestHooks;
 use wobblescope::capture::vibrations::{VibrationsRequest, plan_vibrations};
 use wobblescope::moonraker::settings::parse_settings;
 use wobblescope_session::meta::{Outcome, SessionKind, SessionMeta};
@@ -585,4 +586,18 @@ async fn a_crash_recovered_extra_direction_run_stores_a_valid_version_3_session(
     let (journal, recovered) = crashed_at_step(1).await;
     assert_step_session(&journal, 0);
     assert!(recovered.is_none());
+}
+
+#[tokio::test]
+async fn the_before_hook_runs_once_before_a_vibrations_run_starts() {
+    let mut rig = vibrations_rig(true).await;
+    rig.runner.hooks = TestHooks {
+        before: Some("PREP".to_owned()),
+        after: None,
+    };
+    let finished = run(&rig, &plan()).await;
+    assert_eq!(finished.outcome, FinishedOutcome::Complete, "{finished:?}");
+    let scripts = rig.sim.scripts();
+    assert_eq!(scripts[0], "PREP\nM400", "{scripts:#?}");
+    assert_eq!(scripts.iter().filter(|s| s.starts_with("PREP")).count(), 1);
 }
