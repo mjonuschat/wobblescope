@@ -116,6 +116,14 @@ calls() { tr '\n' ' ' <"$TEST_ROOT/calls.log" | sed 's/ $//'; }
   [ "$(calls)" = "print_check" ]
 }
 
+@test "a_klippy_that_is_not_ready_does_not_block_the_install" {
+  check_no_active_print() { echo print_check >>"$TEST_ROOT/calls.log"; return 2; }
+  run wobblescope_main
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"nothing is printing"* ]]
+  grep -q '^install$' "$TEST_ROOT/calls.log"
+}
+
 @test "a_checksum_failure_leaves_the_install_dir_untouched" {
   mkdir -p "$HOME/wobblescope"
   printf 'old' >"$HOME/wobblescope/wobblescope-armv7"

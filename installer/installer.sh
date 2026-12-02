@@ -84,10 +84,19 @@ _wobblescope_unmanaged_section() {
 }
 
 _wobblescope_require_idle() {
-  if ! check_no_active_print; then
-    log "A print is active or the printer state could not be determined; re-run when idle." >&2
-    return 1
-  fi
+  local rc=0
+  check_no_active_print || rc=$?
+  case "$rc" in
+    0) return 0 ;;
+    2)
+      log "Klippy is not running normally, so nothing is printing; continuing." >&2
+      return 0
+      ;;
+    *)
+      log "A print is active or the printer state could not be determined; re-run when idle." >&2
+      return 1
+      ;;
+  esac
 }
 
 _wobblescope_download() {
