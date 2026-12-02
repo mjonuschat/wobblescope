@@ -128,6 +128,9 @@ wobblescope_main() {
   done
 
   discover_klipper_env
+  if [ "${MOONRAKER_HOST:-http://localhost:7125}" != "http://localhost:7125" ]; then
+    setup_args+=(--moonraker "$MOONRAKER_HOST")
+  fi
   require_not_root
 
   if _wobblescope_unmanaged_section "$MOONRAKER_CONFIG"; then

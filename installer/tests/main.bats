@@ -218,6 +218,21 @@ managed_services: wobblescope" ]
   [ -z "$(calls)" ]
 }
 
+@test "custom_moonraker_host_is_passed_to_setup" {
+  export MOONRAKER_HOST="http://127.0.0.1:7126"
+  run wobblescope_main --no-nginx
+  [ "$status" -eq 0 ]
+  grep -qx "sudo:$HOME/wobblescope/wobblescope setup --no-nginx --moonraker http://127.0.0.1:7126" "$TEST_ROOT/calls.log"
+}
+
+@test "custom_moonraker_host_is_included_in_retry_command" {
+  export MOONRAKER_HOST="http://127.0.0.1:7126"
+  touch "$TEST_ROOT/sudo_fail"
+  run wobblescope_main
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"setup --moonraker http://127.0.0.1:7126"* ]]
+}
+
 @test "no_nginx_is_passed_through_to_setup" {
   run wobblescope_main --no-nginx
   [ "$status" -eq 0 ]
