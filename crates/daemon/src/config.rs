@@ -126,6 +126,8 @@ struct RawConfig {
     allowed_hosts: Option<Vec<String>>,
     check_host_header: Option<bool>,
     level_command: Option<String>,
+    before_test_command: Option<String>,
+    after_test_command: Option<String>,
 }
 
 /// The storage settings, with sizes in bytes.
@@ -169,6 +171,12 @@ pub struct Settings {
     /// The G-code command the Level button sends instead of `Z_TILT_ADJUST` or
     /// `QUAD_GANTRY_LEVEL`, for a printer that wraps levelling in its own macro.
     pub level_command: Option<String>,
+    /// The G-code command sent once before each test, ahead of any positioning. A failure
+    /// fails the test.
+    pub before_test_command: Option<String>,
+    /// The G-code command sent once after each test while Klipper is still ready. A failure is
+    /// only logged.
+    pub after_test_command: Option<String>,
 }
 
 impl Settings {
@@ -316,6 +324,8 @@ impl Default for Settings {
             allowed_hosts: Vec::new(),
             check_host_header: false,
             level_command: None,
+            before_test_command: None,
+            after_test_command: None,
         }
     }
 }
@@ -513,6 +523,14 @@ pub fn load(path: Option<&Path>) -> Result<Settings, ConfigError> {
     if let Some(command) = &raw.level_command {
         gcode_command(command).map_err(|reason| invalid("level_command", reason))?;
     }
+    for (key, command) in [
+        ("before_test_command", &raw.before_test_command),
+        ("after_test_command", &raw.after_test_command),
+    ] {
+        if let Some(command) = command {
+            gcode_command(command).map_err(|reason| invalid(key, reason))?;
+        }
+    }
     let moonraker_url = match raw.moonraker_url {
         Some(text) => moonraker_url(&text).map_err(|reason| invalid("moonraker_url", reason))?,
         None => defaults.moonraker_url,
@@ -541,6 +559,8 @@ pub fn load(path: Option<&Path>) -> Result<Settings, ConfigError> {
         allowed_hosts,
         check_host_header: raw.check_host_header.unwrap_or(defaults.check_host_header),
         level_command: raw.level_command,
+        before_test_command: raw.before_test_command,
+        after_test_command: raw.after_test_command,
         moonraker_url,
         moonraker_tls,
         moonraker_api_key: raw.moonraker_api_key,
