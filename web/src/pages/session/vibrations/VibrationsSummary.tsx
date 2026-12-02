@@ -1,7 +1,6 @@
 import { useState } from "react";
 
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { VibrationsResult } from "@/lib/generated/VibrationsResult";
 import type { Zone } from "@/lib/generated/Zone";
 
@@ -22,7 +21,37 @@ function Badge({ n }: { n: number }) {
   );
 }
 
-type Order = "position" | "quality";
+const SORT_BUTTON =
+  "inline-flex items-center gap-1 rounded-sm bg-transparent p-0 font-medium hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50";
+
+type SortKey = "range" | "vibration";
+type SortDirection = "ascending" | "descending";
+
+function SortTriangle({ direction, isActive }: { direction: "up" | "down"; isActive: boolean }) {
+  return (
+    <svg
+      width="10"
+      height="6"
+      viewBox="0 0 10 6"
+      fill="currentColor"
+      aria-hidden="true"
+      data-testid={`sort-caret-${direction}`}
+      data-active={isActive}
+      className={`shrink-0 ${isActive ? "text-primary" : "text-muted-foreground/50"}`}
+    >
+      <polygon points={direction === "up" ? "5,0 10,6 0,6" : "0,0 10,0 5,6"} />
+    </svg>
+  );
+}
+
+function SortCarets({ active }: { active: SortDirection | null }) {
+  return (
+    <span aria-hidden="true" className="inline-flex shrink-0 flex-col items-center justify-center gap-0.5 leading-none">
+      <SortTriangle direction="up" isActive={active === "ascending"} />
+      <SortTriangle direction="down" isActive={active === "descending"} />
+    </span>
+  );
+}
 
 /** Lists the zones in the order of their position or of how quiet they are, the quietest first. A
  * zone keeps the number it has in the plot, which counts them by position. */
@@ -30,42 +59,46 @@ function ZoneTable({
   title,
   unit,
   empty,
-  positionLabel,
   zones,
   range,
 }: {
   title: string;
   unit: string;
   empty: string;
-  positionLabel: string;
   zones: Zone[];
   range: (zone: Zone) => string;
 }) {
-  const [order, setOrder] = useState<Order>("position");
+  const [sort, setSort] = useState<{ key: SortKey; direction: SortDirection }>({
+    key: "range",
+    direction: "ascending",
+  });
+  const sortable = zones.length > 1;
   const rows = zones.map((zone, index) => ({ zone, number: index + 1 }));
-  if (order === "quality") rows.sort((a, b) => a.zone.energy - b.zone.energy || a.number - b.number);
+  const compare = (a: (typeof rows)[number], b: (typeof rows)[number]) =>
+    sort.key === "vibration" ? a.zone.energy - b.zone.energy || a.number - b.number : a.number - b.number;
+  rows.sort((a, b) => (sort.direction === "ascending" ? compare(a, b) : -compare(a, b)));
+  const toggleSort = (key: SortKey) =>
+    setSort((current) =>
+      current.key === key
+        ? { key, direction: current.direction === "ascending" ? "descending" : "ascending" }
+        : { key, direction: "ascending" },
+    );
+  const sortHeader = (key: SortKey, label: string, alignRight: boolean) =>
+    sortable ? (
+      <button
+        type="button"
+        onClick={() => toggleSort(key)}
+        className={`${SORT_BUTTON} ${alignRight ? "w-full justify-end text-right" : "justify-start"}${sort.key === key ? " text-foreground" : ""}`}
+      >
+        {label}
+        <SortCarets active={sort.key === key ? sort.direction : null} />
+      </button>
+    ) : (
+      label
+    );
   return (
     <section className="space-y-2">
-      <div className="flex items-center justify-between gap-3">
-        <h3 className={heading}>{title}</h3>
-        {zones.length > 1 && (
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            Sort by
-            <ToggleGroup
-              variant="outline"
-              size="sm"
-              aria-label={`Sort ${title.toLowerCase()}`}
-              value={[order]}
-              onValueChange={(next) => {
-                if (next.length > 0) setOrder(next[0] as Order);
-              }}
-            >
-              <ToggleGroupItem value="position">{positionLabel}</ToggleGroupItem>
-              <ToggleGroupItem value="quality">Quality</ToggleGroupItem>
-            </ToggleGroup>
-          </div>
-        )}
-      </div>
+      <h3 className={heading}>{title}</h3>
       {zones.length === 0 ? (
         <p className="text-sm">{empty}</p>
       ) : (
@@ -73,8 +106,15 @@ function ZoneTable({
           <TableHeader>
             <TableRow>
               <TableHead className="w-10">#</TableHead>
-              <TableHead>{`Range (${unit})`}</TableHead>
-              <TableHead className="text-right">Avg. vibration (% of max)</TableHead>
+              <TableHead aria-sort={sortable ? (sort.key === "range" ? sort.direction : "none") : undefined}>
+                {sortHeader("range", `Range (${unit})`, false)}
+              </TableHead>
+              <TableHead
+                className="text-right"
+                aria-sort={sortable ? (sort.key === "vibration" ? sort.direction : "none") : undefined}
+              >
+                {sortHeader("vibration", "Avg. vibration (% of max)", true)}
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -100,7 +140,6 @@ export function GoodSpeedRanges({ result }: { result: VibrationsResult }) {
       title="Recommended speed ranges"
       unit="mm/s"
       empty="No recommended speed ranges were found."
-      positionLabel="Speed"
       zones={result.good_speeds}
       range={(zone) => `${round1(at(result.speeds, zone.start))} to ${round1(at(result.speeds, zone.end - 1))}`}
     />
@@ -113,7 +152,6 @@ export function GoodAngleRanges({ result }: { result: VibrationsResult }) {
       title="Good angle ranges"
       unit="degrees"
       empty="No good angle ranges were found."
-      positionLabel="Angle"
       zones={result.good_angles}
       range={(zone) => `${round1(at(result.angles, zone.start))} to ${round1(at(result.angles, zone.end - 1))}`}
     />

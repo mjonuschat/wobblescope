@@ -112,36 +112,74 @@ describe("the vibrations summary", () => {
         .getAllByRole("row")
         .slice(1)
         .map((row) => row.lastElementChild?.textContent);
+    const headerFor = (button: HTMLElement) => button.closest("th") as HTMLElement;
+    const caret = (header: HTMLElement, direction: "up" | "down") =>
+      within(header).getByTestId(`sort-caret-${direction}`);
 
-    it("lists_the_ranges_by_position_until_asked_otherwise", () => {
+    it("lists_the_speed_ranges_in_position_order_at_first", () => {
       render(<GoodSpeedRanges result={vibrationsResult({ good_speeds: zones })} />);
       expect(numbers()).toEqual(["1", "2", "3"]);
-      expect(screen.getByRole("button", { name: "Speed" }).getAttribute("aria-pressed")).toBe("true");
+      const range = headerFor(screen.getByRole("button", { name: "Range (mm/s)" }));
+      const vibration = headerFor(screen.getByRole("button", { name: "Avg. vibration (% of max)" }));
+      expect(range.getAttribute("aria-sort")).toBe("ascending");
+      expect(vibration.getAttribute("aria-sort")).toBe("none");
     });
 
-    it("sorts_by_quality_with_the_quietest_first_and_keeps_each_range_number", () => {
+    it("sorts_the_speed_ranges_quietest_first_then_reverses", () => {
       render(<GoodSpeedRanges result={vibrationsResult({ good_speeds: zones })} />);
-      fireEvent.click(screen.getByRole("button", { name: "Quality" }));
+      const vibrationButton = screen.getByRole("button", { name: "Avg. vibration (% of max)" });
+      fireEvent.click(vibrationButton);
       expect(energies()).toEqual(["10.0", "20.0", "30.0"]);
       expect(numbers()).toEqual(["2", "3", "1"]);
-      fireEvent.click(screen.getByRole("button", { name: "Speed" }));
-      expect(numbers()).toEqual(["1", "2", "3"]);
+      const vibration = headerFor(vibrationButton);
+      const range = headerFor(screen.getByRole("button", { name: "Range (mm/s)" }));
+      expect(vibration.getAttribute("aria-sort")).toBe("ascending");
+      expect(range.getAttribute("aria-sort")).toBe("none");
+      expect(caret(vibration, "up").getAttribute("data-active")).toBe("true");
+      expect(caret(vibration, "down").getAttribute("data-active")).toBe("false");
+      fireEvent.click(vibrationButton);
+      expect(energies()).toEqual(["30.0", "20.0", "10.0"]);
+      expect(numbers()).toEqual(["1", "3", "2"]);
+      expect(vibration.getAttribute("aria-sort")).toBe("descending");
+      expect(caret(vibration, "up").getAttribute("data-active")).toBe("false");
+      expect(caret(vibration, "down").getAttribute("data-active")).toBe("true");
     });
 
-    it("breaks_a_tie_in_quality_by_position", () => {
+    it("sorts_the_speed_ranges_by_range_again_after_vibration", () => {
+      render(<GoodSpeedRanges result={vibrationsResult({ good_speeds: zones })} />);
+      fireEvent.click(screen.getByRole("button", { name: "Avg. vibration (% of max)" }));
+      const rangeButton = screen.getByRole("button", { name: "Range (mm/s)" });
+      fireEvent.click(rangeButton);
+      expect(numbers()).toEqual(["1", "2", "3"]);
+      expect(headerFor(rangeButton).getAttribute("aria-sort")).toBe("ascending");
+      fireEvent.click(rangeButton);
+      expect(numbers()).toEqual(["3", "2", "1"]);
+      expect(headerFor(rangeButton).getAttribute("aria-sort")).toBe("descending");
+    });
+
+    it("keeps_each_angle_range_number_under_every_sort", () => {
+      render(<GoodAngleRanges result={vibrationsResult({ good_angles: zones })} />);
+      expect(numbers()).toEqual(["1", "2", "3"]);
+      const vibrationButton = screen.getByRole("button", { name: "Avg. vibration (% of max)" });
+      const rangeButton = screen.getByRole("button", { name: "Range (degrees)" });
+      fireEvent.click(vibrationButton);
+      expect(numbers()).toEqual(["2", "3", "1"]);
+      fireEvent.click(vibrationButton);
+      expect(numbers()).toEqual(["1", "3", "2"]);
+      fireEvent.click(rangeButton);
+      expect(numbers()).toEqual(["1", "2", "3"]);
+      fireEvent.click(rangeButton);
+      expect(numbers()).toEqual(["3", "2", "1"]);
+    });
+
+    it("breaks_a_tie_in_vibration_by_position", () => {
       const tied = [
         { start: 10, end: 20, energy: 5 },
         { start: 30, end: 40, energy: 5 },
       ];
       render(<GoodSpeedRanges result={vibrationsResult({ good_speeds: tied })} />);
-      fireEvent.click(screen.getByRole("button", { name: "Quality" }));
+      fireEvent.click(screen.getByRole("button", { name: "Avg. vibration (% of max)" }));
       expect(numbers()).toEqual(["1", "2"]);
-    });
-
-    it("calls_the_position_order_angle_for_the_angle_ranges", () => {
-      render(<GoodAngleRanges result={vibrationsResult({ good_angles: zones })} />);
-      expect(screen.getByRole("button", { name: "Angle" })).toBeTruthy();
-      expect(screen.queryByRole("button", { name: "Speed" })).toBeNull();
     });
 
     it("offers_no_sorting_for_one_range_or_none", () => {
@@ -151,7 +189,7 @@ describe("the vibrations summary", () => {
           <GoodAngleRanges result={vibrationsResult({ good_angles: [] })} />
         </>,
       );
-      expect(screen.queryByRole("button", { name: "Quality" })).toBeNull();
+      expect(screen.queryByRole("button")).toBeNull();
     });
   });
 });
