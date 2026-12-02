@@ -254,13 +254,14 @@ describe("psdOption shaper curves", () => {
       recommendation: rec,
       maxFreq: 200,
     });
-    const curves = series(option).filter((s) => s.yAxisIndex === 1) as unknown as {
-      tooltip: { valueFormatter: (value: number) => string };
-    }[];
+    const curves = series(option).filter((s) => s.yAxisIndex === 1);
     expect(curves.length).toBeGreaterThan(0);
-    for (const curve of curves) {
-      expect(curve.tooltip.valueFormatter(0.3897912564667283)).toBe("39%");
-    }
+    const formatter = (option as unknown as { tooltip: { formatter: (p: unknown) => string } }).tooltip.formatter;
+    const lines = formatter([
+      { seriesName: rec.all[0].name, marker: "", value: [48.2, 0.3897912564667283] },
+      { seriesName: "Sum", marker: "", value: [48.2, 26069.403862649157] },
+    ]).split("<br/>");
+    expect(lines).toEqual(["48.2 Hz", `${rec.all[0].name}: 39%`, "Sum: 26,070"]);
   });
 });
 
