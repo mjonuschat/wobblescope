@@ -22,6 +22,28 @@ export function interp(xs: number[], ys: number[], at: number): number {
 export const splitLine = (theme: ChartTheme) => ({ lineStyle: { color: theme.grid } });
 export const palette = (theme: ChartTheme) => [theme.accent, ...theme.series];
 
+/**
+ * Box-select and wheel zoom, driven from the page's own buttons (see ChartZoomControls). The
+ * toolbox is what registers the box-select brush, and `show: false` would skip it, so it stays
+ * shown but is moved off the canvas where it can be neither seen nor clicked. The x axis alone
+ * zooms unless `both`.
+ */
+export function zoomControls(both: boolean, theme: ChartTheme): EChartsCoreOption {
+  return {
+    toolbox: {
+      top: -100,
+      feature: {
+        dataZoom: {
+          ...(both ? {} : { yAxisIndex: "none" }),
+          // A flat accent box instead of the default gradient.
+          brushStyle: { color: theme.alpha(theme.accent, 0.15), borderColor: theme.accent, borderWidth: 1 },
+        },
+      },
+    },
+    dataZoom: [{ type: "inside", xAxisIndex: 0, ...(both ? { yAxisIndex: 0 } : {}) }],
+  };
+}
+
 export function base(title: string | null, maxFreq: number, theme: ChartTheme): EChartsCoreOption {
   return {
     backgroundColor: "transparent",

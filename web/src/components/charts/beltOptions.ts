@@ -5,7 +5,7 @@ import type { BeltSpectrum } from "@/lib/generated/BeltSpectrum";
 import type { BeltsResult } from "@/lib/generated/BeltsResult";
 import { DEFAULT_CHART_THEME, type ChartTheme } from "@/ui-kit/chartTheme";
 
-import { BADGE_PADDING, base, splitLine, zip } from "./common";
+import { BADGE_PADDING, base, splitLine, zip, zoomControls } from "./common";
 import { formatFrequency, formatPsd } from "./format";
 
 /** Shake&Tune's names for paired peaks, in pair order. */
@@ -73,28 +73,6 @@ function beltScatterTooltip(params: AxisTooltipItem | AxisTooltipItem[]): string
   const point = items.find((item) => item.seriesName === "Belts")?.value as number[] | undefined;
   if (!point) return "";
   return `Belt A: ${formatPsd(point[0])}<br/>Belt B: ${formatPsd(point[1])}`;
-}
-
-/**
- * Box-select and wheel zoom, driven from the page's own buttons (see ChartZoomControls). The
- * toolbox is what registers the box-select brush, and `show: false` would skip it, so it stays
- * shown but is moved off the canvas where it can be neither seen nor clicked. The x axis alone
- * zooms unless `both`.
- */
-function zoomControls(both: boolean, theme: ChartTheme): EChartsCoreOption {
-  return {
-    toolbox: {
-      top: -100,
-      feature: {
-        dataZoom: {
-          ...(both ? {} : { yAxisIndex: "none" }),
-          // A flat accent box instead of the default gradient.
-          brushStyle: { color: theme.alpha(theme.accent, 0.15), borderColor: theme.accent, borderWidth: 1 },
-        },
-      },
-    },
-    dataZoom: [{ type: "inside", xAxisIndex: 0, ...(both ? { yAxisIndex: 0 } : {}) }],
-  };
 }
 
 /**
