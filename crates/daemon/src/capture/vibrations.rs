@@ -120,25 +120,11 @@ pub fn plan_vibrations(
     chip_rates: &[Option<f64>],
 ) -> Result<TestPlan, RequestError> {
     let run = vibrations_run(request, printer)?;
-    let Some(angles) = run.planned_angles() else {
-        return refuse(
-            "kinematics",
-            format!(
-                "{} is not supported; a vibrations profile needs Cartesian, CoreXY or CoreXZ \
-                 kinematics",
-                run.kinematics
-            ),
-        );
-    };
+    let angles = planned_angles(&run)?;
     let (limits, mid) = movement_area(printer, &run)?;
     let speeds = expected_speeds(&run);
 
-    let window_s = chip_rates
-        .iter()
-        .filter_map(|&rate| full_window_seconds(rate.unwrap_or(UNKNOWN_RATE_HZ)))
-        .fold(0.0, f64::max)
-        .max(full_window_seconds(UNKNOWN_RATE_HZ).unwrap_or(0.0));
-
+    let window_s = longest_window(chip_rates);
     let limit = stroke_limit(&angles, limits, mid);
 
     let (strokes, half_window_speeds, skipped_speeds) =
@@ -156,6 +142,31 @@ pub fn plan_vibrations(
     let segment_seconds = estimated_angle_seconds(&plan);
     check_sample_limit(segment_seconds, chip_rates)?;
     Ok(build_vibrations_plan(request, plan, segment_seconds))
+}
+
+fn planned_angles(run: &VibrationsRun) -> Result<Vec<f64>, RequestError> {
+    run.planned_angles().map_or_else(
+        || {
+            refuse(
+                "kinematics",
+                format!(
+                    "{} is not supported; a vibrations profile needs Cartesian, CoreXY or \
+                     CoreXZ kinematics",
+                    run.kinematics
+                ),
+            )
+        },
+        Ok,
+    )
+}
+
+/// The longest full analysis window over the chips, at least the one of an unknown rate.
+fn longest_window(chip_rates: &[Option<f64>]) -> f64 {
+    chip_rates
+        .iter()
+        .filter_map(|&rate| full_window_seconds(rate.unwrap_or(UNKNOWN_RATE_HZ)))
+        .fold(0.0, f64::max)
+        .max(full_window_seconds(UNKNOWN_RATE_HZ).unwrap_or(0.0))
 }
 
 fn check_sample_limit(
@@ -232,15 +243,7 @@ fn vibrations_run(
     }
     let (min_speed, max_speed) = vibration_speed_range(request)?;
     let (speed_increment, accel, travel_speed) = vibration_motion_settings(request)?;
-    // Shake&Tune checks size / (max_speed / 60) < 0.25, which is 60 times too lax. This
-    // checks size / max_speed >= 0.25 and refuses otherwise.
-    if size / max_speed < 0.25 {
-        return refuse(
-            "max_speed",
-            "the size of the movement is too small for this speed; increase size or decrease \
-             max_speed",
-        );
-    }
+    check_size_for_speed(size, max_speed)?;
     // The analysis needs at least two speeds. The start is below the end, and the end
     // speed is always listed, so every accepted range has two.
     let Some(kinematics) = printer.machine.kinematics.clone() else {
@@ -262,6 +265,19 @@ fn vibrations_run(
         angular_step: request.angular_step,
     };
     Ok(run)
+}
+
+fn check_size_for_speed(size: f64, max_speed: f64) -> Result<(), RequestError> {
+    // Shake&Tune checks size / (max_speed / 60) < 0.25, which is 60 times too lax. This
+    // checks size / max_speed >= 0.25 and refuses otherwise.
+    if size / max_speed < 0.25 {
+        return refuse(
+            "max_speed",
+            "the size of the movement is too small for this speed; increase size or decrease \
+             max_speed",
+        );
+    }
+    Ok(())
 }
 
 fn vibration_motion_settings(request: &VibrationsRequest) -> Result<(f64, f64, f64), RequestError> {
@@ -335,6 +351,15 @@ fn movement_area(
         f64::midpoint(limits.x.min, limits.x.max),
         f64::midpoint(limits.y.min, limits.y.max),
     ];
+    check_corners(&limits, mid, run)?;
+    Ok((limits, mid))
+}
+
+fn check_corners(
+    limits: &AxisLimits,
+    mid: [f64; 2],
+    run: &VibrationsRun,
+) -> Result<(), RequestError> {
     let half = run.size / 2.0;
     // The four corners of the largest step, at full size whatever the direction.
     let corners = [
@@ -361,7 +386,7 @@ fn movement_area(
             }
         }
     }
-    Ok((limits, mid))
+    Ok(())
 }
 
 fn stroke_limit(angles: &[f64], limits: AxisLimits, mid: [f64; 2]) -> f64 {
@@ -400,31 +425,53 @@ fn speed_windows(
         strokes.push(stroke);
 
         if speed >= 100.0 {
-            let profile = run.move_profile_for(speed, Some(stroke));
-
-            // The worst class over the chips decides: a speed one chip cannot analyse is
-            // skipped, whatever the others get.
-            let mut is_full = true;
-            let mut is_skipped = false;
-            for &rate in chip_rates {
-                let rate = rate.unwrap_or(UNKNOWN_RATE_HZ);
-                let samples = ((profile.cruise_s - ANCHOR_MARGIN_SECONDS) * rate) as usize;
-                let result = stretch_window(rate, samples);
-                if let Some(window) = full_window_seconds(rate) {
-                    is_skipped |= result.is_none();
-                    is_full &= result == Some((window * rate).round() as usize);
-                }
-            }
-
-            if is_skipped {
-                skipped_speeds.push(speed);
-            } else if !is_full {
-                half_window_speeds.push(speed);
+            match classify_speed(run, speed, stroke, chip_rates) {
+                SpeedClass::Full => {}
+                SpeedClass::Half => half_window_speeds.push(speed),
+                SpeedClass::Skipped => skipped_speeds.push(speed),
             }
         }
     }
 
     (strokes, half_window_speeds, skipped_speeds)
+}
+
+enum SpeedClass {
+    Full,
+    Half,
+    Skipped,
+}
+
+/// How much of a full analysis window a run at `speed` gives the chips.
+fn classify_speed(
+    run: &VibrationsRun,
+    speed: f64,
+    stroke: f64,
+    chip_rates: &[Option<f64>],
+) -> SpeedClass {
+    let profile = run.move_profile_for(speed, Some(stroke));
+
+    // The worst class over the chips decides: a speed one chip cannot analyse is
+    // skipped, whatever the others get.
+    let mut is_full = true;
+    let mut is_skipped = false;
+    for &rate in chip_rates {
+        let rate = rate.unwrap_or(UNKNOWN_RATE_HZ);
+        let samples = ((profile.cruise_s - ANCHOR_MARGIN_SECONDS) * rate) as usize;
+        let result = stretch_window(rate, samples);
+        if let Some(window) = full_window_seconds(rate) {
+            is_skipped |= result.is_none();
+            is_full &= result == Some((window * rate).round() as usize);
+        }
+    }
+
+    if is_skipped {
+        SpeedClass::Skipped
+    } else if is_full {
+        SpeedClass::Full
+    } else {
+        SpeedClass::Half
+    }
 }
 
 fn planned_stroke(run: &VibrationsRun, speed: f64, window_s: f64, limit: f64) -> f64 {

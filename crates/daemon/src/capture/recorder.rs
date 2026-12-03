@@ -366,15 +366,9 @@ fn judge(i: &Inner, samples: &RawSamples, start: f64, end: f64) -> ChipSegmentRe
 
     // The whole buffer, not just the window: the analysis refuses a recording whose timestamps
     // repeat or go backwards anywhere, before the window is cut.
-    let mut backward = samples.t.windows(2).filter(|w| w[1] <= w[0]);
-    if let Some(first) = backward.next() {
-        let count = 1 + backward.count();
+    if let Some(note) = backward_note(&samples.t) {
         degraded = true;
-        notes.push(format!(
-            "timestamps repeat or go backwards {count} time{}, first at t={:.3} s",
-            if count == 1 { "" } else { "s" },
-            first[0]
-        ));
+        notes.push(note);
     }
 
     let rate = median_rate(&samples.t);
@@ -404,6 +398,18 @@ fn judge(i: &Inner, samples: &RawSamples, start: f64, end: f64) -> ChipSegmentRe
         observed_rate_hz: rate,
         capped: i.capped,
     }
+}
+
+/// A note on timestamps that repeat or go backwards, `None` when there are none.
+fn backward_note(t: &[f64]) -> Option<String> {
+    let mut backward = t.windows(2).filter(|w| w[1] <= w[0]);
+    let first = backward.next()?;
+    let count = 1 + backward.count();
+    Some(format!(
+        "timestamps repeat or go backwards {count} time{}, first at t={:.3} s",
+        if count == 1 { "" } else { "s" },
+        first[0]
+    ))
 }
 
 fn counter_notes(i: &Inner) -> Vec<String> {

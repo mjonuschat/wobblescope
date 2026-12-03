@@ -249,18 +249,7 @@ pub fn plan(
     let effective = effective_settings(request, printer)?;
     let points = test_points(request, printer)?;
 
-    let segment_seconds = (effective.freq_end - effective.freq_start) / effective.hz_per_sec
-        + SEGMENT_OVERHEAD_SECONDS;
-    if segment_seconds > f64::from(max_segment_seconds) {
-        return refuse(
-            "freq_end",
-            format!(
-                "one segment would take about {} s, over the limit of {max_segment_seconds} s \
-                 (max_segment_seconds); lower the frequency range or raise hz_per_sec",
-                segment_seconds.ceil()
-            ),
-        );
-    }
+    let segment_seconds = check_segment_length(&effective, max_segment_seconds)?;
     let segments = plan_segments(&points, &directions);
     let pulse = request.mode == Mode::Pulse;
     Ok(TestPlan {
@@ -280,6 +269,26 @@ pub fn plan(
     })
 }
 
+/// How long one segment takes, which must not exceed `max_segment_seconds`.
+fn check_segment_length(
+    effective: &Effective,
+    max_segment_seconds: u32,
+) -> Result<f64, RequestError> {
+    let segment_seconds = (effective.freq_end - effective.freq_start) / effective.hz_per_sec
+        + SEGMENT_OVERHEAD_SECONDS;
+    if segment_seconds > f64::from(max_segment_seconds) {
+        return refuse(
+            "freq_end",
+            format!(
+                "one segment would take about {} s, over the limit of {max_segment_seconds} s \
+                 (max_segment_seconds); lower the frequency range or raise hz_per_sec",
+                segment_seconds.ceil()
+            ),
+        );
+    }
+    Ok(segment_seconds)
+}
+
 fn plan_segments(points: &[[f64; 3]], directions: &[Direction]) -> Vec<Segment> {
     points
         .iter()
@@ -295,23 +304,25 @@ fn plan_segments(points: &[[f64; 3]], directions: &[Direction]) -> Vec<Segment> 
         .collect()
 }
 
+/// The override when there is one, else the printer's value, else a refusal.
+fn needed(field: &str, over: Option<f64>, printed: Option<f64>) -> Result<f64, RequestError> {
+    over.or(printed).map_or_else(
+        || {
+            refuse(
+                field,
+                "cannot be read from the printer; set it for this test",
+            )
+        },
+        Ok,
+    )
+}
+
 fn effective_settings(
     request: &TestRequest,
     printer: &PrinterSettings,
 ) -> Result<Effective, RequestError> {
     let o = &request.overrides;
     let s = &printer.settings;
-    let needed = |field: &str, over: Option<f64>, printed: Option<f64>| {
-        over.or(printed).map_or_else(
-            || {
-                refuse(
-                    field,
-                    "cannot be read from the printer; set it for this test",
-                )
-            },
-            Ok,
-        )
-    };
     let freq_start = needed("freq_start", o.freq_start, s.freq_start.value)?;
     let freq_end = needed("freq_end", o.freq_end, s.freq_end.value)?;
     let hz_per_sec = needed("hz_per_sec", o.hz_per_sec, s.hz_per_sec.value)?;

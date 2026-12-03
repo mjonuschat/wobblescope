@@ -27,6 +27,30 @@ fn motion_script(moves: &str) -> String {
     )
 }
 
+/// The script that sets the velocity limits of the run.
+fn limits_script(plan: &VibrationsPlan, saved: &Saved) -> String {
+    let mut setup = format!("SET_VELOCITY_LIMIT ACCEL={}", num(plan.run.accel));
+    if saved.minimum_cruise_ratio.is_some() {
+        setup.push_str(" MINIMUM_CRUISE_RATIO=0");
+    }
+    setup.push_str(&format!(" SQUARE_CORNER_VELOCITY={CORNER_VELOCITY}"));
+    setup
+}
+
+/// The moves that put the toolhead near the middle of the travel: Z first, then X and Y.
+fn positioning_moves(plan: &VibrationsPlan) -> [String; 2] {
+    let travel = plan.run.travel_speed;
+    [
+        format!("G1 Z{} F{}", num(plan.run.z_height), feed(travel / 10.0)),
+        format!(
+            "G1 X{} Y{} F{}",
+            num(plan.mid[0] - MIDDLE_OFFSET_MM),
+            num(plan.mid[1] - MIDDLE_OFFSET_MM),
+            feed(travel)
+        ),
+    ]
+}
+
 /// The timeout of one script of a vibrations run. The plan ignores `max_segment_seconds`, so a
 /// step that is slower than it must not time out for that reason.
 pub(super) fn step_timeout(max_segment_seconds: u32, slowest_step_seconds: f64) -> Duration {
@@ -56,12 +80,8 @@ impl Run {
         };
         self.check_stop()?;
         self.check_chips_alive()?;
-        let mut setup = format!("SET_VELOCITY_LIMIT ACCEL={}", num(plan.run.accel));
-        if saved.minimum_cruise_ratio.is_some() {
-            setup.push_str(" MINIMUM_CRUISE_RATIO=0");
-        }
-        setup.push_str(&format!(" SQUARE_CORNER_VELOCITY={CORNER_VELOCITY}"));
-        self.change_settings(&saved, &setup).await?;
+        self.change_settings(&saved, &limits_script(&plan, &saved))
+            .await?;
 
         self.current = Some(Current {
             index: 0,
@@ -70,17 +90,7 @@ impl Run {
         });
         let first = self.plan.segments[0];
         self.publish(Phase::Positioning);
-        let travel = plan.run.travel_speed;
-        let moves = [
-            format!("G1 Z{} F{}", num(plan.run.z_height), feed(travel / 10.0)),
-            format!(
-                "G1 X{} Y{} F{}",
-                num(plan.mid[0] - MIDDLE_OFFSET_MM),
-                num(plan.mid[1] - MIDDLE_OFFSET_MM),
-                feed(travel)
-            ),
-        ];
-        for moves in moves {
+        for moves in positioning_moves(&plan) {
             self.check_stop()?;
             self.run_script(motion_script(&moves), &first, Phase::Positioning)
                 .await?;

@@ -248,6 +248,16 @@ struct Progress {
 }
 
 /// A Moonraker error for a sweep: a diagonal axis Klipper refused keeps its own code, anything else is the message as is.
+/// The failure for a recorder whose capture connection closed, `None` for any other result.
+fn lost_connection(name: &str, result: Result<(), Missing>) -> Option<Failure> {
+    match result {
+        Err(Missing::Closed(reason)) => Some(Failure::certain(format!(
+            "the capture connection of {name} was lost: {reason}"
+        ))),
+        Ok(()) | Err(Missing::NoData) => None,
+    }
+}
+
 fn refusal_failure(segment: &Segment, message: String) -> Failure {
     let refusal = matches!(segment.axis, Direction::Vector(_))
         .then(|| diagonal_refusal(&message))
@@ -441,16 +451,10 @@ impl Run {
             None => None,
             Some(_) => Some(self.read_vibrations_saved(&control).await?),
         };
-        let mut mcus: Vec<String> = facts.iter().filter_map(|f| f.mcu.clone()).collect();
-        let printer = printer_info(&control, &mut mcus, self.r.timings.positioning.query).await;
-        let meta = initial(&self.plan, &self.id, &self.created_at, &facts, printer);
+        let meta = self.initial_meta(&control, &facts).await;
 
         self.begin_storage(reservation, meta).await?;
-
-        for open in chips {
-            self.recorders
-                .push(Recorder::spawn(open, Some(levels_tx.clone())));
-        }
+        self.spawn_recorders(chips, &levels_tx);
 
         if let Some(saved) = vibrations_saved {
             return self.run_vibrations(saved).await;
@@ -460,6 +464,20 @@ impl Run {
             self.execute_segment(index, &calibration).await?;
         }
         Ok(())
+    }
+
+    /// The journal the session starts with, which names the printer and its MCUs.
+    async fn initial_meta(&self, control: &Rpc, facts: &[ChipFacts]) -> SessionMeta {
+        let mut mcus: Vec<String> = facts.iter().filter_map(|f| f.mcu.clone()).collect();
+        let printer = printer_info(control, &mut mcus, self.r.timings.positioning.query).await;
+        initial(&self.plan, &self.id, &self.created_at, facts, printer)
+    }
+
+    fn spawn_recorders(&mut self, chips: Vec<OpenChip>, levels_tx: &mpsc::UnboundedSender<Level>) {
+        for open in chips {
+            self.recorders
+                .push(Recorder::spawn(open, Some(levels_tx.clone())));
+        }
     }
 
     async fn begin_storage(
@@ -875,28 +893,19 @@ impl Run {
         let mut outcome = SegmentOutcome::default();
         let mut notes: Vec<(String, String)> = Vec::new();
         for (chip, (rec, result)) in self.recorders.iter().zip(results).enumerate() {
-            match result {
-                Ok(()) => {}
-                Err(Missing::NoData) => {}
-                Err(Missing::Closed(reason)) => {
-                    failure.get_or_insert_with(|| {
-                        Failure::certain(format!(
-                            "the capture connection of {} was lost: {reason}",
-                            rec.name()
-                        ))
-                    });
-                }
-            }
+            failure = failure.or_else(|| lost_connection(rec.name(), result));
             let taken = rec.take(start, end);
-            for note in &taken.report.notes {
-                notes.push((rec.name().to_owned(), note.clone()));
-            }
+            let name = rec.name();
+            notes.extend(
+                taken
+                    .report
+                    .notes
+                    .iter()
+                    .map(|n| (name.to_owned(), n.clone())),
+            );
             if let Coverage::Incomplete { missing } = &taken.report.coverage {
-                self.incomplete.push(format!(
-                    "{} in segment {}: {missing}",
-                    rec.name(),
-                    index + 1
-                ));
+                self.incomplete
+                    .push(format!("{name} in segment {}: {missing}", index + 1));
             }
             if taken.samples.is_empty() {
                 continue;
