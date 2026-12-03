@@ -438,25 +438,7 @@ impl Run {
             }
         }
         let control = self.control()?;
-        // A calibration reads what it changes before it changes anything, and refuses to run
-        // when it could not put that back.
-        let calibration = match &self.plan.axes_map {
-            None => None,
-            Some(axes_map) => {
-                let saved = calibration::read_saved(&control, self.r.timings.positioning.query)
-                    .await
-                    .map_err(Failure::certain)?;
-                Some((saved, axes_map.run.accel))
-            }
-        };
-        if let (Some(axes_map), Some((saved, _))) = (&mut self.plan.axes_map, &calibration) {
-            if !saved.max_velocity.is_finite() || saved.max_velocity <= 0.0 {
-                return Err(Failure::certain(
-                    "the toolhead max_velocity must be finite and positive",
-                ));
-            }
-            axes_map.run.max_velocity = Some(saved.max_velocity);
-        }
+        let calibration = self.prepare_calibration(&control).await?;
         let vibrations_saved = match &self.plan.vibrations {
             None => None,
             Some(_) => Some(self.read_vibrations_saved(&control).await?),
@@ -491,6 +473,32 @@ impl Run {
         Ok(())
     }
 
+    async fn prepare_calibration(
+        &mut self,
+        control: &Rpc,
+    ) -> Result<Option<(Saved, f64)>, Failure> {
+        // A calibration reads what it changes before it changes anything, and refuses to run
+        // when it could not put that back.
+        let calibration = match &self.plan.axes_map {
+            None => None,
+            Some(axes_map) => {
+                let saved = calibration::read_saved(control, self.r.timings.positioning.query)
+                    .await
+                    .map_err(Failure::certain)?;
+                Some((saved, axes_map.run.accel))
+            }
+        };
+        if let (Some(axes_map), Some((saved, _))) = (&mut self.plan.axes_map, &calibration) {
+            if !saved.max_velocity.is_finite() || saved.max_velocity <= 0.0 {
+                return Err(Failure::certain(
+                    "the toolhead max_velocity must be finite and positive",
+                ));
+            }
+            axes_map.run.max_velocity = Some(saved.max_velocity);
+        }
+        Ok(calibration)
+    }
+
     async fn execute_segment(
         &mut self,
         index: usize,
@@ -512,23 +520,7 @@ impl Run {
         for rec in &self.recorders {
             rec.begin_segment();
         }
-        let query = self.r.timings.positioning.query;
-        let start = match calibration {
-            None => {
-                self.position(&segment).await?;
-                window_start(&self.control()?, query).await?
-            }
-            Some((saved, accel)) => {
-                // The measured moves follow on from each other, so only the first is
-                // preceded by the setup and the travel to the start.
-                if index == 0 {
-                    self.change_settings(saved, &calibration_setup(saved, *accel))
-                        .await?;
-                    self.position(&segment).await?;
-                }
-                window_start_plain(&self.control()?, query).await?
-            }
-        };
+        let start = self.segment_start(index, &segment, calibration).await?;
         if let Some(c) = &mut self.current {
             c.start = Some(start);
         }
@@ -541,6 +533,31 @@ impl Run {
         self.drain_and_store(&segment, start, end, vec![]).await?;
         self.current = None;
         Ok(())
+    }
+
+    async fn segment_start(
+        &mut self,
+        index: usize,
+        segment: &Segment,
+        calibration: &Option<(Saved, f64)>,
+    ) -> Result<f64, Failure> {
+        let query = self.r.timings.positioning.query;
+        Ok(match calibration {
+            None => {
+                self.position(segment).await?;
+                window_start(&self.control()?, query).await?
+            }
+            Some((saved, accel)) => {
+                // The measured moves follow on from each other, so only the first is
+                // preceded by the setup and the travel to the start.
+                if index == 0 {
+                    self.change_settings(saved, &calibration_setup(saved, *accel))
+                        .await?;
+                    self.position(segment).await?;
+                }
+                window_start_plain(&self.control()?, query).await?
+            }
+        })
     }
 
     /// Saves Klipper's G-code state and sends the run's setup `setup`. The restore is armed once
