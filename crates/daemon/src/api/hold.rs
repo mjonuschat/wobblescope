@@ -10,7 +10,7 @@ use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
-use tokio::sync::mpsc::unbounded_channel;
+use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::time::Instant;
 
 use super::ApiState;
@@ -136,6 +136,23 @@ async fn wait_for_start(socket: &mut WebSocket) -> Option<HoldRequest> {
     tokio::time::timeout(START_WAIT, wait).await.ok().flatten()
 }
 
+fn forward_command(text: &str, commands: &UnboundedSender<Command>) {
+    match serde_json::from_str::<HoldClientMessage>(text) {
+        Ok(HoldClientMessage::Set { frequency, axis }) => {
+            if let Some(f) = frequency {
+                let _ = commands.send(Command::SetFrequency(f));
+            }
+            if let Some(a) = axis {
+                let _ = commands.send(Command::SetAxis(a));
+            }
+        }
+        Ok(HoldClientMessage::Stop) => {
+            let _ = commands.send(Command::Stop);
+        }
+        Ok(HoldClientMessage::Start(_) | HoldClientMessage::Ping) | Err(_) => {}
+    }
+}
+
 async fn serve(mut socket: WebSocket, state: ApiState) {
     let timings = state.capture.hold.clone();
     let write_timeout = timings.write_timeout;
@@ -185,20 +202,7 @@ async fn serve(mut socket: WebSocket, state: ApiState) {
                 }
                 Some(Ok(Message::Text(text))) => {
                     silence.as_mut().reset(Instant::now() + timings.keepalive_silence);
-                    match serde_json::from_str::<HoldClientMessage>(&text) {
-                        Ok(HoldClientMessage::Set { frequency, axis }) => {
-                            if let Some(f) = frequency {
-                                let _ = commands.send(Command::SetFrequency(f));
-                            }
-                            if let Some(a) = axis {
-                                let _ = commands.send(Command::SetAxis(a));
-                            }
-                        }
-                        Ok(HoldClientMessage::Stop) => {
-                            let _ = commands.send(Command::Stop);
-                        }
-                        Ok(HoldClientMessage::Start(_) | HoldClientMessage::Ping) | Err(_) => {}
-                    }
+                    forward_command(&text, &commands);
                 }
                 Some(Ok(_)) => {}
             },
