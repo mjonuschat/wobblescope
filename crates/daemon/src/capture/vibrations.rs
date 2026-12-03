@@ -216,40 +216,13 @@ fn vibrations_run(
     request: &VibrationsRequest,
     printer: &PrinterSettings,
 ) -> Result<VibrationsRun, RequestError> {
-    check_chips(&request.chips)?;
-    if let Some(step) = request.angular_step
-        && !ANGULAR_STEPS.contains(&step)
-    {
-        return refuse("angular_step", "must be 45, 22.5 or 15");
-    }
-    // Shake&Tune refuses to run without an input shaper object, and the profile is meant to be
-    // measured with the printer's shaper on.
-    if !printer.input_shaper_configured {
-        return refuse(
-            "input_shaper",
-            "the input shaper is not configured; run the shaper calibration first",
-        );
-    }
+    check_vibrations_prerequisites(request, printer)?;
     let size = setting("size", request.size, DEFAULT_SIZE, MIN_SIZE)?;
     let z_height = request.z_height.unwrap_or(DEFAULT_Z_HEIGHT);
     if !z_height.is_finite() {
         return refuse("z_height", "must be a number");
     }
-    // Shake&Tune always starts at 2 mm/s. A request can set the start speed, which is
-    // refused below 2 mm/s and at or above the end speed.
-    let min_speed = setting("min_speed", request.min_speed, MIN_SPEED, MIN_SPEED)?;
-    let max_speed = setting(
-        "max_speed",
-        request.max_speed,
-        DEFAULT_MAX_SPEED,
-        MIN_MAX_SPEED,
-    )?;
-    if min_speed >= max_speed {
-        return refuse(
-            "min_speed",
-            format!("must be below the end speed of {max_speed} mm/s"),
-        );
-    }
+    let (min_speed, max_speed) = vibration_speed_range(request)?;
     let speed_increment = setting(
         "speed_increment",
         request.speed_increment,
@@ -293,6 +266,46 @@ fn vibrations_run(
         angular_step: request.angular_step,
     };
     Ok(run)
+}
+
+fn check_vibrations_prerequisites(
+    request: &VibrationsRequest,
+    printer: &PrinterSettings,
+) -> Result<(), RequestError> {
+    check_chips(&request.chips)?;
+    if let Some(step) = request.angular_step
+        && !ANGULAR_STEPS.contains(&step)
+    {
+        return refuse("angular_step", "must be 45, 22.5 or 15");
+    }
+    // Shake&Tune refuses to run without an input shaper object, and the profile is meant to be
+    // measured with the printer's shaper on.
+    if !printer.input_shaper_configured {
+        return refuse(
+            "input_shaper",
+            "the input shaper is not configured; run the shaper calibration first",
+        );
+    }
+    Ok(())
+}
+
+fn vibration_speed_range(request: &VibrationsRequest) -> Result<(f64, f64), RequestError> {
+    // Shake&Tune always starts at 2 mm/s. A request can set the start speed, which is
+    // refused below 2 mm/s and at or above the end speed.
+    let min_speed = setting("min_speed", request.min_speed, MIN_SPEED, MIN_SPEED)?;
+    let max_speed = setting(
+        "max_speed",
+        request.max_speed,
+        DEFAULT_MAX_SPEED,
+        MIN_MAX_SPEED,
+    )?;
+    if min_speed >= max_speed {
+        return refuse(
+            "min_speed",
+            format!("must be below the end speed of {max_speed} mm/s"),
+        );
+    }
+    Ok((min_speed, max_speed))
 }
 
 fn movement_area(
