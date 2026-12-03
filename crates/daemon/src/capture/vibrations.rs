@@ -168,6 +168,14 @@ pub fn plan_vibrations(
             ),
         );
     }
+    Ok(build_vibrations_plan(request, plan, segment_seconds))
+}
+
+fn build_vibrations_plan(
+    request: &VibrationsRequest,
+    plan: VibrationsPlan,
+    segment_seconds: f64,
+) -> TestPlan {
     let segments = plan
         .angles
         .iter()
@@ -181,11 +189,11 @@ pub fn plan_vibrations(
             }
         })
         .collect();
-    Ok(TestPlan {
+    TestPlan {
         kind: TestKind::Vibrations,
         chips: request.chips.clone(),
         mode: Mode::Pulse,
-        points: vec![[mid[0], mid[1], plan.run.z_height]],
+        points: vec![[plan.mid[0], plan.mid[1], plan.run.z_height]],
         effective: Effective {
             freq_start: 0.0,
             freq_end: 0.0,
@@ -201,7 +209,7 @@ pub fn plan_vibrations(
         pulse_zeroes_period: false,
         axes_map: None,
         vibrations: Some(plan),
-    })
+    }
 }
 
 fn vibrations_run(
