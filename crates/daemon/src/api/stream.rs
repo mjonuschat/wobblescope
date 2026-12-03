@@ -198,6 +198,39 @@ async fn send_hello(
     }));
 }
 
+/// Sends everything queued. `false` means the connection ended and the caller must return.
+async fn flush_outbox(socket: &mut WebSocket, outbox: &Outbox, write_timeout: Duration) -> bool {
+    while let Some(entry) = outbox.pop() {
+        if !send_bounded(socket, wire(entry), write_timeout, outbox).await {
+            return false;
+        }
+    }
+    if let Some(close) = overflow_close(outbox) {
+        let _ = tokio::time::timeout(write_timeout, socket.send(close)).await;
+        return false;
+    }
+    true
+}
+
+async fn send_ping(socket: &mut WebSocket, write_timeout: Duration, outbox: &Outbox) -> bool {
+    let ping = Message::Ping(Vec::new().into());
+    send_bounded(socket, ping, write_timeout, outbox).await
+}
+
+/// Queues one console line, and reopens the feed when the Moonraker link replaced it.
+fn forward_console(
+    line: Result<String, broadcast::error::RecvError>,
+    console: &mut broadcast::Receiver<String>,
+    moonraker: &Moonraker,
+    outbox: &Outbox,
+) {
+    match line {
+        Ok(line) => outbox.push(Entry::Console(vec![line])),
+        Err(broadcast::error::RecvError::Lagged(_)) => {}
+        Err(broadcast::error::RecvError::Closed) => *console = moonraker.gcode_lines(),
+    }
+}
+
 async fn serve(mut socket: WebSocket, state: ApiState) {
     let settings = state.settings.clone();
     let timings = state.capture.stream_timings;
@@ -216,13 +249,7 @@ async fn serve(mut socket: WebSocket, state: ApiState) {
     pings.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
     loop {
-        while let Some(entry) = outbox.pop() {
-            if !send_bounded(&mut socket, wire(entry), write_timeout, &outbox).await {
-                return;
-            }
-        }
-        if let Some(close) = overflow_close(&outbox) {
-            let _ = tokio::time::timeout(write_timeout, socket.send(close)).await;
+        if !flush_outbox(&mut socket, &outbox, write_timeout).await {
             return;
         }
         tokio::select! {
@@ -240,16 +267,11 @@ async fn serve(mut socket: WebSocket, state: ApiState) {
             },
             _ = pings.tick() => {
                 let silent = last_heard.elapsed() >= timings.liveness_deadline;
-                let ping = Message::Ping(Vec::new().into());
-                if silent || !send_bounded(&mut socket, ping, write_timeout, &outbox).await {
+                if silent || !send_ping(&mut socket, write_timeout, &outbox).await {
                     return;
                 }
             }
-            line = console.recv() => match line {
-                Ok(line) => outbox.push(Entry::Console(vec![line])),
-                Err(broadcast::error::RecvError::Lagged(_)) => {}
-                Err(broadcast::error::RecvError::Closed) => console = moonraker.gcode_lines(),
-            },
+            line = console.recv() => forward_console(line, &mut console, &moonraker, &outbox),
             () = outbox.wake.notified() => {}
         }
     }
@@ -327,6 +349,22 @@ fn handle(
     }
 }
 
+/// Retunes a live subscription to `requested`. `false` means there is none to reuse.
+fn retune_existing(subscriptions: &mut Subscriptions, chip: &str, requested: (f64, f64)) -> bool {
+    let Some(subscription) = subscriptions.chips.get_mut(chip) else {
+        return false;
+    };
+    if subscription.requested == requested {
+        return true;
+    }
+    if subscription.settings.send(requested).is_ok() {
+        subscription.requested = requested;
+        return true;
+    }
+    subscriptions.chips.remove(chip);
+    false
+}
+
 fn subscribe(
     chip: String,
     max_hz: f64,
@@ -356,15 +394,8 @@ fn subscribe(
         return refuse("no such accelerometer");
     };
     let requested = clamp_request(max_hz, updates_per_second, f64::INFINITY, limits);
-    if let Some(subscription) = subscriptions.chips.get_mut(&chip) {
-        if subscription.requested == requested {
-            return;
-        }
-        if subscription.settings.send(requested).is_ok() {
-            subscription.requested = requested;
-            return;
-        }
-        subscriptions.chips.remove(&chip);
+    if retune_existing(subscriptions, &chip, requested) {
+        return;
     }
     if subscriptions.chips.len() >= limits.max_chips {
         return refuse(&format!(
