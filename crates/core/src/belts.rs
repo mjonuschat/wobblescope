@@ -215,65 +215,22 @@ pub fn compare_psds_in_band(
     // Shake&Tune numbers the pairs in the order the greedy match found them (closest
     // first), so the first label is not the lowest peak. Grid indices rise with frequency.
     index_pairs.sort_unstable();
-    // Out-of-band values would shrink every offset and penalty that is a share of this.
-    let band_max = |psd: &[f64]| {
-        let values: Vec<f64> = grid
-            .iter()
-            .zip(psd)
-            .filter(|(f, _)| sweep.is_none_or(|(lo, hi)| **f >= lo && **f <= hi))
-            .map(|(_, v)| *v)
-            .collect();
-        nan_max(f64::NEG_INFINITY, &values)
-    };
-    let highest = nan_max(band_max(&psd_a), &[band_max(&psd_b)]);
+    let highest = nan_max(
+        band_max(&grid, &psd_a, sweep),
+        &[band_max(&grid, &psd_b, sweep)],
+    );
 
-    // The frequency a peak was found at, which the pairing used; the grid point is for the charts.
-    let own_freq = |found: &[(usize, f64)], at: usize| {
-        found.iter().find(|p| p.0 == at).map_or(grid[at], |p| p.1)
-    };
-    let pairs: Vec<BeltPair> = index_pairs
-        .iter()
-        .map(|&(i, j)| BeltPair {
-            a: BeltPeak {
-                index: i,
-                freq: own_freq(&found_a, i),
-                level: psd_a[i],
-            },
-            b: BeltPeak {
-                index: j,
-                freq: own_freq(&found_b, j),
-                level: psd_b[j],
-            },
-        })
-        .collect();
-    let offsets = index_pairs
-        .iter()
-        .map(|&(i, j)| PeakOffset {
-            freq_delta: (own_freq(&found_b, j) - own_freq(&found_a, i)).abs(),
-            // Shake&Tune reads belt A's curve at both peaks, so two peaks in one bin always
-            // give 0. The amplitude of belt B's peak is read from belt B.
-            amplitude_delta_percent: ((psd_b[j] - psd_a[i]) / highest).abs() * 100.0,
-        })
-        .collect();
+    let (pairs, offsets) = paired_peak_details(
+        &grid,
+        &index_pairs,
+        &found_a,
+        &found_b,
+        &psd_a,
+        &psd_b,
+        highest,
+    );
 
-    // A constant curve has no variance, so the correlation is NaN, which Shake&Tune's clip
-    // keeps. A dead or saturated chip scores 0.
-    let in_band: Vec<usize> = (0..grid.len())
-        .filter(|&i| sweep.is_none_or(|(lo, hi)| grid[i] >= lo && grid[i] <= hi))
-        .collect();
-    let band_a: Vec<f64> = in_band.iter().map(|&i| psd_a[i]).collect();
-    let band_b: Vec<f64> = in_band.iter().map(|&i| psd_b[i]).collect();
-    // Outside the sweep nothing excites the machine, so those points are noise.
-    let r = if in_band.len() < 2 {
-        f64::NAN
-    } else {
-        correlation(&band_a, &band_b)
-    };
-    let similarity = if r.is_nan() {
-        0.0
-    } else {
-        (r * 100.0).clamp(0.0, 100.0)
-    };
+    let similarity = band_similarity(&grid, &psd_a, &psd_b, sweep);
     let a = BeltCurve {
         psd: psd_a,
         peaks: peaks_a,
@@ -296,6 +253,79 @@ pub fn compare_psds_in_band(
         imbalance,
         health,
         max_freq,
+    }
+}
+
+// Out-of-band values would shrink every offset and penalty that is a share of this.
+fn band_max(grid: &[f64], psd: &[f64], sweep: Option<(f64, f64)>) -> f64 {
+    let values: Vec<f64> = grid
+        .iter()
+        .zip(psd)
+        .filter(|(f, _)| sweep.is_none_or(|(lo, hi)| **f >= lo && **f <= hi))
+        .map(|(_, v)| *v)
+        .collect();
+    nan_max(f64::NEG_INFINITY, &values)
+}
+
+fn paired_peak_details(
+    grid: &[f64],
+    index_pairs: &[(usize, usize)],
+    found_a: &[(usize, f64)],
+    found_b: &[(usize, f64)],
+    psd_a: &[f64],
+    psd_b: &[f64],
+    highest: f64,
+) -> (Vec<BeltPair>, Vec<PeakOffset>) {
+    // The frequency a peak was found at, which the pairing used; the grid point is for the charts.
+    let own_freq = |found: &[(usize, f64)], at: usize| {
+        found.iter().find(|p| p.0 == at).map_or(grid[at], |p| p.1)
+    };
+    let pairs: Vec<BeltPair> = index_pairs
+        .iter()
+        .map(|&(i, j)| BeltPair {
+            a: BeltPeak {
+                index: i,
+                freq: own_freq(found_a, i),
+                level: psd_a[i],
+            },
+            b: BeltPeak {
+                index: j,
+                freq: own_freq(found_b, j),
+                level: psd_b[j],
+            },
+        })
+        .collect();
+    let offsets = index_pairs
+        .iter()
+        .map(|&(i, j)| PeakOffset {
+            freq_delta: (own_freq(found_b, j) - own_freq(found_a, i)).abs(),
+            // Shake&Tune reads belt A's curve at both peaks, so two peaks in one bin always
+            // give 0. The amplitude of belt B's peak is read from belt B.
+            amplitude_delta_percent: ((psd_b[j] - psd_a[i]) / highest).abs() * 100.0,
+        })
+        .collect();
+
+    (pairs, offsets)
+}
+
+fn band_similarity(grid: &[f64], psd_a: &[f64], psd_b: &[f64], sweep: Option<(f64, f64)>) -> f64 {
+    // A constant curve has no variance, so the correlation is NaN, which Shake&Tune's clip
+    // keeps. A dead or saturated chip scores 0.
+    let in_band: Vec<usize> = (0..grid.len())
+        .filter(|&i| sweep.is_none_or(|(lo, hi)| grid[i] >= lo && grid[i] <= hi))
+        .collect();
+    let band_a: Vec<f64> = in_band.iter().map(|&i| psd_a[i]).collect();
+    let band_b: Vec<f64> = in_band.iter().map(|&i| psd_b[i]).collect();
+    // Outside the sweep nothing excites the machine, so those points are noise.
+    let r = if in_band.len() < 2 {
+        f64::NAN
+    } else {
+        correlation(&band_a, &band_b)
+    };
+    if r.is_nan() {
+        0.0
+    } else {
+        (r * 100.0).clamp(0.0, 100.0)
     }
 }
 
@@ -468,15 +498,47 @@ fn window_imbalance(
         return unscaled(ImbalanceState::Unavailable);
     }
 
-    struct Window {
-        lo: f64,
-        stronger: Option<Belt>,
-        strong: f64,
-        ratio: f64,
-        eligible: bool,
+    let mut windows = imbalance_windows(grid, psd_a, psd_b, start, span);
+    let mut sorted: Vec<f64> = windows.iter().map(|w| w.strong).collect();
+    sorted.sort_by(f64::total_cmp);
+    let floor = IMBALANCE_FLOOR * median(&sorted);
+    for w in &mut windows {
+        w.eligible = w.strong > floor;
     }
+    if windows.iter().filter(|w| w.eligible).count() < IMBALANCE_RUN {
+        return unscaled(ImbalanceState::Unavailable);
+    }
+
+    let best = best_imbalance_run(&windows);
+    match best {
+        Some((figure, k)) => BeltImbalance {
+            state: ImbalanceState::Found,
+            figure,
+            lo_hz: windows[k].lo,
+            hi_hz: windows[k].lo + IMBALANCE_RUN as f64 * IMBALANCE_WINDOW_HZ,
+            stronger: windows[k].stronger,
+        },
+        None => unscaled(ImbalanceState::NoneFound),
+    }
+}
+
+struct ImbalanceWindow {
+    lo: f64,
+    stronger: Option<Belt>,
+    strong: f64,
+    ratio: f64,
+    eligible: bool,
+}
+
+fn imbalance_windows(
+    grid: &[f64],
+    psd_a: &[f64],
+    psd_b: &[f64],
+    start: f64,
+    span: f64,
+) -> Vec<ImbalanceWindow> {
     let count = (span / IMBALANCE_WINDOW_HZ).floor() as usize;
-    let mut windows: Vec<Window> = (0..count)
+    let windows: Vec<ImbalanceWindow> = (0..count)
         .map(|k| {
             // Both edges are computed from `start`, so a shared edge is the same value.
             let lo = start + k as f64 * IMBALANCE_WINDOW_HZ;
@@ -496,7 +558,7 @@ fn window_imbalance(
             } else {
                 (None, a, b)
             };
-            Window {
+            ImbalanceWindow {
                 lo,
                 stronger,
                 strong,
@@ -505,16 +567,10 @@ fn window_imbalance(
             }
         })
         .collect();
-    let mut sorted: Vec<f64> = windows.iter().map(|w| w.strong).collect();
-    sorted.sort_by(f64::total_cmp);
-    let floor = IMBALANCE_FLOOR * median(&sorted);
-    for w in &mut windows {
-        w.eligible = w.strong > floor;
-    }
-    if windows.iter().filter(|w| w.eligible).count() < IMBALANCE_RUN {
-        return unscaled(ImbalanceState::Unavailable);
-    }
+    windows
+}
 
+fn best_imbalance_run(windows: &[ImbalanceWindow]) -> Option<(f64, usize)> {
     let mut best: Option<(f64, usize)> = None;
     for (k, run) in windows.windows(IMBALANCE_RUN).enumerate() {
         let belt = run[0].stronger;
@@ -528,16 +584,7 @@ fn window_imbalance(
             best = Some((figure, k));
         }
     }
-    match best {
-        Some((figure, k)) => BeltImbalance {
-            state: ImbalanceState::Found,
-            figure,
-            lo_hz: windows[k].lo,
-            hi_hz: windows[k].lo + IMBALANCE_RUN as f64 * IMBALANCE_WINDOW_HZ,
-            stronger: windows[k].stronger,
-        },
-        None => unscaled(ImbalanceState::NoneFound),
-    }
+    best
 }
 
 /// `_compute_mhi` and `_mhi_lut`, with the similarity scaled by the level imbalance multiplier,
