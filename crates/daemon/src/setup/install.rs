@@ -349,60 +349,52 @@ pub async fn check(
     let disc = discover(host, mr).await?;
     let paths = Paths::new(host, &disc);
     let mut say = Say { out };
-    let mut ok = true;
-    let mut report = |say: &mut Say, label: &str, good: bool, state: &str| {
-        ok &= good;
-        say.step(label, state);
-    };
     warn_logins(&mut say, &disc);
 
     let exists = paths.config.exists();
-    report(
-        &mut say,
-        "wobblescope.toml",
-        exists,
-        if exists { "ok" } else { "missing" },
-    );
-
-    let unit_text = render::unit(&host.invoker.name, &paths.binary, &paths.config);
-    let state = match read(&paths.unit)? {
-        None => (false, "missing"),
-        Some(t) if t == unit_text => (true, "ok"),
-        Some(_) => (false, "stale"),
-    };
-    report(&mut say, "service unit", state.0, state.1);
-    let enabled = host.systemctl(&["is-enabled", SERVICE])?.success;
-    report(
-        &mut say,
-        "service enabled",
-        enabled,
-        if enabled { "ok" } else { "no" },
-    );
-    let active = host.systemctl(&["is-active", SERVICE])?;
-    let active = active.success && active.stdout == "active";
-    report(
-        &mut say,
-        "service active",
-        active,
-        if active { "ok" } else { "no" },
-    );
-
-    match &paths.asvc {
-        Ok(asvc) => {
-            let listed = read(asvc)?.is_some_and(|t| render::with_service(&t, SERVICE).is_none());
-            report(
-                &mut say,
-                "moonraker.asvc",
-                listed,
-                if listed { "ok" } else { "missing" },
-            );
-        }
-        Err(note) => say.step("moonraker.asvc", &format!("skipped: {note}")),
-    }
+    say.step("wobblescope.toml", if exists { "ok" } else { "missing" });
+    let unit = check_unit(host, &mut say, &paths)?;
+    let services = check_service_state(host, &mut say)?;
+    let listed = check_asvc(&mut say, &paths)?;
+    let mut ok = exists && unit && services && listed;
     if opts.nginx {
         ok &= nginx_check(host, &mut say, &paths.config)?;
     }
     Ok(ok)
+}
+
+fn check_unit(host: &Host, say: &mut Say, paths: &Paths) -> Result<bool, SetupError> {
+    let unit_text = render::unit(&host.invoker.name, &paths.binary, &paths.config);
+    let (good, state) = match read(&paths.unit)? {
+        None => (false, "missing"),
+        Some(t) if t == unit_text => (true, "ok"),
+        Some(_) => (false, "stale"),
+    };
+    say.step("service unit", state);
+    Ok(good)
+}
+
+fn check_service_state(host: &Host, say: &mut Say) -> Result<bool, SetupError> {
+    let enabled = host.systemctl(&["is-enabled", SERVICE])?.success;
+    say.step("service enabled", if enabled { "ok" } else { "no" });
+    let active = host.systemctl(&["is-active", SERVICE])?;
+    let active = active.success && active.stdout == "active";
+    say.step("service active", if active { "ok" } else { "no" });
+    Ok(enabled && active)
+}
+
+fn check_asvc(say: &mut Say, paths: &Paths) -> Result<bool, SetupError> {
+    match &paths.asvc {
+        Ok(asvc) => {
+            let listed = read(asvc)?.is_some_and(|t| render::with_service(&t, SERVICE).is_none());
+            say.step("moonraker.asvc", if listed { "ok" } else { "missing" });
+            Ok(listed)
+        }
+        Err(note) => {
+            say.step("moonraker.asvc", &format!("skipped: {note}"));
+            Ok(true)
+        }
+    }
 }
 
 /// Stops and removes the service, its service-list entry and the nginx link. The binary, `release_info.json`,
