@@ -458,17 +458,10 @@ fn mib_or(mib: Option<u64>, default: u64) -> u64 {
 }
 
 fn settings_from_raw(raw: RawConfig, path: &Path) -> Result<Settings, ConfigError> {
-    let invalid = |key, reason| ConfigError::Invalid {
-        path: path.to_owned(),
-        key,
-        reason,
-    };
     validate_storage(&raw, path)?;
     let defaults = Settings::default();
     let stream = stream_settings(&raw, &defaults, path)?;
-    if raw.moonraker_api_key.as_deref() == Some("") {
-        return Err(invalid("moonraker_api_key", "must not be empty"));
-    }
+    validate_api_key(&raw, path)?;
     let (listen, trusted_proxies, allowed_hosts) = network_settings(&raw, path)?;
     validate_commands(&raw, path)?;
     let (moonraker_url, moonraker_tls) = moonraker_connection(&raw, defaults.moonraker_url, path)?;
@@ -498,6 +491,17 @@ fn settings_from_raw(raw: RawConfig, path: &Path) -> Result<Settings, ConfigErro
             defaults.free_space_headroom_bytes,
         ),
     })
+}
+
+fn validate_api_key(raw: &RawConfig, path: &Path) -> Result<(), ConfigError> {
+    if raw.moonraker_api_key.as_deref() == Some("") {
+        return Err(ConfigError::Invalid {
+            path: path.to_owned(),
+            key: "moonraker_api_key",
+            reason: "must not be empty",
+        });
+    }
+    Ok(())
 }
 
 fn validate_storage(raw: &RawConfig, path: &Path) -> Result<(), ConfigError> {
@@ -623,12 +627,6 @@ fn network_settings(
         key,
         reason,
     };
-    let entry = |key, entry: &str, reason| ConfigError::InvalidEntry {
-        path: path.to_owned(),
-        key,
-        entry: entry.to_owned(),
-        reason,
-    };
     let listen = match &raw.listen {
         Some(text) => text.parse().map_err(|_| {
             invalid(
@@ -638,10 +636,32 @@ fn network_settings(
         })?,
         None => DEFAULT_LISTEN,
     };
+    let trusted_proxies = parse_trusted_proxies(raw, path)?;
+    let mut allowed_hosts = Vec::new();
+    for text in raw.allowed_hosts.iter().flatten() {
+        allowed_hosts.push(
+            allowed_host(text)
+                .map_err(|reason| invalid_entry(path, "allowed_hosts", text, reason))?,
+        );
+    }
+    Ok((listen, trusted_proxies, allowed_hosts))
+}
+
+fn invalid_entry(path: &Path, key: &'static str, entry: &str, reason: &'static str) -> ConfigError {
+    ConfigError::InvalidEntry {
+        path: path.to_owned(),
+        key,
+        entry: entry.to_owned(),
+        reason,
+    }
+}
+
+fn parse_trusted_proxies(raw: &RawConfig, path: &Path) -> Result<Vec<Net>, ConfigError> {
     let mut trusted_proxies = Vec::new();
     for text in raw.trusted_proxies.iter().flatten() {
         trusted_proxies.push(Net::parse(text).map_err(|e| {
-            entry(
+            invalid_entry(
+                path,
                 "trusted_proxies",
                 text,
                 match e {
@@ -651,12 +671,7 @@ fn network_settings(
             )
         })?);
     }
-    let mut allowed_hosts = Vec::new();
-    for text in raw.allowed_hosts.iter().flatten() {
-        allowed_hosts
-            .push(allowed_host(text).map_err(|reason| entry("allowed_hosts", text, reason))?);
-    }
-    Ok((listen, trusted_proxies, allowed_hosts))
+    Ok(trusted_proxies)
 }
 
 fn validate_commands(raw: &RawConfig, path: &Path) -> Result<(), ConfigError> {

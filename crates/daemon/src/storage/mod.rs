@@ -259,6 +259,27 @@ impl Inner {
 type SaveHook = Arc<dyn Fn(&Storage) + Send + Sync>;
 
 /// The storage layer. Cloning shares one state.
+/// Recovers unfinished captures, removes crash leftovers, drops the pins of vanished sessions
+/// and indexes the sealed sessions.
+fn recover_and_scan(
+    sessions_dir: &Path,
+    results_dir: &Path,
+    pins: &mut Pins,
+) -> Result<(index::Index, OpenReport), StorageError> {
+    let recovered = recover_unsealed(sessions_dir)?;
+    let mut swept = sweep_leftovers(sessions_dir)?;
+    swept.extend(results::sweep_temporaries(results_dir)?);
+    let pruned_pins = pins.prune(|id| fs::symlink_metadata(sessions_dir.join(id)).is_ok());
+    let (index, skipped) = index::scan(sessions_dir, pins)?;
+    let report = OpenReport {
+        skipped,
+        swept,
+        recovered,
+        pruned_pins,
+    };
+    Ok((index, report))
+}
+
 #[derive(Clone)]
 pub struct Storage {
     inner: Arc<Inner>,
@@ -283,11 +304,7 @@ impl Storage {
         fs::create_dir_all(&sessions_dir)?;
         fs::create_dir_all(&results_dir)?;
         let mut pins = Pins::load(&pins_path)?;
-        let recovered = recover_unsealed(&sessions_dir)?;
-        let mut swept = sweep_leftovers(&sessions_dir)?;
-        swept.extend(results::sweep_temporaries(&results_dir)?);
-        let pruned_pins = pins.prune(|id| fs::symlink_metadata(sessions_dir.join(id)).is_ok());
-        let (index, skipped) = index::scan(&sessions_dir, &pins)?;
+        let (index, report) = recover_and_scan(&sessions_dir, &results_dir, &mut pins)?;
         let storage = Self {
             inner: Arc::new(Inner {
                 sessions_dir,
@@ -303,15 +320,7 @@ impl Storage {
                 state: Mutex::new(State::new(index, pins)),
             }),
         };
-        Ok((
-            storage,
-            OpenReport {
-                skipped,
-                swept,
-                recovered,
-                pruned_pins,
-            },
-        ))
+        Ok((storage, report))
     }
 
     /// Sessions passing `filter`, newest first.

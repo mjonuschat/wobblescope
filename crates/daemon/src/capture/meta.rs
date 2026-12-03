@@ -75,11 +75,7 @@ pub fn initial(
     let notes = planning_notes(plan);
 
     SessionMeta {
-        format_version: if stepped.is_some() {
-            FORMAT_VERSION_ANGLE
-        } else {
-            FORMAT_VERSION
-        },
+        format_version: format_version(stepped.is_some()),
         id: id.to_owned(),
         created_at: created_at.to_owned(),
         source: Source::Capture,
@@ -91,14 +87,25 @@ pub fn initial(
         printer,
         outcome: Outcome::Complete,
         notes,
-        probe_points: plan
-            .points
-            .iter()
-            .map(|p| ProbePoint { position: Some(*p) })
-            .collect(),
+        probe_points: probe_points(&plan.points),
         chips: chips.iter().map(|chip| chip_metadata(chip, plan)).collect(),
         segments: Vec::new(),
     }
+}
+
+fn format_version(stepped: bool) -> u32 {
+    if stepped {
+        FORMAT_VERSION_ANGLE
+    } else {
+        FORMAT_VERSION
+    }
+}
+
+fn probe_points(points: &[[f64; 3]]) -> Vec<ProbePoint> {
+    points
+        .iter()
+        .map(|p| ProbePoint { position: Some(*p) })
+        .collect()
 }
 
 fn chip_metadata(c: &ChipFacts, plan: &TestPlan) -> ChipMeta {

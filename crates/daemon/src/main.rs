@@ -123,26 +123,15 @@ fn log_moonraker_warnings(settings: &config::Settings) {
     }
 }
 
-async fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let config_path = std::env::var_os(CONFIG_ENV).map(PathBuf::from);
-    let settings = config::load(config_path.as_deref())?;
-
-    // With `storage_dir` set, storage opens before the listener binds. Without it, the
-    // coordinator opens storage once Moonraker names the config root.
-    let cell = startup::new_cell();
-    let capture = api::CaptureState::new(settings.max_segment_seconds);
-    open_configured_storage(&settings, &cell, &capture)?;
-    let tls = Tls::new(&settings.moonraker_tls)?;
-    log_moonraker_warnings(&settings);
-    let (moonraker, report) = moonraker::spawn(
-        &settings,
-        Timings::default(),
-        settings.storage_dir.is_none(),
-        tls,
-    );
-
-    let app = build_app(&cell, &moonraker, &capture, &settings);
-    log_access(&settings);
+/// Serves the app until it ends. While Moonraker has yet to name the config root, the storage
+/// coordinator runs alongside and ends the run when it fails.
+async fn serve(
+    app: axum::Router,
+    settings: config::Settings,
+    report: Option<moonraker::ConfigRootReport>,
+    cell: startup::StorageCell,
+    capture: &api::CaptureState,
+) -> Result<(), Box<dyn std::error::Error>> {
     let listener = tokio::net::TcpListener::bind(settings.listen).await?;
     let serve = std::future::IntoFuture::into_future(axum::serve(
         listener,
@@ -163,6 +152,30 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     serve.await?;
+    Ok(())
+}
+
+async fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let config_path = std::env::var_os(CONFIG_ENV).map(PathBuf::from);
+    let settings = config::load(config_path.as_deref())?;
+
+    // With `storage_dir` set, storage opens before the listener binds. Without it, the
+    // coordinator opens storage once Moonraker names the config root.
+    let cell = startup::new_cell();
+    let capture = api::CaptureState::new(settings.max_segment_seconds);
+    open_configured_storage(&settings, &cell, &capture)?;
+    let tls = Tls::new(&settings.moonraker_tls)?;
+    log_moonraker_warnings(&settings);
+    let (moonraker, report) = moonraker::spawn(
+        &settings,
+        Timings::default(),
+        settings.storage_dir.is_none(),
+        tls,
+    );
+
+    let app = build_app(&cell, &moonraker, &capture, &settings);
+    log_access(&settings);
+    serve(app, settings, report, cell, &capture).await?;
     drop(moonraker);
     Ok(())
 }
