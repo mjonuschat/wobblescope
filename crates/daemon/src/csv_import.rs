@@ -5,7 +5,7 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use wobblescope_core::fit::Axis;
 use wobblescope_session::import::{
-    GroupRequest, ImportFile, ImportRequest, build_klipper_group, import_klipper_csv,
+    GroupRequest, ImportFile, ImportRequest, Imported, build_klipper_group, import_klipper_csv,
     parse_klipper_csv, suggest_hints_from_file_name,
 };
 
@@ -77,6 +77,20 @@ pub fn import_csv<B: AsRef<[u8]>>(
     options: &ImportOptions<'_>,
     now: OffsetDateTime,
 ) -> Result<Summary, ImportError> {
+    let created_at = iso_utc(now);
+    let base = base_id("csv", &created_at);
+    let imported = parse_upload(body.as_ref(), options, &base, created_at)?;
+    drop(body);
+    store_imported(storage, &base, imported)
+}
+
+/// Checks the options and parses the body into a session under the id `base`.
+fn parse_upload(
+    body: &[u8],
+    options: &ImportOptions<'_>,
+    base: &str,
+    created_at: String,
+) -> Result<Imported, ImportError> {
     if options.chip.is_empty() {
         return Err(ImportError::MissingChip);
     }
@@ -88,16 +102,12 @@ pub fn import_csv<B: AsRef<[u8]>>(
         .axis
         .or(hints.axis)
         .ok_or(ImportError::MissingAxis)?;
-
-    let created_at = iso_utc(now);
-    let base = base_id("csv", &created_at);
-
-    let text = std::str::from_utf8(body.as_ref())
+    let text = std::str::from_utf8(body)
         .map_err(|e| ImportError::InvalidCsv(format!("the body is not UTF-8: {e}")))?;
-    let imported = import_klipper_csv(
+    import_klipper_csv(
         text,
         &ImportRequest {
-            id: base.clone(),
+            id: base.to_owned(),
             created_at,
             chip_name: options.chip.to_owned(),
             axis,
@@ -105,15 +115,21 @@ pub fn import_csv<B: AsRef<[u8]>>(
             original_file_name: options.file_name.map(str::to_owned),
         },
     )
-    .map_err(|e| ImportError::InvalidCsv(e.to_string()))?;
-    drop(body);
+    .map_err(|e| ImportError::InvalidCsv(e.to_string()))
+}
 
+/// Admits the session under the first free id derived from `base` and stores it.
+fn store_imported(
+    storage: &Storage,
+    base: &str,
+    imported: Imported,
+) -> Result<Summary, ImportError> {
     // A parsed file holds at most 2^23 samples, so the estimate cannot overflow; saturating
     // would only make admission refuse it.
     let estimate = estimate_from_samples(imported.samples.len() as u64).unwrap_or(u64::MAX);
     let mut meta = imported.meta;
     let mut samples = imported.samples;
-    let admitted = first_free_id(&base, |id| storage.admit(id, estimate))?;
+    let admitted = first_free_id(base, |id| storage.admit(id, estimate))?;
     let Some((id, reservation)) = admitted else {
         return Err(ImportError::NoFreeId);
     };

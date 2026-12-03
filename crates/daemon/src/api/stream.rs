@@ -255,14 +255,8 @@ async fn serve(mut socket: WebSocket, state: ApiState) {
         tokio::select! {
             incoming = socket.recv() => {
                 last_heard = tokio::time::Instant::now();
-                match incoming {
-                    None | Some(Err(_) | Ok(Message::Close(_))) => return,
-                    Some(Ok(Message::Text(text))) => {
-                        if let Ok(message) = serde_json::from_str::<ClientMessage>(&text) {
-                            handle(message, &mut subscriptions, &moonraker, &limits, &outbox);
-                        }
-                    }
-                    Some(Ok(_)) => {}
+                if !handle_incoming(incoming, &mut subscriptions, &moonraker, &limits, &outbox) {
+                    return;
                 }
             },
             _ = pings.tick() => {
@@ -275,6 +269,26 @@ async fn serve(mut socket: WebSocket, state: ApiState) {
             () = outbox.wake.notified() => {}
         }
     }
+}
+
+/// Handles one frame from the viewer. `false` means the connection is over.
+fn handle_incoming(
+    incoming: Option<Result<Message, axum::Error>>,
+    subscriptions: &mut Subscriptions,
+    moonraker: &Moonraker,
+    limits: &StreamLimits,
+    outbox: &Arc<Outbox>,
+) -> bool {
+    match incoming {
+        None | Some(Err(_) | Ok(Message::Close(_))) => return false,
+        Some(Ok(Message::Text(text))) => {
+            if let Ok(message) = serde_json::from_str::<ClientMessage>(&text) {
+                handle(message, subscriptions, moonraker, limits, outbox);
+            }
+        }
+        Some(Ok(_)) => {}
+    }
+    true
 }
 
 /// Writes one message. A write that fails, outlasts `timeout` or is still blocked when the
@@ -381,17 +395,9 @@ fn subscribe(
         }));
     };
     subscriptions.prune();
-    if moonraker.control().is_none() {
-        return refuse("Moonraker is not connected");
-    }
-    let Some(known) = moonraker
-        .chips()
-        .list
-        .chips
-        .into_iter()
-        .find(|c| c.section == chip)
-    else {
-        return refuse("no such accelerometer");
+    let known = match lookup_chip(moonraker, &chip) {
+        Ok(known) => known,
+        Err(reason) => return refuse(reason),
     };
     let requested = clamp_request(max_hz, updates_per_second, f64::INFINITY, limits);
     if retune_existing(subscriptions, &chip, requested) {
@@ -412,6 +418,20 @@ fn subscribe(
         limits,
         outbox,
     );
+}
+
+/// The accelerometer named `chip`, or why it cannot be streamed.
+fn lookup_chip(moonraker: &Moonraker, chip: &str) -> Result<Chip, &'static str> {
+    if moonraker.control().is_none() {
+        return Err("Moonraker is not connected");
+    }
+    moonraker
+        .chips()
+        .list
+        .chips
+        .into_iter()
+        .find(|c| c.section == chip)
+        .ok_or("no such accelerometer")
 }
 
 fn start_subscription(

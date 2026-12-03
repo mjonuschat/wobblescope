@@ -156,6 +156,42 @@ pub(super) fn scan_usage(dir: &Path) -> io::Result<(usize, u64)> {
     Ok((count, bytes))
 }
 
+/// The bytes of a session's `meta.json`, which must be a regular file.
+fn read_meta_file(path: &Path) -> Result<Vec<u8>, StorageError> {
+    if !fs::symlink_metadata(path)?.is_file() {
+        return Err(StorageError::BadRequest(
+            "the session's meta.json is not a regular file".to_owned(),
+        ));
+    }
+    Ok(fs::read(path)?)
+}
+
+/// The record of a copy: the original with the new id, label and selection, and without the
+/// snippets that describe the worst case of the original selection.
+fn copied_record(
+    original: &ResultRecord,
+    id: &str,
+    request: &CopyRequest,
+    now: OffsetDateTime,
+) -> ResultRecord {
+    let mut axes = original.axes.clone();
+    for axis in &mut axes {
+        axis.snippets.worst_case = None;
+        axis.snippets.worst_case_performance = None;
+    }
+    ResultRecord {
+        version: RESULT_VERSION,
+        id: id.to_owned(),
+        created_at: iso_utc(now),
+        label: request.label.clone(),
+        daemon_version: env!("CARGO_PKG_VERSION").to_owned(),
+        axes,
+        selection: Some(request.selection.clone()),
+        manifest: Default::default(),
+        ..original.clone()
+    }
+}
+
 fn write_error(error: ResultError) -> StorageError {
     match error {
         ResultError::Io(e) => StorageError::Io(e),
@@ -339,22 +375,14 @@ impl Storage {
         let meta = session.meta();
         validate_save(session_id, &meta.created_at, &request)?;
 
+        let dir = inner.sessions_dir.join(session_id);
         let mut samples = Vec::new();
         let mut sample_sizes = Vec::new();
         for file in meta.segments.iter().flat_map(|s| &s.files) {
             sample_sizes.push(session.open_sample(file)?.metadata()?.len());
-            samples.push((
-                file.sample_file.clone(),
-                inner.sessions_dir.join(session_id).join(&file.sample_file),
-            ));
+            samples.push((file.sample_file.clone(), dir.join(&file.sample_file)));
         }
-        let meta_path = inner.sessions_dir.join(session_id).join("meta.json");
-        if !fs::symlink_metadata(&meta_path)?.is_file() {
-            return Err(StorageError::BadRequest(
-                "the session's meta.json is not a regular file".to_owned(),
-            ));
-        }
-        let meta_bytes = fs::read(&meta_path)?;
+        let meta_bytes = read_meta_file(&dir.join("meta.json"))?;
 
         let reservation = self.reserve_result(now, |id| {
             let record = result_record(id, session_id, &request, now);
@@ -382,19 +410,9 @@ impl Storage {
         if let Some(hook) = hook {
             hook(self);
         }
-
-        let temp_path = inner.results_dir.join(temp_name(id));
-        let final_path = inner.results_dir.join(format!("{id}.zip"));
-        let mut temp = TempFile {
-            path: temp_path,
-            armed: true,
-        };
-        write_result(&temp.path, record, meta_bytes, samples).map_err(write_error)?;
-        fs::rename(&temp.path, &final_path)?;
-        temp.armed = false;
-        sync_dir(&inner.results_dir)?;
-        let size = fs::metadata(&final_path)?.len();
-        Ok(summary_of(record, size))
+        self.publish_result(id, record, |path| {
+            write_result(path, record, meta_bytes, samples)
+        })
     }
     /// Writes the session as a zip of `meta.json` and the sample files to an unlinked temporary
     /// file and returns it, rewound, with the guard that admits no second download until it is
@@ -618,46 +636,41 @@ impl Storage {
         request: CopyRequest,
         now: OffsetDateTime,
     ) -> Result<ResultSummary, StorageError> {
-        let inner = &self.inner;
         let original = self.open_verified(id)?;
         check_picks_are_saved(&request.selection, &original.record().axes)?;
         let (meta_len, sample_sizes) = original.payload_sizes().map_err(|e| read_error(id, e))?;
 
         let (reservation, record) = self.reserve_result(now, |new_id| {
-            let mut axes = original.record().axes.clone();
-            for axis in &mut axes {
-                axis.snippets.worst_case = None;
-                axis.snippets.worst_case_performance = None;
-            }
-            let record = ResultRecord {
-                version: RESULT_VERSION,
-                id: new_id.to_owned(),
-                created_at: iso_utc(now),
-                label: request.label.clone(),
-                daemon_version: env!("CARGO_PKG_VERSION").to_owned(),
-                axes,
-                selection: Some(request.selection.clone()),
-                manifest: Default::default(),
-                ..original.record().clone()
-            };
+            let record = copied_record(original.record(), new_id, &request, now);
             let json_len = serde_json::to_vec(&record)
                 .map_err(|e| StorageError::BadRequest(e.to_string()))?
                 .len();
             Ok((record, size_bound(json_len, meta_len, &sample_sizes)))
         })?;
-        let new_id = reservation.id.clone();
+        self.publish_result(&reservation.id, &record, |path| {
+            write_result_from(path, &record, &original)
+        })
+    }
 
-        let final_path = inner.results_dir.join(format!("{new_id}.zip"));
+    /// Writes the result archive to a temporary file, then renames it into place.
+    fn publish_result(
+        &self,
+        id: &str,
+        record: &ResultRecord,
+        write: impl FnOnce(&Path) -> Result<(), ResultError>,
+    ) -> Result<ResultSummary, StorageError> {
+        let results_dir = &self.inner.results_dir;
+        let final_path = results_dir.join(format!("{id}.zip"));
         let mut temp = TempFile {
-            path: inner.results_dir.join(temp_name(&new_id)),
+            path: results_dir.join(temp_name(id)),
             armed: true,
         };
-        write_result_from(&temp.path, &record, &original).map_err(write_error)?;
+        write(&temp.path).map_err(write_error)?;
         fs::rename(&temp.path, &final_path)?;
         temp.armed = false;
-        sync_dir(&inner.results_dir)?;
+        sync_dir(results_dir)?;
         let size = fs::metadata(&final_path)?.len();
-        Ok(summary_of(&record, size))
+        Ok(summary_of(record, size))
     }
 
     pub fn delete_result(&self, id: &str) -> Result<(), StorageError> {
