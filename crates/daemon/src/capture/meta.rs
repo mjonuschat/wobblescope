@@ -72,33 +72,7 @@ pub fn initial(
         .as_ref()
         .filter(|v| v.run.angular_step.is_some());
 
-    let mut notes = Vec::new();
-    if let Some(vibrations) = &plan.vibrations {
-        if !vibrations.half_window_speeds.is_empty() {
-            let speeds_str = vibrations
-                .half_window_speeds
-                .iter()
-                .map(f64::to_string)
-                .collect::<Vec<_>>()
-                .join(", ");
-            notes.push(format!(
-                "The stroke is too short for a full analysis window, so these speeds use half a window: {} mm/s",
-                speeds_str
-            ));
-        }
-        if !vibrations.skipped_speeds.is_empty() {
-            let speeds_str = vibrations
-                .skipped_speeds
-                .iter()
-                .map(f64::to_string)
-                .collect::<Vec<_>>()
-                .join(", ");
-            notes.push(format!(
-                "The stroke is too short to analyse these speeds: {} mm/s",
-                speeds_str
-            ));
-        }
-    }
+    let notes = planning_notes(plan);
 
     SessionMeta {
         format_version: if stepped.is_some() {
@@ -145,6 +119,38 @@ pub fn initial(
             .collect(),
         segments: Vec::new(),
     }
+}
+
+fn planning_notes(plan: &TestPlan) -> Vec<String> {
+    let mut notes = Vec::new();
+    if let Some(vibrations) = &plan.vibrations {
+        if !vibrations.half_window_speeds.is_empty() {
+            let speeds_str = vibrations
+                .half_window_speeds
+                .iter()
+                .map(f64::to_string)
+                .collect::<Vec<_>>()
+                .join(", ");
+            notes.push(format!(
+                "The stroke is too short for a full analysis window, so these speeds use half a window: {} mm/s",
+                speeds_str
+            ));
+        }
+        if !vibrations.skipped_speeds.is_empty() {
+            let speeds_str = vibrations
+                .skipped_speeds
+                .iter()
+                .map(f64::to_string)
+                .collect::<Vec<_>>()
+                .join(", ");
+            notes.push(format!(
+                "The stroke is too short to analyse these speeds: {} mm/s",
+                speeds_str
+            ));
+        }
+    }
+
+    notes
 }
 
 /// Writes each chip's health, notes and observed rate into `meta`. `summaries` follow the order
