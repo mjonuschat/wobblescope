@@ -56,6 +56,28 @@ impl AccessWatcher {
         if let Some(login) = login {
             self.note_login(login);
         }
+        let reason = self.refresh_policy(rpc, timings, login).await?;
+        if self.hostname.is_none() && self.policy.is_some() {
+            let info = tolerate(rpc.call("printer.info", None, timings.request).await)?;
+            if let Some(name) = info.as_ref().and_then(parse_hostname) {
+                self.hostname = Some(name.to_lowercase());
+                if let Some(policy) = self.policy.as_mut() {
+                    *policy = policy.with_hostname(&name);
+                }
+            }
+        }
+        self.note_unreadable(reason);
+        Ok(())
+    }
+
+    /// Rebuilds the lists while they are unknown, and keeps the login requirement current once
+    /// they are known. Returns why they are still unreadable, if they are.
+    async fn refresh_policy(
+        &mut self,
+        rpc: &Rpc,
+        timings: &Timings,
+        login: Option<bool>,
+    ) -> Result<Option<String>, RpcError> {
         let mut reason = None;
         match login {
             None => {
@@ -80,28 +102,39 @@ impl AccessWatcher {
                 }
             }
         }
-        if self.hostname.is_none() && self.policy.is_some() {
-            let info = tolerate(rpc.call("printer.info", None, timings.request).await)?;
-            if let Some(name) = info.as_ref().and_then(parse_hostname) {
-                self.hostname = Some(name.to_lowercase());
-                if let Some(policy) = self.policy.as_mut() {
-                    *policy = policy.with_hostname(&name);
-                }
-            }
+        Ok(reason)
+    }
+
+    fn note_unreadable(&mut self, reason: Option<String>) {
+        if let Some(reason) = &reason
+            && self.unreadable.as_deref() != Some(reason.as_str())
+        {
+            tracing::warn!(
+                "cannot read Moonraker's access lists ({reason}); only loopback clients \
+                 are admitted until they are read"
+            );
         }
-        self.unreadable = match reason {
-            Some(reason) => {
-                if self.unreadable.as_deref() != Some(reason.as_str()) {
-                    tracing::warn!(
-                        "cannot read Moonraker's access lists ({reason}); only loopback clients \
-                         are admitted until they are read"
-                    );
+        self.unreadable = reason;
+    }
+
+    /// Publishes a successful refresh, and clears the state after a failed one.
+    fn record(
+        &mut self,
+        refreshed: Result<(), RpcError>,
+        sink: &watch::Sender<AccessState>,
+        refused: &mpsc::UnboundedSender<()>,
+        control: &watch::Receiver<Option<Rpc>>,
+    ) {
+        match refreshed {
+            Err(e) => {
+                tracing::debug!("cannot read Moonraker's access settings: {e}");
+                if e.is_unauthorized() {
+                    let _ = refused.send(());
                 }
-                Some(reason)
+                self.clear(sink);
             }
-            None => None,
-        };
-        Ok(())
+            Ok(()) => self.publish(sink, || !control.has_changed().unwrap_or(true)),
+        }
     }
 
     fn note_login(&mut self, login: bool) {
@@ -165,6 +198,16 @@ impl AccessWatcher {
     }
 }
 
+/// The current connection, waiting for one. `None` once the supervisor is gone.
+async fn next_connection(control: &mut watch::Receiver<Option<Rpc>>) -> Option<Rpc> {
+    loop {
+        if let Some(rpc) = control.borrow_and_update().clone() {
+            return Some(rpc);
+        }
+        control.changed().await.ok()?;
+    }
+}
+
 /// Runs until the supervisor that publishes `control` is gone. Moonraker refusing an access call
 /// is sent on `refused`, so the supervisor can report that it refused the daemon.
 pub async fn run(
@@ -175,13 +218,8 @@ pub async fn run(
 ) {
     let mut watcher = AccessWatcher::default();
     loop {
-        let rpc = loop {
-            if let Some(rpc) = control.borrow_and_update().clone() {
-                break rpc;
-            }
-            if control.changed().await.is_err() {
-                return;
-            }
+        let Some(rpc) = next_connection(&mut control).await else {
+            return;
         };
         loop {
             // A connection that changes while the refresh waits discards it, so an answer read on
@@ -195,16 +233,7 @@ pub async fn run(
                     break;
                 }
             };
-            match refreshed {
-                Err(e) => {
-                    tracing::debug!("cannot read Moonraker's access settings: {e}");
-                    if e.is_unauthorized() {
-                        let _ = refused.send(());
-                    }
-                    watcher.clear(&sink);
-                }
-                Ok(()) => watcher.publish(&sink, || !control.has_changed().unwrap_or(true)),
-            }
+            watcher.record(refreshed, &sink, &refused, &control);
             let wait = if watcher.settled() {
                 timings.poll_ready
             } else {
