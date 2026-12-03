@@ -8,7 +8,7 @@ use wobblescope_session::moves::{STEP_PAUSE_SECONDS, length_multiplier, repeats}
 use super::request::{
     Effective, Overrides, RequestError, Segment, TestKind, TestPlan, check_chips, refuse,
 };
-use crate::moonraker::settings::PrinterSettings;
+use crate::moonraker::settings::{AxisLimits, PrinterSettings};
 
 /// Side of the square the toolhead moves over when the request gives none, in mm.
 pub const DEFAULT_SIZE: f64 = 100.0;
@@ -119,6 +119,95 @@ pub fn plan_vibrations(
     _max_segment_seconds: u32,
     chip_rates: &[Option<f64>],
 ) -> Result<TestPlan, RequestError> {
+    let run = vibrations_run(request, printer)?;
+    let Some(angles) = run.planned_angles() else {
+        return refuse(
+            "kinematics",
+            format!(
+                "{} is not supported; a vibrations profile needs Cartesian, CoreXY or CoreXZ \
+                 kinematics",
+                run.kinematics
+            ),
+        );
+    };
+    let (limits, mid) = movement_area(printer, &run)?;
+    let speeds = expected_speeds(&run);
+
+    let window_s = chip_rates
+        .iter()
+        .filter_map(|&rate| full_window_seconds(rate.unwrap_or(UNKNOWN_RATE_HZ)))
+        .fold(0.0, f64::max)
+        .max(full_window_seconds(UNKNOWN_RATE_HZ).unwrap_or(0.0));
+
+    let limit = stroke_limit(&angles, limits, mid);
+
+    let (strokes, half_window_speeds, skipped_speeds) =
+        speed_windows(&run, &speeds, chip_rates, window_s, limit);
+
+    let plan = VibrationsPlan {
+        run,
+        angles,
+        speeds,
+        mid,
+        strokes,
+        half_window_speeds,
+        skipped_speeds,
+    };
+    let segment_seconds = estimated_angle_seconds(&plan);
+    let rate = chip_rates
+        .iter()
+        .map(|rate| rate.unwrap_or(UNKNOWN_RATE_HZ))
+        .fold(0.0, f64::max);
+    if segment_seconds * rate * SAMPLE_MARGIN > MAX_SAMPLES as f64 {
+        return refuse(
+            "max_speed",
+            format!(
+                "one angle would take about {} s and record more than the {MAX_SAMPLES} samples a \
+                 sample file holds at {rate} Hz; lower max_speed or raise speed_increment",
+                segment_seconds.ceil()
+            ),
+        );
+    }
+    let segments = plan
+        .angles
+        .iter()
+        .map(|&angle| {
+            let start = step_geometry(&plan, angle, plan.speeds[0]).start;
+            Segment {
+                axis: Direction::from_degrees(angle),
+                point: 0,
+                position: [start[0], start[1], plan.run.z_height],
+                target: None,
+            }
+        })
+        .collect();
+    Ok(TestPlan {
+        kind: TestKind::Vibrations,
+        chips: request.chips.clone(),
+        mode: Mode::Pulse,
+        points: vec![[mid[0], mid[1], plan.run.z_height]],
+        effective: Effective {
+            freq_start: 0.0,
+            freq_end: 0.0,
+            hz_per_sec: 0.0,
+            accel_per_hz: 0.0,
+            sweeping_accel: None,
+            sweeping_period: None,
+            move_speed: plan.run.travel_speed,
+        },
+        overrides: Overrides::default(),
+        segments,
+        segment_seconds,
+        pulse_zeroes_period: false,
+        axes_map: None,
+        vibrations: Some(plan),
+    })
+}
+
+fn vibrations_run(
+    request: &VibrationsRequest,
+    printer: &PrinterSettings,
+) -> Result<VibrationsRun, RequestError> {
     check_chips(&request.chips)?;
     if let Some(step) = request.angular_step
         && !ANGULAR_STEPS.contains(&step)
@@ -195,16 +284,13 @@ pub fn plan_vibrations(
         max_velocity: printer.machine.max_velocity,
         angular_step: request.angular_step,
     };
-    let Some(angles) = run.planned_angles() else {
-        return refuse(
-            "kinematics",
-            format!(
-                "{} is not supported; a vibrations profile needs Cartesian, CoreXY or CoreXZ \
-                 kinematics",
-                run.kinematics
-            ),
-        );
-    };
+    Ok(run)
+}
+
+fn movement_area(
+    printer: &PrinterSettings,
+    run: &VibrationsRun,
+) -> Result<(AxisLimits, [f64; 2]), RequestError> {
     let Some(limits) = printer.axis_limits else {
         return refuse(
             "axis_limits",
@@ -215,7 +301,7 @@ pub fn plan_vibrations(
         f64::midpoint(limits.x.min, limits.x.max),
         f64::midpoint(limits.y.min, limits.y.max),
     ];
-    let half = size / 2.0;
+    let half = run.size / 2.0;
     // The four corners of the largest step, at full size whatever the direction.
     let corners = [
         [mid[0] - half, mid[1] - half],
@@ -227,7 +313,7 @@ pub fn plan_vibrations(
         for (value, name, field, range) in [
             (corner[0], "X", "size", limits.x),
             (corner[1], "Y", "size", limits.y),
-            (z_height, "Z", "z_height", limits.z),
+            (run.z_height, "Z", "z_height", limits.z),
         ] {
             if value < range.min || value > range.max {
                 return refuse(
@@ -241,16 +327,12 @@ pub fn plan_vibrations(
             }
         }
     }
-    let speeds = expected_speeds(&run);
+    Ok((limits, mid))
+}
 
-    let window_s = chip_rates
-        .iter()
-        .filter_map(|&rate| full_window_seconds(rate.unwrap_or(UNKNOWN_RATE_HZ)))
-        .fold(0.0, f64::max)
-        .max(full_window_seconds(UNKNOWN_RATE_HZ).unwrap_or(0.0));
-
+fn stroke_limit(angles: &[f64], limits: AxisLimits, mid: [f64; 2]) -> f64 {
     let mut limit = f64::INFINITY;
-    for &angle in &angles {
+    for &angle in angles {
         let radians = angle.to_radians();
         let (cos, sin) = (radians.cos(), radians.sin());
         let mut half_stroke = f64::INFINITY;
@@ -265,12 +347,22 @@ pub fn plan_vibrations(
         limit = limit.min(2.0 * half_stroke);
     }
 
+    limit
+}
+
+fn speed_windows(
+    run: &VibrationsRun,
+    speeds: &[f64],
+    chip_rates: &[Option<f64>],
+    window_s: f64,
+    limit: f64,
+) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
     let mut strokes = Vec::new();
     let mut half_window_speeds = Vec::new();
     let mut skipped_speeds = Vec::new();
 
-    for &speed in &speeds {
-        let stroke = planned_stroke(&run, speed, window_s, limit);
+    for &speed in speeds {
+        let stroke = planned_stroke(run, speed, window_s, limit);
         strokes.push(stroke);
 
         if speed >= 100.0 {
@@ -298,64 +390,7 @@ pub fn plan_vibrations(
         }
     }
 
-    let plan = VibrationsPlan {
-        run,
-        angles,
-        speeds,
-        mid,
-        strokes,
-        half_window_speeds,
-        skipped_speeds,
-    };
-    let segment_seconds = estimated_angle_seconds(&plan);
-    let rate = chip_rates
-        .iter()
-        .map(|rate| rate.unwrap_or(UNKNOWN_RATE_HZ))
-        .fold(0.0, f64::max);
-    if segment_seconds * rate * SAMPLE_MARGIN > MAX_SAMPLES as f64 {
-        return refuse(
-            "max_speed",
-            format!(
-                "one angle would take about {} s and record more than the {MAX_SAMPLES} samples a \
-                 sample file holds at {rate} Hz; lower max_speed or raise speed_increment",
-                segment_seconds.ceil()
-            ),
-        );
-    }
-    let segments = plan
-        .angles
-        .iter()
-        .map(|&angle| {
-            let start = step_geometry(&plan, angle, plan.speeds[0]).start;
-            Segment {
-                axis: Direction::from_degrees(angle),
-                point: 0,
-                position: [start[0], start[1], z_height],
-                target: None,
-            }
-        })
-        .collect();
-    Ok(TestPlan {
-        kind: TestKind::Vibrations,
-        chips: request.chips.clone(),
-        mode: Mode::Pulse,
-        points: vec![[mid[0], mid[1], z_height]],
-        effective: Effective {
-            freq_start: 0.0,
-            freq_end: 0.0,
-            hz_per_sec: 0.0,
-            accel_per_hz: 0.0,
-            sweeping_accel: None,
-            sweeping_period: None,
-            move_speed: travel_speed,
-        },
-        overrides: Overrides::default(),
-        segments,
-        segment_seconds,
-        pulse_zeroes_period: false,
-        axes_map: None,
-        vibrations: Some(plan),
-    })
+    (strokes, half_window_speeds, skipped_speeds)
 }
 
 fn planned_stroke(run: &VibrationsRun, speed: f64, window_s: f64, limit: f64) -> f64 {
