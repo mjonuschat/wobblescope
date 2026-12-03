@@ -96,12 +96,24 @@ pub(super) async fn seal(
         motion_uncertain: false,
         needs_restart: false,
     };
+    match seal_capture(storage, capture, meta).await {
+        Ok(session) => finished(
+            kind,
+            reason.or_else(|| (kind == FinishedOutcome::Incomplete).then(|| incomplete.join("; "))),
+            Some(session),
+        ),
+        Err(message) => finished(FinishedOutcome::Failed, Some(message), None),
+    }
+}
+
+/// Seals the capture and returns the session id, or the reason it could not be sealed.
+async fn seal_capture(
+    storage: &Storage,
+    capture: Option<Capture>,
+    meta: SessionMeta,
+) -> Result<String, String> {
     let Some(capture) = capture else {
-        return finished(
-            FinishedOutcome::Failed,
-            Some("could not seal: the capture is not open".to_owned()),
-            None,
-        );
+        return Err("could not seal: the capture is not open".to_owned());
     };
     let storage = storage.clone();
     let sealed = run_blocking(move || {
@@ -111,22 +123,10 @@ pub(super) async fn seal(
     })
     .await;
     match sealed {
-        Ok(Ok(session)) => finished(
-            kind,
-            reason.or_else(|| (kind == FinishedOutcome::Incomplete).then(|| incomplete.join("; "))),
-            Some(session),
-        ),
-        Ok(Err(e)) => finished(
-            FinishedOutcome::Failed,
-            Some(format!(
-                "could not seal: {e}; the next daemon start recovers the finished segments"
-            )),
-            None,
-        ),
-        Err(e) => finished(
-            FinishedOutcome::Failed,
-            Some(format!("could not seal: {e}")),
-            None,
-        ),
+        Ok(Ok(session)) => Ok(session),
+        Ok(Err(e)) => Err(format!(
+            "could not seal: {e}; the next daemon start recovers the finished segments"
+        )),
+        Err(e) => Err(format!("could not seal: {e}")),
     }
 }
