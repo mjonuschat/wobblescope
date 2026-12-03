@@ -291,6 +291,36 @@ pub async fn run(
         return Err(Refusal::Checks(failures));
     }
 
+    let chips = open_requested_chips(deps, plan).await?;
+
+    let recordings: Vec<(f64, f64)> = chips
+        .iter()
+        .flat_map(|c| {
+            plan.segments
+                .iter()
+                .map(move |_| (c.observed_rate_hz, plan.segment_seconds))
+        })
+        .collect();
+    let estimate = estimate_bytes(&recordings).unwrap_or(u64::MAX);
+    let created_at = iso_utc(now);
+    let base = base_id(plan.kind.id_prefix(), &created_at);
+    let admitted =
+        first_free_id(&base, |id| storage.admit(id, estimate)).map_err(Refusal::Storage)?;
+    let Some((id, reservation)) = admitted else {
+        return Err(Refusal::Checks(vec![CheckFailure::new(
+            CheckId::DiskSpace,
+            "no free test id for this second",
+        )]));
+    };
+    Ok(Started {
+        id,
+        created_at,
+        chips,
+        reservation,
+    })
+}
+
+async fn open_requested_chips(deps: &Deps<'_>, plan: &TestPlan) -> Result<Vec<OpenChip>, Refusal> {
     let snapshot = deps.moonraker.chips();
     let mut unknown = Vec::new();
     let wanted: Vec<_> = plan
@@ -328,31 +358,7 @@ pub async fn run(
         return Err(chips_refused(bad));
     }
 
-    let recordings: Vec<(f64, f64)> = chips
-        .iter()
-        .flat_map(|c| {
-            plan.segments
-                .iter()
-                .map(move |_| (c.observed_rate_hz, plan.segment_seconds))
-        })
-        .collect();
-    let estimate = estimate_bytes(&recordings).unwrap_or(u64::MAX);
-    let created_at = iso_utc(now);
-    let base = base_id(plan.kind.id_prefix(), &created_at);
-    let admitted =
-        first_free_id(&base, |id| storage.admit(id, estimate)).map_err(Refusal::Storage)?;
-    let Some((id, reservation)) = admitted else {
-        return Err(Refusal::Checks(vec![CheckFailure::new(
-            CheckId::DiskSpace,
-            "no free test id for this second",
-        )]));
-    };
-    Ok(Started {
-        id,
-        created_at,
-        chips,
-        reservation,
-    })
+    Ok(chips)
 }
 
 fn chips_refused(reasons: Vec<String>) -> Refusal {
