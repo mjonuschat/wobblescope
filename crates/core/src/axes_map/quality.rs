@@ -45,6 +45,14 @@ pub(crate) struct Checks {
 /// `gravity` and `noise` are in mm/s^2, `accel` is the commanded acceleration in mm/s^2.
 /// Shake&Tune counts an unmeasured axis in the confidence average as zero and stays
 /// silent about a mirrored chip.
+fn gravity_warning(gravity: f64) -> Option<String> {
+    let low = EXPECTED_GRAVITY * (1.0 - GRAVITY_TOLERANCE);
+    let high = EXPECTED_GRAVITY * (1.0 + GRAVITY_TOLERANCE);
+    // Written as a negated range so a NaN reading warns.
+    (!(low <= gravity && gravity <= high))
+        .then(|| format!("Unusual gravity reading ({:.2} m/s^2)", gravity / 1000.0))
+}
+
 pub(crate) fn validate(
     directions: &[[f64; 3]; 3],
     confidences: [f64; 3],
@@ -66,14 +74,9 @@ pub(crate) fn validate(
         &mut messages,
     );
 
-    let low = EXPECTED_GRAVITY * (1.0 - GRAVITY_TOLERANCE);
-    let high = EXPECTED_GRAVITY * (1.0 + GRAVITY_TOLERANCE);
-    if !(low <= gravity && gravity <= high) {
+    if let Some(message) = gravity_warning(gravity) {
         warn(&mut status);
-        messages.push(format!(
-            "Unusual gravity reading ({:.2} m/s^2)",
-            gravity / 1000.0
-        ));
+        messages.push(message);
     }
 
     if accel != 0.0 && noise > accel * NOISE_WARNING_SHARE {

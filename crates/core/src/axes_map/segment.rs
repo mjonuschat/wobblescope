@@ -73,6 +73,10 @@ pub(crate) struct SegmentResult {
 ///
 /// # Errors
 /// `MismatchedColumns`, `NonFiniteSample`, `InvalidTimestamps` or `TooFewSamples`.
+fn mean_noise_level(accel: &[Vec<f64>; 3], rate: f64) -> f64 {
+    accel.iter().map(|a| noise_level(a, rate)).sum::<f64>() / 3.0
+}
+
 pub(crate) fn process_segment(
     samples: &RawSamples,
     inverse: Option<&[[f64; 3]; 3]>,
@@ -86,8 +90,7 @@ pub(crate) fn process_segment(
 
     let (medians, gravity) = remove_gravity(&mut accel);
 
-    let noise_level = accel.iter().map(|a| noise_level(a, rate)).sum::<f64>() / 3.0;
-
+    let noise_level = mean_noise_level(&accel, rate);
     let velocity = segment_velocity(&accel, time, rate, method);
 
     let DirectionMetrics {
@@ -96,11 +99,8 @@ pub(crate) fn process_segment(
         direction_vector,
         angle_error,
         confidence,
-        primary,
-    } = direction_metrics(&velocity);
-
-    let peak_time_s = peak_time(&velocity[primary], peaks[primary], time);
-
+        peak_time_s,
+    } = direction_metrics(&velocity, time);
     let curves = segment_curves(time, &velocity);
 
     Ok(SegmentResult {
@@ -186,7 +186,7 @@ struct DirectionMetrics {
     direction_vector: [f64; 3],
     angle_error: f64,
     confidence: f64,
-    primary: usize,
+    peak_time_s: f64,
 }
 
 fn signed_peaks(velocity: &[Vec<f64>; 3]) -> [f64; 3] {
@@ -210,7 +210,7 @@ fn dominance_confidence(peaks: &[f64; 3]) -> f64 {
     ((dominance - 1.0) / 4.0).clamp(0.0, 1.0)
 }
 
-fn direction_metrics(velocity: &[Vec<f64>; 3]) -> DirectionMetrics {
+fn direction_metrics(velocity: &[Vec<f64>; 3], time: &[f64]) -> DirectionMetrics {
     let peaks = signed_peaks(velocity);
 
     let norm = peaks.iter().map(|p| p * p).sum::<f64>().sqrt();
@@ -241,7 +241,7 @@ fn direction_metrics(velocity: &[Vec<f64>; 3]) -> DirectionMetrics {
         direction_vector,
         angle_error,
         confidence,
-        primary,
+        peak_time_s: peak_time(&velocity[primary], peaks[primary], time),
     }
 }
 

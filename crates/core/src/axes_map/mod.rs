@@ -482,24 +482,14 @@ fn complete_outcome(
     let measured = segment_directions(segments, virtual_axis, mounting);
     let (chip_axes, quality) =
         assess_directions(&measured, virtual_axis, noise, gravity, params, method);
-    let SegmentDirections {
-        directions,
-        actual,
-        confidences,
-        angle_errors,
-        degenerate,
-    } = measured;
-
-    let (state, map) = outcome_map(directions, chip_axes, degenerate);
-
-    let (rotation, euler_deg) = outcome_rotation(state, actual, method);
-
+    let (state, map) = outcome_map(measured.directions, chip_axes, measured.degenerate);
+    let (rotation, euler_deg) = outcome_rotation(state, measured.actual, method);
     let axes = axis_matches(
         segments,
         virtual_axis,
-        directions,
-        confidences,
-        angle_errors,
+        measured.directions,
+        measured.confidences,
+        measured.angle_errors,
         chip_axes,
     );
 
@@ -521,6 +511,26 @@ struct SegmentDirections {
     degenerate: bool,
 }
 
+/// Whether a bed chip is mirrored, judged only once the three axes are distinct.
+fn is_mirrored_bed(
+    chip_axes: &[usize; 3],
+    actual: &[[f64; 3]; 3],
+    virtual_axis: Option<usize>,
+    method: segment::Method,
+) -> bool {
+    let distinct = chip_axes[0] != chip_axes[1]
+        && chip_axes[0] != chip_axes[2]
+        && chip_axes[1] != chip_axes[2];
+    // Handedness is judged on the mounting-adjusted directions: a bed chip moves
+    // opposite to the commanded axes, so flipping all three raw directions also flips
+    // the determinant. The raw directions of a normal bed chip are therefore
+    // left-handed, and a mirrored bed chip's are right-handed.
+    method == segment::Method::Wobblescope
+        && virtual_axis.is_none()
+        && distinct
+        && orientation::is_mirrored(actual)
+}
+
 fn assess_directions(
     measured: &SegmentDirections,
     virtual_axis: Option<usize>,
@@ -537,17 +547,7 @@ fn assess_directions(
         ..
     } = *measured;
     let chip_axes: [usize; 3] = directions.map(|d| quality::dominant_index(&d));
-    let distinct = chip_axes[0] != chip_axes[1]
-        && chip_axes[0] != chip_axes[2]
-        && chip_axes[1] != chip_axes[2];
-    // Handedness is judged on the mounting-adjusted directions: a bed chip moves
-    // opposite to the commanded axes, so flipping all three raw directions also flips
-    // the determinant. The raw directions of a normal bed chip are therefore
-    // left-handed, and a mirrored bed chip's are right-handed.
-    let mirrored = method == segment::Method::Wobblescope
-        && virtual_axis.is_none()
-        && distinct
-        && orientation::is_mirrored(&actual);
+    let mirrored = is_mirrored_bed(&chip_axes, &actual, virtual_axis, method);
 
     let quality = quality::validate(
         &directions,
