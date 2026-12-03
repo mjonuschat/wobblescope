@@ -332,6 +332,37 @@ fn resolve_plan(
     if request.input_shaping {
         saved.shaper = None;
     }
+    let drive = resolve_drive(&request, settings, saved.max_velocity)?;
+    let point = request
+        .start_point
+        .or(settings.default_point)
+        .unwrap_or(position);
+    let speed = settings
+        .settings
+        .move_speed
+        .value
+        .unwrap_or(DEFAULT_TRAVEL_SPEED);
+    drive
+        .check_room(point, min, max)
+        .map_err(Refusal::Invalid)?;
+    let duration = resolve_duration(request.duration_seconds, duration_cap)?;
+    Ok(Plan {
+        drive,
+        duration,
+        point,
+        speed,
+        min,
+        max,
+        max_velocity: saved.max_velocity,
+        saved,
+    })
+}
+
+fn resolve_drive(
+    request: &HoldRequest,
+    settings: &PrinterSettings,
+    max_velocity: f64,
+) -> Result<Drive, Refusal> {
     let accel_per_hz = request
         .accel_per_hz
         .or(settings.settings.accel_per_hz.value)
@@ -347,21 +378,13 @@ fn resolve_plan(
     };
     drive.validate().map_err(Refusal::Invalid)?;
     drive
-        .check_velocity(saved.max_velocity)
+        .check_velocity(max_velocity)
         .map_err(Refusal::Invalid)?;
-    let point = request
-        .start_point
-        .or(settings.default_point)
-        .unwrap_or(position);
-    let speed = settings
-        .settings
-        .move_speed
-        .value
-        .unwrap_or(DEFAULT_TRAVEL_SPEED);
-    drive
-        .check_room(point, min, max)
-        .map_err(Refusal::Invalid)?;
-    let duration = match request.duration_seconds {
+    Ok(drive)
+}
+
+fn resolve_duration(requested: Option<f64>, duration_cap: f64) -> Result<f64, Refusal> {
+    let duration = match requested {
         None => duration_cap,
         Some(d) if d.is_finite() && d > 0.0 => d.min(duration_cap),
         Some(d) => {
@@ -370,16 +393,7 @@ fn resolve_plan(
             )));
         }
     };
-    Ok(Plan {
-        drive,
-        duration,
-        point,
-        speed,
-        min,
-        max,
-        max_velocity: saved.max_velocity,
-        saved,
-    })
+    Ok(duration)
 }
 
 /// What changes while a hold runs.
