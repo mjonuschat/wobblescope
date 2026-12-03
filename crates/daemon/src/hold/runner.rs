@@ -407,9 +407,40 @@ struct Live {
     last_state: f64,
 }
 
+fn stopping_state(live: &Live, start: Instant) -> HoldState {
+    let drive = Drive {
+        frequency: live.working,
+        ..live.target
+    };
+    HoldState {
+        phase: HoldPhase::Stopping,
+        elapsed_seconds: start.elapsed().as_secs_f64(),
+        frequency: drive.frequency,
+        axis: drive.axis,
+        acceleration: drive.acceleration(),
+        accel_limit: Drive {
+            frequency: live.accel_for,
+            ..drive
+        }
+        .acceleration(),
+    }
+}
+
 enum Sent {
     Done(Result<(), String>),
     Interrupted(EndReason),
+}
+
+impl Live {
+    /// Moves the working frequency toward the target for the time since the last ramp.
+    fn ramped(&mut self, now: f64) -> Drive {
+        self.working = ramp(self.working, self.target.frequency, now - self.last_ramp);
+        self.last_ramp = now;
+        Drive {
+            frequency: self.working,
+            ..self.target
+        }
+    }
 }
 
 impl Hold {
@@ -435,25 +466,15 @@ impl Hold {
         let reason = self
             .hold(&mut commands, &events, start, &mut applied, &mut live)
             .await;
-        let drive = Drive {
-            frequency: live.working,
-            ..live.target
-        };
-        let _ = events.send(HoldEvent::State(HoldState {
-            phase: HoldPhase::Stopping,
-            elapsed_seconds: start.elapsed().as_secs_f64(),
-            frequency: drive.frequency,
-            axis: drive.axis,
-            acceleration: drive.acceleration(),
-            accel_limit: Drive {
-                frequency: live.accel_for,
-                ..drive
-            }
-            .acceleration(),
-        }));
-        let restore = if !applied {
+        let _ = events.send(HoldEvent::State(stopping_state(&live, start)));
+        let restore = self.restore_after(applied, &reason).await;
+        HoldEnded { reason, restore }
+    }
+
+    async fn restore_after(&self, applied: bool, reason: &EndReason) -> Restore {
+        if !applied {
             Restore::Done
-        } else if reason == EndReason::EmergencyStop {
+        } else if *reason == EndReason::EmergencyStop {
             Restore::NotNeeded
         } else {
             match self
@@ -463,8 +484,7 @@ impl Hold {
                 Ok(()) => Restore::Done,
                 Err(e) => Restore::failed(&self.plan.saved, &e),
             }
-        };
-        HoldEnded { reason, restore }
+        }
     }
 
     async fn call(&self, script: &str, timeout: Duration) -> Result<(), String> {
@@ -918,12 +938,7 @@ impl Hold {
             if self.permit.stop_requested() {
                 return EndReason::EmergencyStop;
             }
-            live.working = ramp(live.working, live.target.frequency, now - live.last_ramp);
-            live.last_ramp = now;
-            let drive = Drive {
-                frequency: live.working,
-                ..live.target
-            };
+            let drive = live.ramped(now);
             Self::publish_hold_state(events, live, drive, now);
             let pairs = pairs_for(self.timings.piece_seconds, drive.frequency);
             let duration = piece_duration(pairs, drive.frequency);
