@@ -179,6 +179,25 @@ impl Drop for Subscriptions {
     }
 }
 
+async fn send_hello(
+    moonraker: &Moonraker,
+    settings: &crate::config::Settings,
+    limits: &StreamLimits,
+    outbox: &Outbox,
+) {
+    let printing = match moonraker.control() {
+        Some(control) => tokio::time::timeout(PRINT_STATE_TIMEOUT, read_printer_state(&control))
+            .await
+            .is_ok_and(|read| read.is_ok_and(|state| state.printing().is_some())),
+        None => false,
+    };
+    outbox.push(Entry::Reliable(ServerMessage::Hello {
+        printing,
+        defaults: StreamDefaults::for_state(settings, printing),
+        limits: limits.clone(),
+    }));
+}
+
 async fn serve(mut socket: WebSocket, state: ApiState) {
     let settings = state.settings.clone();
     let timings = state.capture.stream_timings;
@@ -189,17 +208,7 @@ async fn serve(mut socket: WebSocket, state: ApiState) {
     let mut subscriptions = Subscriptions::default();
     let mut console = moonraker.gcode_lines();
 
-    let printing = match moonraker.control() {
-        Some(control) => tokio::time::timeout(PRINT_STATE_TIMEOUT, read_printer_state(&control))
-            .await
-            .is_ok_and(|read| read.is_ok_and(|state| state.printing().is_some())),
-        None => false,
-    };
-    outbox.push(Entry::Reliable(ServerMessage::Hello {
-        printing,
-        defaults: StreamDefaults::for_state(&settings, printing),
-        limits: limits.clone(),
-    }));
+    send_hello(&moonraker, &settings, &limits, &outbox).await;
 
     let mut last_heard = tokio::time::Instant::now();
     let mut pings =
