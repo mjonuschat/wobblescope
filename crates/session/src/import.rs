@@ -143,6 +143,39 @@ pub fn build_klipper_group(
     if files.is_empty() {
         return Err(SessionError::ImportNoFiles);
     }
+    let (source, notes) = group_source(&files);
+    let mut group = GroupBuilder::default();
+    for file in files {
+        group.add(file)?;
+    }
+
+    let meta = SessionMeta {
+        format_version: FORMAT_VERSION,
+        id: request.id.clone(),
+        created_at: request.created_at.clone(),
+        source,
+        time_domain: TimeDomain::KlipperPrintTime,
+        axes_map_run: None,
+        vibrations_run: None,
+        mode: None,
+        settings: None,
+        printer: None,
+        outcome: Outcome::Complete,
+        notes,
+        probe_points: group.points,
+        chips: group.chips,
+        segments: group.segments,
+    };
+    meta.validate()?;
+    Ok(ImportedGroup {
+        meta,
+        samples: group.stored,
+        sample_count: group.sample_count,
+    })
+}
+
+/// The source record of a group of files, and the notes its missing probe points call for.
+fn group_source(files: &[ImportFile]) -> (Source, Vec<String>) {
     let names: Vec<String> = files.iter().filter_map(|f| f.file_name.clone()).collect();
     let single_name = if files.len() == 1 {
         names.first().cloned()
@@ -153,59 +186,110 @@ pub fn build_klipper_group(
     if files.iter().any(|f| f.point.is_none()) {
         notes.push("The probe point is unknown: Klipper's raw CSV does not record it.".to_owned());
     }
+    let source = Source::CsvImport {
+        original_file_name: single_name,
+        original_file_names: names,
+    };
+    (source, notes)
+}
 
-    let mut chips: Vec<ChipMeta> = Vec::new();
-    let mut points: Vec<ProbePoint> = Vec::new();
-    let mut segments: Vec<SegmentMeta> = Vec::new();
-    // Time range of each file per segment, parallel to `segments[..].files`.
-    let mut ranges: Vec<Vec<(f64, f64)>> = Vec::new();
-    let mut stored = HashMap::new();
-    let mut sample_count = 0u64;
+/// The chips, probe points and segments found so far, in order of first appearance.
+#[derive(Default)]
+struct GroupBuilder {
+    chips: Vec<ChipMeta>,
+    points: Vec<ProbePoint>,
+    segments: Vec<SegmentMeta>,
+    /// Time range of each file per segment, parallel to `segments[..].files`.
+    ranges: Vec<Vec<(f64, f64)>>,
+    stored: HashMap<String, RawSamples>,
+    sample_count: u64,
+}
 
-    for file in files {
-        let chip = match chips.iter().position(|c| c.name == file.chip_name) {
-            Some(i) => i,
-            None => {
-                chips.push(ChipMeta {
-                    name: file.chip_name.clone(),
-                    chip_type: None,
-                    nominal_rate_hz: None,
-                    observed_rate_hz: median_rate(&file.samples.t),
-                    axes_map: None,
-                    mounting: None,
-                    health: Health::Ok,
-                    health_notes: Vec::new(),
-                });
-                chips.len() - 1
-            }
-        };
-        let point = match points.iter().position(|p| p.position == file.point) {
-            Some(i) => i,
-            None => {
-                points.push(ProbePoint {
-                    position: file.point,
-                });
-                points.len() - 1
-            }
-        };
-        let segment = match segments
+impl GroupBuilder {
+    fn chip_index(&mut self, file: &ImportFile) -> usize {
+        if let Some(i) = self.chips.iter().position(|c| c.name == file.chip_name) {
+            return i;
+        }
+        self.chips.push(ChipMeta {
+            name: file.chip_name.clone(),
+            chip_type: None,
+            nominal_rate_hz: None,
+            observed_rate_hz: median_rate(&file.samples.t),
+            axes_map: None,
+            mounting: None,
+            health: Health::Ok,
+            health_notes: Vec::new(),
+        });
+        self.chips.len() - 1
+    }
+
+    fn point_index(&mut self, file: &ImportFile) -> usize {
+        if let Some(i) = self.points.iter().position(|p| p.position == file.point) {
+            return i;
+        }
+        self.points.push(ProbePoint {
+            position: file.point,
+        });
+        self.points.len() - 1
+    }
+
+    fn segment_index(&mut self, file: &ImportFile, point: usize) -> usize {
+        let found = self
+            .segments
             .iter()
-            .position(|s| s.axis == file.axis.into() && s.point == point as u32)
-        {
-            Some(i) => i,
-            None => {
-                segments.push(SegmentMeta {
-                    axis: file.axis.into(),
-                    point: point as u32,
-                    window: None,
-                    files: Vec::new(),
-                    steps: vec![],
+            .position(|s| s.axis == file.axis.into() && s.point == point as u32);
+        if let Some(i) = found {
+            return i;
+        }
+        self.segments.push(SegmentMeta {
+            axis: file.axis.into(),
+            point: point as u32,
+            window: None,
+            files: Vec::new(),
+            steps: vec![],
+        });
+        self.ranges.push(Vec::new());
+        self.segments.len() - 1
+    }
+
+    /// Fails when another chip's file in `segment` covers a time range disjoint from `range`.
+    fn check_same_run(
+        &self,
+        segment: usize,
+        range: (f64, f64),
+        file: &ImportFile,
+    ) -> Result<(), SessionError> {
+        let others = self.segments[segment]
+            .files
+            .iter()
+            .zip(&self.ranges[segment]);
+        for (other, other_range) in others {
+            if range.0 > other_range.1 || other_range.0 > range.1 {
+                return Err(SessionError::ImportNotSameRun {
+                    chip_a: self.chips[other.chip as usize].name.clone(),
+                    chip_b: file.chip_name.clone(),
+                    axis: file.axis,
                 });
-                ranges.push(Vec::new());
-                segments.len() - 1
             }
-        };
-        if segments[segment]
+        }
+        Ok(())
+    }
+
+    fn note_chip_health(&mut self, chip: usize, segment: usize, health: Health, notes: &[String]) {
+        let chip = &mut self.chips[chip];
+        chip.health = chip.health.worse(health);
+        chip.health_notes.extend(
+            notes
+                .iter()
+                .map(|n| format!("segment {}: {n}", segment + 1)),
+        );
+    }
+
+    fn add(&mut self, file: ImportFile) -> Result<(), SessionError> {
+        let chip = self.chip_index(&file);
+        let point = self.point_index(&file);
+        let segment = self.segment_index(&file, point);
+        if self.segments[segment]
             .files
             .iter()
             .any(|f| f.chip as usize == chip)
@@ -221,26 +305,13 @@ pub fn build_klipper_group(
             return Err(SessionError::CsvTooShort { found: 0 });
         };
         let range = (first, last);
-        for (other, other_range) in segments[segment].files.iter().zip(&ranges[segment]) {
-            if range.0 > other_range.1 || other_range.0 > range.1 {
-                return Err(SessionError::ImportNotSameRun {
-                    chip_a: chips[other.chip as usize].name.clone(),
-                    chip_b: file.chip_name,
-                    axis: file.axis,
-                });
-            }
-        }
+        self.check_same_run(segment, range, &file)?;
         let sample_file = sample_file_name(chip, segment);
         let mut health_notes = long_gaps(&file.samples.t, None);
         health_notes.extend(value_problems(&file.samples));
         let health = Health::judged(!health_notes.is_empty());
-        chips[chip].health = chips[chip].health.worse(health);
-        chips[chip].health_notes.extend(
-            health_notes
-                .iter()
-                .map(|n| format!("segment {}: {n}", segment + 1)),
-        );
-        segments[segment].files.push(SegmentFile {
+        self.note_chip_health(chip, segment, health, &health_notes);
+        self.segments[segment].files.push(SegmentFile {
             chip: chip as u32,
             sample_file: sample_file.clone(),
             sample_count: n as u32,
@@ -248,37 +319,11 @@ pub fn build_klipper_group(
             health: Some(health),
             health_notes,
         });
-        ranges[segment].push(range);
-        sample_count += n as u64;
-        stored.insert(sample_file, file.samples);
+        self.ranges[segment].push(range);
+        self.sample_count += n as u64;
+        self.stored.insert(sample_file, file.samples);
+        Ok(())
     }
-
-    let meta = SessionMeta {
-        format_version: FORMAT_VERSION,
-        id: request.id.clone(),
-        created_at: request.created_at.clone(),
-        source: Source::CsvImport {
-            original_file_name: single_name,
-            original_file_names: names,
-        },
-        time_domain: TimeDomain::KlipperPrintTime,
-        axes_map_run: None,
-        vibrations_run: None,
-        mode: None,
-        settings: None,
-        printer: None,
-        outcome: Outcome::Complete,
-        notes,
-        probe_points: points,
-        chips,
-        segments,
-    };
-    meta.validate()?;
-    Ok(ImportedGroup {
-        meta,
-        samples: stored,
-        sample_count,
-    })
 }
 
 fn row_error(line: usize, reason: impl Into<String>) -> SessionError {
@@ -286,6 +331,37 @@ fn row_error(line: usize, reason: impl Into<String>) -> SessionError {
         line,
         reason: reason.into(),
     }
+}
+
+/// Whether a CSV line carries no data: it is blank or a `#` comment.
+fn is_skipped_line(row: &str) -> bool {
+    row.is_empty() || row.starts_with('#')
+}
+
+/// The four numbers of one trimmed data row.
+fn parse_row(line: usize, row: &str) -> Result<[f64; 4], SessionError> {
+    let fields: Vec<&str> = row.split(',').collect();
+    if fields.len() != 4 {
+        return Err(row_error(
+            line,
+            format!("expected 4 fields, found {}", fields.len()),
+        ));
+    }
+    let mut v = [0.0f64; 4];
+    for (slot, field) in v.iter_mut().zip(&fields) {
+        let field = field.trim_ascii();
+        if field.is_empty() {
+            return Err(row_error(line, "empty field"));
+        }
+        let x: f64 = field
+            .parse()
+            .map_err(|_| row_error(line, format!("{field:?} is not a number")))?;
+        if !x.is_finite() {
+            return Err(row_error(line, format!("{field:?} is not finite")));
+        }
+        *slot = x;
+    }
+    Ok(v)
 }
 
 /// Parses a Klipper raw CSV into samples, with each vector sized to the number of data lines.
@@ -298,13 +374,7 @@ fn row_error(line: usize, reason: impl Into<String>) -> SessionError {
 /// fewer than two samples, or [`SessionError::TooManySamples`].
 pub fn parse_klipper_csv(text: &str) -> Result<RawSamples, SessionError> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let count = text
-        .lines()
-        .filter(|l| {
-            let l = l.trim();
-            !l.is_empty() && !l.starts_with('#')
-        })
-        .count();
+    let count = text.lines().filter(|l| !is_skipped_line(l.trim())).count();
     let mut s = RawSamples {
         t: Vec::with_capacity(count),
         x: Vec::with_capacity(count),
@@ -312,37 +382,16 @@ pub fn parse_klipper_csv(text: &str) -> Result<RawSamples, SessionError> {
         z: Vec::with_capacity(count),
     };
     for (i, raw) in text.lines().enumerate() {
-        let line = i + 1;
         let row = raw.trim();
-        if row.is_empty() || row.starts_with('#') {
+        if is_skipped_line(row) {
             continue;
         }
-        let fields: Vec<&str> = row.split(',').collect();
-        if fields.len() != 4 {
-            return Err(row_error(
-                line,
-                format!("expected 4 fields, found {}", fields.len()),
-            ));
-        }
-        let mut v = [0.0f64; 4];
-        for (slot, field) in v.iter_mut().zip(&fields) {
-            let field = field.trim_ascii();
-            if field.is_empty() {
-                return Err(row_error(line, "empty field"));
-            }
-            let x: f64 = field
-                .parse()
-                .map_err(|_| row_error(line, format!("{field:?} is not a number")))?;
-            if !x.is_finite() {
-                return Err(row_error(line, format!("{field:?} is not finite")));
-            }
-            *slot = x;
-        }
+        let v = parse_row(i + 1, row)?;
         if s.t
             .last()
             .is_some_and(|&prev| !strictly_increasing(&[prev, v[0]]))
         {
-            return Err(row_error(line, "timestamp does not increase"));
+            return Err(row_error(i + 1, "timestamp does not increase"));
         }
         if s.len() == MAX_SAMPLES {
             return Err(SessionError::TooManySamples {
