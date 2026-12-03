@@ -521,6 +521,32 @@ fn stream_settings(
         key,
         reason,
     };
+    let stream = read_stream_values(raw, defaults, path)?;
+    if stream.max_rate < stream.idle.max(stream.printing) {
+        return Err(invalid(
+            "stream_max_updates_per_second",
+            "must be at least the idle and printing update rates",
+        ));
+    }
+    if stream.max_hz < stream.default_hz {
+        return Err(invalid(
+            "stream_max_hz",
+            "must be at least stream_default_max_hz",
+        ));
+    }
+    Ok(stream)
+}
+
+fn read_stream_values(
+    raw: &RawConfig,
+    defaults: &Settings,
+    path: &Path,
+) -> Result<StreamSettings, ConfigError> {
+    let invalid = |key, reason| ConfigError::Invalid {
+        path: path.to_owned(),
+        key,
+        reason,
+    };
     let stream_idle = rate(
         raw.stream_idle_updates_per_second,
         defaults.stream_idle_updates_per_second,
@@ -550,18 +576,6 @@ fn stream_settings(
         "must be at least 1",
     )
     .map_err(|reason| invalid("stream_max_hz", reason))?;
-    if stream_max_rate < stream_idle.max(stream_printing) {
-        return Err(invalid(
-            "stream_max_updates_per_second",
-            "must be at least the idle and printing update rates",
-        ));
-    }
-    if stream_max_hz < stream_default_hz {
-        return Err(invalid(
-            "stream_max_hz",
-            "must be at least stream_default_max_hz",
-        ));
-    }
     Ok(StreamSettings {
         idle: stream_idle,
         printing: stream_printing,
