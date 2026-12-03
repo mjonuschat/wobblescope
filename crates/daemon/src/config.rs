@@ -431,6 +431,32 @@ pub fn load(path: Option<&Path>) -> Result<Settings, ConfigError> {
     settings_from_raw(raw, path)
 }
 
+/// The Moonraker address and what to trust on it, checked against each other.
+fn moonraker_connection(
+    raw: &RawConfig,
+    default_url: Uri,
+    path: &Path,
+) -> Result<(Uri, TlsOptions), ConfigError> {
+    let url = match &raw.moonraker_url {
+        Some(text) => moonraker_url(text).map_err(|reason| ConfigError::Invalid {
+            path: path.to_owned(),
+            key: "moonraker_url",
+            reason,
+        })?,
+        None => default_url,
+    };
+    let tls = TlsOptions {
+        ca_file: raw.moonraker_ca_file.clone(),
+        insecure_skip_verify: raw.moonraker_insecure_skip_verify.unwrap_or(false),
+    };
+    validate_tls(&tls, &url, path)?;
+    Ok((url, tls))
+}
+
+fn mib_or(mib: Option<u64>, default: u64) -> u64 {
+    mib.map_or(default, |m| m.saturating_mul(MIB))
+}
+
 fn settings_from_raw(raw: RawConfig, path: &Path) -> Result<Settings, ConfigError> {
     let invalid = |key, reason| ConfigError::Invalid {
         path: path.to_owned(),
@@ -445,15 +471,7 @@ fn settings_from_raw(raw: RawConfig, path: &Path) -> Result<Settings, ConfigErro
     }
     let (listen, trusted_proxies, allowed_hosts) = network_settings(&raw, path)?;
     validate_commands(&raw, path)?;
-    let moonraker_url = match raw.moonraker_url {
-        Some(text) => moonraker_url(&text).map_err(|reason| invalid("moonraker_url", reason))?,
-        None => defaults.moonraker_url,
-    };
-    let moonraker_tls = TlsOptions {
-        ca_file: raw.moonraker_ca_file,
-        insecure_skip_verify: raw.moonraker_insecure_skip_verify.unwrap_or(false),
-    };
-    validate_tls(&moonraker_tls, &moonraker_url, path)?;
+    let (moonraker_url, moonraker_tls) = moonraker_connection(&raw, defaults.moonraker_url, path)?;
     Ok(Settings {
         listen,
         trusted_proxies,
@@ -474,14 +492,11 @@ fn settings_from_raw(raw: RawConfig, path: &Path) -> Result<Settings, ConfigErro
         stream_default_max_hz: stream.default_hz,
         stream_max_hz: stream.max_hz,
         storage_dir: raw.storage_dir,
-        retention_cap_bytes: raw
-            .retention_cap_mib
-            .map_or(defaults.retention_cap_bytes, |m| m.saturating_mul(MIB)),
-        free_space_headroom_bytes: raw
-            .free_space_headroom_mib
-            .map_or(defaults.free_space_headroom_bytes, |m| {
-                m.saturating_mul(MIB)
-            }),
+        retention_cap_bytes: mib_or(raw.retention_cap_mib, defaults.retention_cap_bytes),
+        free_space_headroom_bytes: mib_or(
+            raw.free_space_headroom_mib,
+            defaults.free_space_headroom_bytes,
+        ),
     })
 }
 
