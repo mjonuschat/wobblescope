@@ -78,26 +78,8 @@ pub(crate) fn process_segment(
     inverse: Option<&[[f64; 3]; 3]>,
     method: Method,
 ) -> Result<SegmentResult, CoreError> {
+    validate_segment(samples)?;
     let n = samples.t.len();
-    if samples.x.len() != n || samples.y.len() != n || samples.z.len() != n {
-        return Err(CoreError::MismatchedColumns);
-    }
-    if [&samples.x, &samples.y, &samples.z]
-        .iter()
-        .any(|c| c.iter().any(|v| !v.is_finite()))
-    {
-        return Err(CoreError::NonFiniteSample);
-    }
-    if !strictly_increasing(&samples.t) {
-        return Err(CoreError::InvalidTimestamps);
-    }
-    if n < MIN_SAMPLES {
-        return Err(CoreError::TooFewSamples {
-            have: n,
-            need: MIN_SAMPLES,
-        });
-    }
-
     let time = &samples.t;
     let mut accel = [samples.x.clone(), samples.y.clone(), samples.z.clone()];
     if let Some(m) = inverse {
@@ -173,20 +155,7 @@ pub(crate) fn process_segment(
     };
     let confidence = ((dominance - 1.0) / 4.0).clamp(0.0, 1.0);
 
-    // First occurrence of the extreme, like numpy's argmax/argmin.
-    let matched = &velocity[primary];
-    let mut peak_index = 0;
-    for (i, v) in matched.iter().enumerate() {
-        let better = if peaks[primary] > 0.0 {
-            *v > matched[peak_index]
-        } else {
-            *v < matched[peak_index]
-        };
-        if better {
-            peak_index = i;
-        }
-    }
-    let peak_time_s = time[peak_index] - time[0];
+    let peak_time_s = peak_time(&velocity[primary], peaks[primary], time);
 
     let step = n.div_ceil(MAX_CURVE_POINTS);
     let curves = SegmentCurves {
@@ -206,6 +175,46 @@ pub(crate) fn process_segment(
         peak_time_s,
         curves,
     })
+}
+
+fn peak_time(matched: &[f64], peak: f64, time: &[f64]) -> f64 {
+    // First occurrence of the extreme, like numpy's argmax/argmin.
+    let mut peak_index = 0;
+    for (i, v) in matched.iter().enumerate() {
+        let better = if peak > 0.0 {
+            *v > matched[peak_index]
+        } else {
+            *v < matched[peak_index]
+        };
+        if better {
+            peak_index = i;
+        }
+    }
+    time[peak_index] - time[0]
+}
+
+fn validate_segment(samples: &RawSamples) -> Result<(), CoreError> {
+    let n = samples.t.len();
+    if samples.x.len() != n || samples.y.len() != n || samples.z.len() != n {
+        return Err(CoreError::MismatchedColumns);
+    }
+    if [&samples.x, &samples.y, &samples.z]
+        .iter()
+        .any(|c| c.iter().any(|v| !v.is_finite()))
+    {
+        return Err(CoreError::NonFiniteSample);
+    }
+    if !strictly_increasing(&samples.t) {
+        return Err(CoreError::InvalidTimestamps);
+    }
+    if n < MIN_SAMPLES {
+        return Err(CoreError::TooFewSamples {
+            have: n,
+            need: MIN_SAMPLES,
+        });
+    }
+
+    Ok(())
 }
 
 /// `numpy.median`: the mean of the two middle values for an even count.
