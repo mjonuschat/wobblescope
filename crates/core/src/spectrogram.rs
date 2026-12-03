@@ -51,6 +51,34 @@ pub fn percentile(values: &[f64], percent: f64) -> Option<f64> {
 /// non-finite samples), [`CoreError::TooFewSamples`] for a recording shorter than one segment and
 /// [`CoreError::FlatSignal`] for one with no power at all.
 pub fn spectrogram(samples: &RawSamples, max_freq: f64) -> Result<Spectrogram, CoreError> {
+    let (fs, nperseg) = spectrogram_window(samples)?;
+    let (matrix, step, bins) = spectrogram_matrix(samples, fs, nperseg);
+    let (floor, max) = colour_limits(&matrix)?;
+    let width = 1.0 / (nperseg as f64 * (1.0 / fs));
+    let freq_bins: Vec<f64> = (0..bins)
+        .map(|k| k as f64 * width)
+        .take_while(|f| *f <= max_freq)
+        .collect();
+    let times = (0..matrix.len())
+        .map(|i| (i * step) as f64 / fs + nperseg as f64 / (2.0 * fs))
+        .collect();
+    let power = matrix
+        .into_iter()
+        .map(|mut row| {
+            row.truncate(freq_bins.len());
+            row
+        })
+        .collect();
+    Ok(Spectrogram {
+        freq_bins,
+        times,
+        power,
+        floor,
+        max,
+    })
+}
+
+fn spectrogram_window(samples: &RawSamples) -> Result<(f64, usize), CoreError> {
     let n = samples.t.len();
     if [&samples.x, &samples.y, &samples.z]
         .iter()
@@ -84,6 +112,15 @@ pub fn spectrogram(samples: &RawSamples, max_freq: f64) -> Result<Spectrogram, C
             need: nperseg,
         });
     }
+    Ok((fs, nperseg))
+}
+
+fn spectrogram_matrix(
+    samples: &RawSamples,
+    fs: f64,
+    nperseg: usize,
+) -> (Vec<Vec<f64>>, usize, usize) {
+    let n = samples.t.len();
     let step = nperseg - nperseg / 2;
     let segments = 1 + (n - nperseg) / step;
     let bins = nperseg / 2 + 1;
@@ -118,6 +155,10 @@ pub fn spectrogram(samples: &RawSamples, max_freq: f64) -> Result<Spectrogram, C
         matrix.push(row);
     }
 
+    (matrix, step, bins)
+}
+
+fn colour_limits(matrix: &[Vec<f64>]) -> Result<(f64, f64), CoreError> {
     let all: Vec<f64> = matrix.iter().flatten().copied().collect();
     let max = all.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     if max.is_nan() || max <= 0.0 {
@@ -132,28 +173,7 @@ pub fn spectrogram(samples: &RawSamples, max_freq: f64) -> Result<Spectrogram, C
             .filter(|v| *v > 0.0)
             .fold(f64::INFINITY, f64::min);
     }
-    let width = 1.0 / (nperseg as f64 * (1.0 / fs));
-    let freq_bins: Vec<f64> = (0..bins)
-        .map(|k| k as f64 * width)
-        .take_while(|f| *f <= max_freq)
-        .collect();
-    let times = (0..segments)
-        .map(|i| (i * step) as f64 / fs + nperseg as f64 / (2.0 * fs))
-        .collect();
-    let power = matrix
-        .into_iter()
-        .map(|mut row| {
-            row.truncate(freq_bins.len());
-            row
-        })
-        .collect();
-    Ok(Spectrogram {
-        freq_bins,
-        times,
-        power,
-        floor,
-        max,
-    })
+    Ok((floor, max))
 }
 
 /// The spectrogram of one dataset. Its samples are cut to its time window, as `analyze` cuts them.
