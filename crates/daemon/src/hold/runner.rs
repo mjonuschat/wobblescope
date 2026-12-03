@@ -764,12 +764,36 @@ impl Hold {
             return reason;
         }
 
+        let buffer = match self.measure_buffer(commands, events, start, live).await {
+            Ok(buffer) => buffer,
+            Err(reason) => return reason,
+        };
+        self.run_hold(commands, events, start, live, buffer).await
+    }
+
+    async fn measure_buffer(
+        &self,
+        commands: &mut UnboundedReceiver<Command>,
+        events: &UnboundedSender<HoldEvent>,
+        start: Instant,
+        live: &mut Live,
+    ) -> Result<f64, EndReason> {
+        let plan = &self.plan;
+        macro_rules! try_send {
+            ($script:expr) => {
+                match self.send($script, commands, live, events).await {
+                    Sent::Done(Ok(())) => {}
+                    Sent::Done(Err(message)) => return Err(EndReason::Failed { message }),
+                    Sent::Interrupted(reason) => return Err(reason),
+                }
+            };
+        }
         // Klipper starts motion on an idle toolhead after its own buffer. Measure it with a
         // move of 0.01 mm that returns to its start, then read Klipper's print time after the
         // lookahead queue has flushed.
         let (_, estimated0, mid0) = match self.print_times(start).await {
             Ok(v) => v,
-            Err(message) => return EndReason::Failed { message },
+            Err(message) => return Err(EndReason::Failed { message }),
         };
         let off = estimated0 - mid0;
         let t_cal = start.elapsed().as_secs_f64();
@@ -777,16 +801,39 @@ impl Hold {
             "; start buffer\nG91\nG1 X{CALIBRATION_MM:.4} F600\nG1 X-{CALIBRATION_MM:.4} F600"
         ));
         if let Some(reason) = self.pause(CALIBRATION_WAIT, commands, live, events).await {
-            return reason;
+            return Err(reason);
         }
         let (print_time, ..) = match self.print_times(start).await {
             Ok(v) => v,
-            Err(message) => return EndReason::Failed { message },
+            Err(message) => return Err(EndReason::Failed { message }),
         };
         let cal_duration = 4.0 * (CALIBRATION_MM / plan.drive.acceleration()).sqrt();
         let buffer = (print_time - (t_cal + off) - cal_duration).clamp(0.0, 2.0);
 
-        self.run_hold(commands, events, start, live, buffer).await
+        Ok(buffer)
+    }
+
+    fn publish_hold_state(
+        events: &UnboundedSender<HoldEvent>,
+        live: &mut Live,
+        drive: Drive,
+        now: f64,
+    ) {
+        if now - live.last_state >= STATE_INTERVAL {
+            live.last_state = now;
+            let _ = events.send(HoldEvent::State(HoldState {
+                phase: HoldPhase::Holding,
+                elapsed_seconds: now,
+                frequency: drive.frequency,
+                axis: drive.axis,
+                acceleration: drive.acceleration(),
+                accel_limit: Drive {
+                    frequency: live.accel_for,
+                    ..drive
+                }
+                .acceleration(),
+            }));
+        }
     }
 
     async fn run_hold(
@@ -823,21 +870,7 @@ impl Hold {
                 frequency: live.working,
                 ..live.target
             };
-            if now - live.last_state >= STATE_INTERVAL {
-                live.last_state = now;
-                let _ = events.send(HoldEvent::State(HoldState {
-                    phase: HoldPhase::Holding,
-                    elapsed_seconds: now,
-                    frequency: drive.frequency,
-                    axis: drive.axis,
-                    acceleration: drive.acceleration(),
-                    accel_limit: Drive {
-                        frequency: live.accel_for,
-                        ..drive
-                    }
-                    .acceleration(),
-                }));
-            }
+            Self::publish_hold_state(events, live, drive, now);
             let pairs = pairs_for(self.timings.piece_seconds, drive.frequency);
             let duration = piece_duration(pairs, drive.frequency);
             let due = pacer.next_send_time(now, duration);
