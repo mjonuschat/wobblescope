@@ -6,7 +6,10 @@
 //! The result is the raw PSD of each segment. It is not divided by frequency and has no
 //! low-frequency suppression, unlike the normalised PSD of the shaper graph.
 
-use realfft::RealFftPlanner;
+use std::sync::Arc;
+
+use realfft::num_complex::Complex;
+use realfft::{RealFftPlanner, RealToComplex};
 use serde::{Deserialize, Serialize};
 
 use crate::eligibility::DatasetInput;
@@ -115,6 +118,51 @@ fn spectrogram_window(samples: &RawSamples) -> Result<(f64, usize), CoreError> {
     Ok((fs, nperseg))
 }
 
+/// The windowed FFT of one segment, with its buffers kept between calls.
+struct SegmentTransform {
+    fft: Arc<dyn RealToComplex<f64>>,
+    window: Vec<f64>,
+    scale: f64,
+    input: Vec<f64>,
+    output: Vec<Complex<f64>>,
+    scratch: Vec<Complex<f64>>,
+}
+
+impl SegmentTransform {
+    fn new(nperseg: usize, fs: f64) -> Self {
+        let window = kaiser(nperseg, 6.0);
+        let scale = 1.0 / (fs * window.iter().map(|w| w * w).sum::<f64>());
+        let fft = RealFftPlanner::<f64>::new().plan_fft_forward(nperseg);
+        Self {
+            input: fft.make_input_vec(),
+            output: fft.make_output_vec(),
+            scratch: fft.make_scratch_vec(),
+            fft,
+            window,
+            scale,
+        }
+    }
+
+    /// Adds the one-sided power of the mean-removed `segment` to `row`.
+    fn add_power(&mut self, segment: &[f64], row: &mut [f64]) {
+        let mean = segment.iter().sum::<f64>() / segment.len() as f64;
+        for (k, v) in self.input.iter_mut().enumerate() {
+            *v = self.window[k] * (segment[k] - mean);
+        }
+        self.fft
+            .process_with_scratch(&mut self.input, &mut self.output, &mut self.scratch)
+            .expect("buffers are sized by the planner");
+        let last = row.len() - 1;
+        for (k, c) in self.output.iter().enumerate() {
+            let mut power = c.norm_sqr() * self.scale;
+            if k != 0 && k != last {
+                power *= 2.0;
+            }
+            row[k] += power;
+        }
+    }
+}
+
 fn spectrogram_matrix(
     samples: &RawSamples,
     fs: f64,
@@ -124,33 +172,13 @@ fn spectrogram_matrix(
     let step = nperseg - nperseg / 2;
     let segments = 1 + (n - nperseg) / step;
     let bins = nperseg / 2 + 1;
-    let window = kaiser(nperseg, 6.0);
-    let scale = 1.0 / (fs * window.iter().map(|w| w * w).sum::<f64>());
-
-    let mut planner = RealFftPlanner::<f64>::new();
-    let fft = planner.plan_fft_forward(nperseg);
-    let mut input = fft.make_input_vec();
-    let mut output = fft.make_output_vec();
-    let mut scratch = fft.make_scratch_vec();
+    let mut transform = SegmentTransform::new(nperseg, fs);
 
     let mut matrix: Vec<Vec<f64>> = Vec::with_capacity(segments);
     for i in 0..segments {
         let mut row = vec![0.0; bins];
         for axis in [&samples.x, &samples.y, &samples.z] {
-            let segment = &axis[i * step..i * step + nperseg];
-            let mean = segment.iter().sum::<f64>() / nperseg as f64;
-            for (k, v) in input.iter_mut().enumerate() {
-                *v = window[k] * (segment[k] - mean);
-            }
-            fft.process_with_scratch(&mut input, &mut output, &mut scratch)
-                .expect("buffers are sized by the planner");
-            for (k, c) in output.iter().enumerate() {
-                let mut power = c.norm_sqr() * scale;
-                if k != 0 && k != bins - 1 {
-                    power *= 2.0;
-                }
-                row[k] += power;
-            }
+            transform.add_power(&axis[i * step..i * step + nperseg], &mut row);
         }
         matrix.push(row);
     }
