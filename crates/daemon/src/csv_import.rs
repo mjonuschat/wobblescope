@@ -167,6 +167,28 @@ pub fn import_group(
     };
     let base = base_id("csv", &created_at);
 
+    let parsed = parse_group_files(files)?;
+
+    let mut group = build_klipper_group(
+        &GroupRequest {
+            id: base.clone(),
+            created_at,
+        },
+        parsed,
+    )
+    .map_err(|e| ImportError::Group(e.to_string()))?;
+
+    let estimate = estimate_from_samples(group.sample_count()).unwrap_or(u64::MAX);
+    let admitted = first_free_id(&base, |id| storage.admit(id, estimate))?;
+    let Some((id, reservation)) = admitted else {
+        return Err(ImportError::NoFreeId);
+    };
+    let mut meta = group.meta.clone();
+    meta.id = id;
+    Ok(storage.store(reservation, &meta, |file| group.take(file))?)
+}
+
+fn parse_group_files(files: Vec<GroupFile>) -> Result<Vec<ImportFile>, ImportError> {
     let mut parsed = Vec::with_capacity(files.len());
     for (i, file) in files.into_iter().enumerate() {
         let GroupFile {
@@ -194,21 +216,5 @@ pub fn import_group(
         });
     }
 
-    let mut group = build_klipper_group(
-        &GroupRequest {
-            id: base.clone(),
-            created_at,
-        },
-        parsed,
-    )
-    .map_err(|e| ImportError::Group(e.to_string()))?;
-
-    let estimate = estimate_from_samples(group.sample_count()).unwrap_or(u64::MAX);
-    let admitted = first_free_id(&base, |id| storage.admit(id, estimate))?;
-    let Some((id, reservation)) = admitted else {
-        return Err(ImportError::NoFreeId);
-    };
-    let mut meta = group.meta.clone();
-    meta.id = id;
-    Ok(storage.store(reservation, &meta, |file| group.take(file))?)
+    Ok(parsed)
 }
