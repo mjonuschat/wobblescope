@@ -224,6 +224,26 @@ pub fn parse_hostname(result: &Value) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// The list of strings at `config.authorization.{key}`.
+fn string_list(
+    auth: &serde_json::Map<String, Value>,
+    key: &str,
+) -> Result<Vec<String>, Unreadable> {
+    auth.get(key)
+        .and_then(Value::as_array)
+        .and_then(|items| {
+            items
+                .iter()
+                .map(|v| v.as_str().map(str::to_owned))
+                .collect::<Option<Vec<_>>>()
+        })
+        .ok_or_else(|| {
+            Unreadable(format!(
+                "the answer has no list of strings at config.authorization.{key}"
+            ))
+        })
+}
+
 impl Policy {
     /// Builds the policy from the `result` of `server.config`, the `login_required` value from
     /// `access.info` and the printer's host name when known.
@@ -240,24 +260,9 @@ impl Policy {
             .and_then(|c| c.get("authorization"))
             .and_then(Value::as_object)
             .ok_or_else(|| Unreadable("the answer has no config.authorization".to_owned()))?;
-        let list = |key: &str| -> Result<Vec<String>, Unreadable> {
-            auth.get(key)
-                .and_then(Value::as_array)
-                .and_then(|items| {
-                    items
-                        .iter()
-                        .map(|v| v.as_str().map(str::to_owned))
-                        .collect::<Option<Vec<_>>>()
-                })
-                .ok_or_else(|| {
-                    Unreadable(format!(
-                        "the answer has no list of strings at config.authorization.{key}"
-                    ))
-                })
-        };
         let source = Source {
-            trusted_clients: list("trusted_clients")?,
-            cors_domains: list("cors_domains")?,
+            trusted_clients: string_list(auth, "trusted_clients")?,
+            cors_domains: string_list(auth, "cors_domains")?,
             hostname: hostname.map(str::to_lowercase),
             login_required,
         };

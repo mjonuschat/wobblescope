@@ -75,6 +75,28 @@ pub fn resolve_client(
             ignored_forwarded: !headers.is_empty(),
         });
     }
+    let named = named_clients(headers, proxies)?;
+    let Some(&(_, ip)) = named.first() else {
+        return Ok(Client {
+            ip: peer,
+            ignored_forwarded: false,
+        });
+    };
+    if named.iter().any(|&(_, other)| other != ip) {
+        return Err(ForwardingError::Conflict);
+    }
+    Ok(Client {
+        ip,
+        ignored_forwarded: false,
+    })
+}
+
+/// The client each present header names, by header.
+fn named_clients(
+    headers: &ForwardingHeaders<'_>,
+    proxies: &[Net],
+) -> Result<Vec<(&'static str, IpAddr)>, ForwardingError> {
+    let is_proxy = |ip: IpAddr| proxies.iter().any(|net| net.contains(ip));
     let mut named = Vec::new();
     let mut chain = |header: &'static str, entries: Vec<IpAddr>| {
         let pick = entries
@@ -94,19 +116,7 @@ pub fn resolve_client(
     if let Some(ip) = list_entries("X-Real-IP", headers.x_real_ip, false)?.last() {
         named.push(("X-Real-IP", *ip));
     }
-    let Some(&(_, ip)) = named.first() else {
-        return Ok(Client {
-            ip: peer,
-            ignored_forwarded: false,
-        });
-    };
-    if named.iter().any(|&(_, other)| other != ip) {
-        return Err(ForwardingError::Conflict);
-    }
-    Ok(Client {
-        ip,
-        ignored_forwarded: false,
-    })
+    Ok(named)
 }
 
 fn list_entries(

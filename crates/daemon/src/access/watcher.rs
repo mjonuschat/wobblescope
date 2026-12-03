@@ -239,17 +239,32 @@ pub async fn run(
             } else {
                 timings.poll_not_ready
             };
-            tokio::select! {
-                () = tokio::time::sleep(wait) => {}
-                changed = control.changed() => {
-                    if changed.is_err() {
-                        return;
-                    }
-                    break;
-                }
+            match sleep_or_change(wait, &mut control).await {
+                Wake::Elapsed => {}
+                Wake::Changed => break,
+                Wake::Gone => return,
             }
         }
         watcher.clear(&sink);
+    }
+}
+
+enum Wake {
+    Elapsed,
+    Changed,
+    Gone,
+}
+
+/// Sleeps for `wait`, ending early when the connection changes or its sender is dropped.
+async fn sleep_or_change(
+    wait: std::time::Duration,
+    control: &mut watch::Receiver<Option<Rpc>>,
+) -> Wake {
+    tokio::select! {
+        () = tokio::time::sleep(wait) => Wake::Elapsed,
+        changed = control.changed() => {
+            if changed.is_err() { Wake::Gone } else { Wake::Changed }
+        }
     }
 }
 
