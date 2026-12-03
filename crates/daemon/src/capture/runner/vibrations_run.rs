@@ -10,7 +10,7 @@ use wobblescope_session::meta::{StepMeta, TimeWindow};
 use super::{Current, Failure, Run, SWEEP_TIMEOUT_MARGIN_SECONDS, SegmentOutcome};
 use crate::capture::live::Phase;
 use crate::capture::position::{window_end, window_start_plain};
-use crate::capture::vibrations::{feed, step_script, stroke_length};
+use crate::capture::vibrations::{VibrationsPlan, feed, step_script, stroke_length};
 use crate::hold::settings::{Saved, num};
 use crate::moonraker::rpc::Rpc;
 
@@ -90,50 +90,59 @@ impl Run {
             .await?;
 
         for (index, &angle) in plan.angles.iter().enumerate() {
-            let segment = self.plan.segments[index];
-            self.angle_steps.clear();
-            self.current = Some(Current {
-                index,
-                start: None,
-                began: Instant::now(),
-            });
-            if index > 0 {
-                self.recheck().await?;
-            }
+            self.run_vibration_angle(&plan, index, angle).await?;
+        }
+        Ok(())
+    }
+
+    async fn run_vibration_angle(
+        &mut self,
+        plan: &VibrationsPlan,
+        index: usize,
+        angle: f64,
+    ) -> Result<(), Failure> {
+        let segment = self.plan.segments[index];
+        self.angle_steps.clear();
+        self.current = Some(Current {
+            index,
+            start: None,
+            began: Instant::now(),
+        });
+        if index > 0 {
+            self.recheck().await?;
+        }
+        self.check_stop()?;
+        self.check_chips_alive()?;
+        for rec in &self.recorders {
+            rec.begin_segment();
+        }
+        let query = self.r.timings.positioning.query;
+        for &speed in &plan.speeds {
             self.check_stop()?;
             self.check_chips_alive()?;
-            for rec in &self.recorders {
-                rec.begin_segment();
+            let start = window_start_plain(&self.control()?, query).await?;
+            if let Some(current) = &mut self.current {
+                current.start.get_or_insert(start);
             }
-            let query = self.r.timings.positioning.query;
-            for &speed in &plan.speeds {
-                self.check_stop()?;
-                self.check_chips_alive()?;
-                let start = window_start_plain(&self.control()?, query).await?;
-                if let Some(current) = &mut self.current {
-                    current.start.get_or_insert(start);
-                }
-                self.publish(Phase::Measuring);
-                self.run_script(step_script(&plan, angle, speed), &segment, Phase::Measuring)
-                    .await?;
-                let end = window_end(&self.control()?, query)
-                    .await
-                    .map_err(|e| Failure::certain(format!("cannot read the window end: {e}")))?;
-                self.angle_steps.push(StepMeta {
-                    speed,
-                    window: TimeWindow { start, end },
-                    stroke_mm: Some(stroke_length(&plan, speed)),
-                });
-            }
-            let (Some(first), Some(last)) = (self.angle_steps.first(), self.angle_steps.last())
-            else {
-                return Err(Failure::certain("the angle has no speed step"));
-            };
-            let (start, end) = (first.window.start, last.window.end);
-            let finished = std::mem::take(&mut self.angle_steps);
-            self.drain_and_store(&segment, start, end, finished).await?;
-            self.current = None;
+            self.publish(Phase::Measuring);
+            self.run_script(step_script(plan, angle, speed), &segment, Phase::Measuring)
+                .await?;
+            let end = window_end(&self.control()?, query)
+                .await
+                .map_err(|e| Failure::certain(format!("cannot read the window end: {e}")))?;
+            self.angle_steps.push(StepMeta {
+                speed,
+                window: TimeWindow { start, end },
+                stroke_mm: Some(stroke_length(plan, speed)),
+            });
         }
+        let (Some(first), Some(last)) = (self.angle_steps.first(), self.angle_steps.last()) else {
+            return Err(Failure::certain("the angle has no speed step"));
+        };
+        let (start, end) = (first.window.start, last.window.end);
+        let finished = std::mem::take(&mut self.angle_steps);
+        self.drain_and_store(&segment, start, end, finished).await?;
+        self.current = None;
         Ok(())
     }
 
