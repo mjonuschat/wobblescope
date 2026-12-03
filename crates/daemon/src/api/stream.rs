@@ -372,6 +372,26 @@ fn subscribe(
             limits.max_chips
         ));
     }
+    start_subscription(
+        chip,
+        known,
+        requested,
+        subscriptions,
+        moonraker,
+        limits,
+        outbox,
+    );
+}
+
+fn start_subscription(
+    chip: String,
+    known: Chip,
+    requested: (f64, f64),
+    subscriptions: &mut Subscriptions,
+    moonraker: &Moonraker,
+    limits: &StreamLimits,
+    outbox: &Arc<Outbox>,
+) {
     let index = subscriptions.take_index();
     let (settings, changes) = watch::channel(requested);
     let task = tokio::spawn(run_chip(
