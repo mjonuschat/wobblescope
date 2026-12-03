@@ -151,56 +151,7 @@ pub(crate) fn derive(grid: &Grid, kinematics: Kinematics, reference: bool) -> Vi
         speed_powers(grid)
     };
 
-    // The window and the vicinity are a width in mm/s, so the speed increment of the run only
-    // sets the resolution. Shake&Tune's counts of grid points are kept for the reference.
-    let speed_step = grid.speeds[1] - grid.speeds[0];
-    let peak_points = if reference {
-        PEAK_POINTS_AS_REFERENCE
-    } else {
-        ((PEAK_WINDOW_MM_S / speed_step).round() as usize).max(1)
-    };
-    let max_metric = curves
-        .metric
-        .iter()
-        .copied()
-        .fold(f64::NEG_INFINITY, f64::max);
-    let peaks = detect_peaks_relative(
-        &curves.metric,
-        0.05 * max_metric,
-        0.04,
-        peak_points,
-        peak_points,
-    );
-    let peak_speeds: Vec<f64> = peaks.iter().map(|i| grid.speeds[*i]).collect();
-
-    // Shake&Tune pairs each distinct peak speed with one index.
-    let mut peak_speed_indices: Vec<(f64, usize)> = Vec::new();
-    for (speed, index) in peak_speeds.iter().zip(&peaks) {
-        if !peak_speed_indices.iter().any(|(s, _)| s == speed) {
-            peak_speed_indices.push((*speed, *index));
-        }
-    }
-    let deletion_range = (PEAK_CLEARANCE_MM_S / speed_step) as usize;
-    let speed_zones = if reference {
-        low_energy_zones_as_reference(&curves.metric, GOOD_SPEEDS_THRESHOLD)
-    } else {
-        low_energy_zones(&curves.metric, GOOD_SPEEDS_THRESHOLD)
-    };
-    let good_speeds = if reference {
-        filter_and_split_zones_as_reference(
-            &grid.speeds,
-            &speed_zones,
-            &peak_speed_indices,
-            deletion_range,
-        )
-    } else {
-        filter_and_split_zones(
-            &grid.speeds,
-            &speed_zones,
-            &peak_speed_indices,
-            deletion_range,
-        )
-    };
+    let (peaks, peak_speeds, good_speeds) = speed_features(grid, &curves.metric, reference);
     let good_angles = if reference {
         low_energy_zones_as_reference(&angle_energy, GOOD_ANGLES_THRESHOLD)
     } else {
@@ -234,6 +185,54 @@ pub(crate) fn derive(grid: &Grid, kinematics: Kinematics, reference: bool) -> Vi
         above_range_share: 0.0,
         core_version: CORE_VERSION.to_string(),
     }
+}
+
+fn speed_features(
+    grid: &Grid,
+    metric: &[f64],
+    reference: bool,
+) -> (Vec<usize>, Vec<f64>, Vec<Zone>) {
+    // The window and the vicinity are a width in mm/s, so the speed increment of the run only
+    // sets the resolution. Shake&Tune's counts of grid points are kept for the reference.
+    let speed_step = grid.speeds[1] - grid.speeds[0];
+    let peak_points = if reference {
+        PEAK_POINTS_AS_REFERENCE
+    } else {
+        ((PEAK_WINDOW_MM_S / speed_step).round() as usize).max(1)
+    };
+    let max_metric = metric.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let peaks = detect_peaks_relative(metric, 0.05 * max_metric, 0.04, peak_points, peak_points);
+    let peak_speeds: Vec<f64> = peaks.iter().map(|i| grid.speeds[*i]).collect();
+
+    // Shake&Tune pairs each distinct peak speed with one index.
+    let mut peak_speed_indices: Vec<(f64, usize)> = Vec::new();
+    for (speed, index) in peak_speeds.iter().zip(&peaks) {
+        if !peak_speed_indices.iter().any(|(s, _)| s == speed) {
+            peak_speed_indices.push((*speed, *index));
+        }
+    }
+    let deletion_range = (PEAK_CLEARANCE_MM_S / speed_step) as usize;
+    let speed_zones = if reference {
+        low_energy_zones_as_reference(metric, GOOD_SPEEDS_THRESHOLD)
+    } else {
+        low_energy_zones(metric, GOOD_SPEEDS_THRESHOLD)
+    };
+    let good_speeds = if reference {
+        filter_and_split_zones_as_reference(
+            &grid.speeds,
+            &speed_zones,
+            &peak_speed_indices,
+            deletion_range,
+        )
+    } else {
+        filter_and_split_zones(
+            &grid.speeds,
+            &speed_zones,
+            &peak_speed_indices,
+            deletion_range,
+        )
+    };
+    (peaks, peak_speeds, good_speeds)
 }
 
 pub(super) fn measured_curves(energy: &EnergyByAngleSpeed) -> Vec<Measured> {
