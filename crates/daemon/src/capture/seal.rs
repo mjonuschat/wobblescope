@@ -43,23 +43,12 @@ pub(super) struct Sealing {
     pub incomplete: Vec<String>,
 }
 
-/// Writes the outcome into the metadata and seals the capture. A failure to seal is reported in
-/// the result, since the next daemon start recovers the finished segments.
-pub(super) async fn seal(
-    storage: &Storage,
-    capture: Option<Capture>,
-    sealing: Sealing,
-) -> FinishedTest {
-    let Sealing {
-        id,
-        kind: test_kind,
-        mut meta,
-        summaries,
-        reason,
-        incomplete,
-    } = sealing;
-    apply_summaries(&mut meta, &summaries);
-    let (outcome, kind) = match &reason {
+fn record_outcome(
+    meta: &mut SessionMeta,
+    reason: &Option<String>,
+    incomplete: &[String],
+) -> FinishedOutcome {
+    let (outcome, kind) = match reason {
         Some(r) => {
             meta.notes.push(r.clone());
             (
@@ -77,6 +66,26 @@ pub(super) async fn seal(
     };
     meta.notes.extend(incomplete.iter().cloned());
     meta.outcome = outcome;
+    kind
+}
+
+/// Writes the outcome into the metadata and seals the capture. A failure to seal is reported in
+/// the result, since the next daemon start recovers the finished segments.
+pub(super) async fn seal(
+    storage: &Storage,
+    capture: Option<Capture>,
+    sealing: Sealing,
+) -> FinishedTest {
+    let Sealing {
+        id,
+        kind: test_kind,
+        mut meta,
+        summaries,
+        reason,
+        incomplete,
+    } = sealing;
+    apply_summaries(&mut meta, &summaries);
+    let kind = record_outcome(&mut meta, &reason, &incomplete);
     let finished = |kind, reason: Option<String>, session: Option<String>| FinishedTest {
         id: id.clone(),
         kind: test_kind,
