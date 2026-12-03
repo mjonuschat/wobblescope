@@ -786,6 +786,27 @@ impl Hold {
         let cal_duration = 4.0 * (CALIBRATION_MM / plan.drive.acceleration()).sqrt();
         let buffer = (print_time - (t_cal + off) - cal_duration).clamp(0.0, 2.0);
 
+        self.run_hold(commands, events, start, live, buffer).await
+    }
+
+    async fn run_hold(
+        &self,
+        commands: &mut UnboundedReceiver<Command>,
+        events: &UnboundedSender<HoldEvent>,
+        start: Instant,
+        live: &mut Live,
+        buffer: f64,
+    ) -> EndReason {
+        let plan = &self.plan;
+        macro_rules! try_send {
+            ($script:expr) => {
+                match self.send($script, commands, live, events).await {
+                    Sent::Done(Ok(())) => {}
+                    Sent::Done(Err(message)) => return EndReason::Failed { message },
+                    Sent::Interrupted(reason) => return reason,
+                }
+            };
+        }
         let mut pacer = Pacer::new(buffer);
         let mut first: Option<f64> = None;
         loop {
