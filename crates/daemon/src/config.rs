@@ -562,6 +562,26 @@ fn read_stream_values(
         defaults.stream_max_updates_per_second,
     )
     .map_err(|reason| invalid("stream_max_updates_per_second", reason))?;
+    let (stream_default_hz, stream_max_hz) = read_stream_frequency_limits(raw, defaults, path)?;
+    Ok(StreamSettings {
+        idle: stream_idle,
+        printing: stream_printing,
+        max_rate: stream_max_rate,
+        default_hz: stream_default_hz,
+        max_hz: stream_max_hz,
+    })
+}
+
+fn read_stream_frequency_limits(
+    raw: &RawConfig,
+    defaults: &Settings,
+    path: &Path,
+) -> Result<(f64, f64), ConfigError> {
+    let invalid = |key, reason| ConfigError::Invalid {
+        path: path.to_owned(),
+        key,
+        reason,
+    };
     let stream_default_hz = finite_at_least(
         raw.stream_default_max_hz,
         defaults.stream_default_max_hz,
@@ -576,13 +596,7 @@ fn read_stream_values(
         "must be at least 1",
     )
     .map_err(|reason| invalid("stream_max_hz", reason))?;
-    Ok(StreamSettings {
-        idle: stream_idle,
-        printing: stream_printing,
-        max_rate: stream_max_rate,
-        default_hz: stream_default_hz,
-        max_hz: stream_max_hz,
-    })
+    Ok((stream_default_hz, stream_max_hz))
 }
 
 fn network_settings(
