@@ -444,6 +444,83 @@ fn positive_finite(v: f64) -> bool {
     v.is_finite() && v > 0.0
 }
 
+fn validate_run_numbers(run: &VibrationsRun) -> Result<(), SessionError> {
+    for (field, value) in [
+        ("size", run.size),
+        ("z_height", run.z_height),
+        ("max_speed", run.max_speed),
+        ("speed_increment", run.speed_increment),
+        ("accel", run.accel),
+        ("travel_speed", run.travel_speed),
+        ("min_speed", run.min_speed),
+    ] {
+        if !positive_finite(value) {
+            return Err(invalid(
+                format!("vibrations_run.{field}"),
+                "must be finite and positive",
+            ));
+        }
+    }
+    if run.max_velocity.is_some_and(|v| !positive_finite(v)) {
+        return Err(invalid(
+            "vibrations_run.max_velocity",
+            "must be finite and positive",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_steps(at: &str, segment: &SegmentMeta) -> Result<(), SessionError> {
+    let mut previous_end = f64::NEG_INFINITY;
+    for step in &segment.steps {
+        let w = step.window;
+        if !positive_finite(step.speed) {
+            return Err(invalid(at, "step speeds must be finite and positive"));
+        }
+        if !(w.start.is_finite() && w.end.is_finite() && w.start < w.end) {
+            return Err(invalid(
+                at,
+                "step windows must be finite with start before end",
+            ));
+        }
+        if w.start < previous_end {
+            return Err(invalid(at, "step windows must be in order and not overlap"));
+        }
+        if let Some(outer) = segment.window
+            && (w.start < outer.start || w.end > outer.end)
+        {
+            return Err(invalid(
+                at,
+                "step windows must sit inside the segment window",
+            ));
+        }
+        previous_end = w.end;
+    }
+    Ok(())
+}
+
+/// Each segment must be the planned angle with its canonical label, all at one point.
+fn validate_planned_segments(
+    segments: &[SegmentMeta],
+    planned: &[f64],
+) -> Result<(), SessionError> {
+    for (s, (segment, &angle)) in segments.iter().zip(planned).enumerate() {
+        if segment.axis != Direction::from_degrees(angle) {
+            return Err(invalid(
+                format!("segments[{s}].axis"),
+                format!("must be the planned angle {angle} with its canonical label"),
+            ));
+        }
+        if segment.point != segments[0].point {
+            return Err(invalid(
+                format!("segments[{s}].point"),
+                "a stepped vibrations run measures at one point",
+            ));
+        }
+    }
+    Ok(())
+}
+
 #[derive(Deserialize)]
 struct VersionProbe {
     format_version: u32,
@@ -548,6 +625,18 @@ impl SessionMeta {
             });
         }
         validate_session_id(&self.id)?;
+        self.validate_directions()?;
+        self.validate_axes_map()?;
+        self.validate_vibrations()?;
+        self.validate_chips()?;
+        for (s, segment) in self.segments.iter().enumerate() {
+            self.validate_segment(s, segment)?;
+        }
+        Ok(())
+    }
+
+    /// The format version the segment directions need, and which kinds of direction mix.
+    fn validate_directions(&self) -> Result<(), SessionError> {
         if self.required_version() > self.format_version {
             return Err(invalid(
                 "format_version",
@@ -569,6 +658,10 @@ impl SessionMeta {
                 "an angle direction needs a vibrations angular_step",
             ));
         }
+        self.validate_vectors(stepped)
+    }
+
+    fn validate_vectors(&self, stepped: bool) -> Result<(), SessionError> {
         let vectors = self
             .segments
             .iter()
@@ -586,8 +679,10 @@ impl SessionMeta {
                 "X or Y segments and vector segments cannot be mixed",
             ));
         }
-        self.validate_axes_map()?;
-        self.validate_vibrations()?;
+        Ok(())
+    }
+
+    fn validate_chips(&self) -> Result<(), SessionError> {
         for (i, chip) in self.chips.iter().enumerate() {
             if self.chips[..i].iter().any(|c| c.name == chip.name) {
                 return Err(invalid(format!("chips[{i}].name"), "duplicate chip name"));
@@ -604,88 +699,80 @@ impl SessionMeta {
                 }
             }
         }
-        for (s, segment) in self.segments.iter().enumerate() {
-            if segment.point as usize >= self.probe_points.len() {
-                return Err(invalid(
-                    format!("segments[{s}].point"),
-                    "no such probe point",
-                ));
-            }
-            if segment.axis == Direction::Vector([0, 0, 0]) {
-                return Err(invalid(
-                    format!("segments[{s}].axis"),
-                    "a direction vector cannot be all zero",
-                ));
-            }
-            if self.segments[..s]
-                .iter()
-                .any(|o| o.axis == segment.axis && o.point == segment.point)
-            {
-                return Err(invalid(
-                    format!("segments[{s}]"),
-                    "another segment has the same axis and point",
-                ));
-            }
-            if let Some(w) = segment.window
-                && !(w.start.is_finite() && w.end.is_finite() && w.start < w.end)
-            {
-                return Err(invalid(
-                    format!("segments[{s}].window"),
-                    "must be finite with start before end",
-                ));
-            }
-            for (f, file) in segment.files.iter().enumerate() {
-                let at = format!("segments[{s}].files[{f}]");
-                if file.chip as usize >= self.chips.len() {
-                    return Err(invalid(format!("{at}.chip"), "no such chip"));
-                }
-                if segment.files[..f].iter().any(|o| o.chip == file.chip) {
-                    return Err(invalid(
-                        format!("{at}.chip"),
-                        "the chip already has a file in this segment",
-                    ));
-                }
-                if file.sample_file != sample_file_name(file.chip as usize, s) {
-                    return Err(invalid(
-                        format!("{at}.sample_file"),
-                        format!("must be {}", sample_file_name(file.chip as usize, s)),
-                    ));
-                }
-                if file.sample_count as usize > MAX_SAMPLES {
-                    return Err(invalid(
-                        format!("{at}.sample_count"),
-                        "exceeds the sample limit",
-                    ));
-                }
-            }
+        Ok(())
+    }
+
+    fn validate_segment(&self, s: usize, segment: &SegmentMeta) -> Result<(), SessionError> {
+        if segment.point as usize >= self.probe_points.len() {
+            return Err(invalid(
+                format!("segments[{s}].point"),
+                "no such probe point",
+            ));
+        }
+        if segment.axis == Direction::Vector([0, 0, 0]) {
+            return Err(invalid(
+                format!("segments[{s}].axis"),
+                "a direction vector cannot be all zero",
+            ));
+        }
+        if self.segments[..s]
+            .iter()
+            .any(|o| o.axis == segment.axis && o.point == segment.point)
+        {
+            return Err(invalid(
+                format!("segments[{s}]"),
+                "another segment has the same axis and point",
+            ));
+        }
+        if let Some(w) = segment.window
+            && !(w.start.is_finite() && w.end.is_finite() && w.start < w.end)
+        {
+            return Err(invalid(
+                format!("segments[{s}].window"),
+                "must be finite with start before end",
+            ));
+        }
+        for (f, file) in segment.files.iter().enumerate() {
+            self.validate_segment_file(s, f, segment, file)?;
+        }
+        Ok(())
+    }
+
+    fn validate_segment_file(
+        &self,
+        s: usize,
+        f: usize,
+        segment: &SegmentMeta,
+        file: &SegmentFile,
+    ) -> Result<(), SessionError> {
+        let at = format!("segments[{s}].files[{f}]");
+        if file.chip as usize >= self.chips.len() {
+            return Err(invalid(format!("{at}.chip"), "no such chip"));
+        }
+        if segment.files[..f].iter().any(|o| o.chip == file.chip) {
+            return Err(invalid(
+                format!("{at}.chip"),
+                "the chip already has a file in this segment",
+            ));
+        }
+        if file.sample_file != sample_file_name(file.chip as usize, s) {
+            return Err(invalid(
+                format!("{at}.sample_file"),
+                format!("must be {}", sample_file_name(file.chip as usize, s)),
+            ));
+        }
+        if file.sample_count as usize > MAX_SAMPLES {
+            return Err(invalid(
+                format!("{at}.sample_count"),
+                "exceeds the sample limit",
+            ));
         }
         Ok(())
     }
 
     fn validate_vibrations(&self) -> Result<(), SessionError> {
         if let Some(run) = &self.vibrations_run {
-            for (field, value) in [
-                ("size", run.size),
-                ("z_height", run.z_height),
-                ("max_speed", run.max_speed),
-                ("speed_increment", run.speed_increment),
-                ("accel", run.accel),
-                ("travel_speed", run.travel_speed),
-                ("min_speed", run.min_speed),
-            ] {
-                if !positive_finite(value) {
-                    return Err(invalid(
-                        format!("vibrations_run.{field}"),
-                        "must be finite and positive",
-                    ));
-                }
-            }
-            if run.max_velocity.is_some_and(|v| !positive_finite(v)) {
-                return Err(invalid(
-                    "vibrations_run.max_velocity",
-                    "must be finite and positive",
-                ));
-            }
+            validate_run_numbers(run)?;
             self.validate_angular_plan(run)?;
         }
         for (s, segment) in self.segments.iter().enumerate() {
@@ -693,31 +780,7 @@ impl SessionMeta {
             if !segment.steps.is_empty() && self.vibrations_run.is_none() {
                 return Err(invalid(at, "steps need vibrations_run"));
             }
-            let mut previous_end = f64::NEG_INFINITY;
-            for step in &segment.steps {
-                let w = step.window;
-                if !positive_finite(step.speed) {
-                    return Err(invalid(at, "step speeds must be finite and positive"));
-                }
-                if !(w.start.is_finite() && w.end.is_finite() && w.start < w.end) {
-                    return Err(invalid(
-                        at,
-                        "step windows must be finite with start before end",
-                    ));
-                }
-                if w.start < previous_end {
-                    return Err(invalid(at, "step windows must be in order and not overlap"));
-                }
-                if let Some(outer) = segment.window
-                    && (w.start < outer.start || w.end > outer.end)
-                {
-                    return Err(invalid(
-                        at,
-                        "step windows must sit inside the segment window",
-                    ));
-                }
-                previous_end = w.end;
-            }
+            validate_steps(&at, segment)?;
         }
         Ok(())
     }
@@ -749,17 +812,19 @@ impl SessionMeta {
         if self.segments.len() > planned.len() {
             return Err(invalid("segments", "more segments than the planned angles"));
         }
-        for (s, (segment, angle)) in self.segments.iter().zip(planned).enumerate() {
-            if segment.axis != Direction::from_degrees(angle) {
+        validate_planned_segments(&self.segments, &planned)
+    }
+
+    fn validate_mountings(&self) -> Result<(), SessionError> {
+        for (i, chip) in self.chips.iter().enumerate() {
+            if chip
+                .mounting
+                .as_deref()
+                .is_some_and(|m| m != "toolhead" && m != "bed")
+            {
                 return Err(invalid(
-                    format!("segments[{s}].axis"),
-                    format!("must be the planned angle {angle} with its canonical label"),
-                ));
-            }
-            if segment.point != self.segments[0].point {
-                return Err(invalid(
-                    format!("segments[{s}].point"),
-                    "a stepped vibrations run measures at one point",
+                    format!("chips[{i}].mounting"),
+                    "must be toolhead or bed",
                 ));
             }
         }
@@ -790,18 +855,11 @@ impl SessionMeta {
                 "an axes-map session needs one to three ordered +X, +Y, +Z segments",
             ));
         }
-        for (i, chip) in self.chips.iter().enumerate() {
-            if chip
-                .mounting
-                .as_deref()
-                .is_some_and(|m| m != "toolhead" && m != "bed")
-            {
-                return Err(invalid(
-                    format!("chips[{i}].mounting"),
-                    "must be toolhead or bed",
-                ));
-            }
-        }
+        self.validate_mountings()?;
+        self.validate_axes_map_layout()
+    }
+
+    fn validate_axes_map_layout(&self) -> Result<(), SessionError> {
         if self.mode.is_some() {
             return Err(invalid("mode", "an axes-map session has no test mode"));
         }
