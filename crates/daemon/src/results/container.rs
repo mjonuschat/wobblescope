@@ -272,6 +272,64 @@ pub struct ResultFile {
     entries: BTreeSet<String>,
 }
 
+fn validate_entries(
+    archive: &mut ZipArchive<File>,
+    limits: Limits,
+) -> Result<BTreeSet<String>, ResultError> {
+    let mut entries = BTreeSet::new();
+    let mut total = 0u64;
+    for index in 0..archive.len() {
+        let (name, size) = validate_entry(archive, index, limits)?;
+        total = total.saturating_add(size);
+        if total > limits.total {
+            return Err(ResultError::Format(
+                "entries are too large in total".to_owned(),
+            ));
+        }
+        if !entries.insert(name.clone()) {
+            return Err(ResultError::Format(format!("duplicate entry {name}")));
+        }
+    }
+    Ok(entries)
+}
+
+fn validate_entry(
+    archive: &mut ZipArchive<File>,
+    index: usize,
+    limits: Limits,
+) -> Result<(String, u64), ResultError> {
+    let entry = archive.by_index_raw(index)?;
+    let name = std::str::from_utf8(entry.name_raw())
+        .map_err(|_| ResultError::Format("entry name is not UTF-8".to_owned()))?
+        .to_owned();
+    if name.contains("..") || name.contains('\\') || name.starts_with('/') {
+        return Err(ResultError::Format(format!("unsafe entry name {name}")));
+    }
+    if !is_allowed_name(&name) {
+        return Err(ResultError::Format(format!("unexpected entry {name}")));
+    }
+    if entry.is_symlink() {
+        return Err(ResultError::Format(format!("{name} is a symlink")));
+    }
+    if entry.compression() != CompressionMethod::Stored || entry.encrypted() {
+        return Err(ResultError::Format(format!("{name} is not a stored entry")));
+    }
+    if entry.extra_data().is_some_and(|e| has_zip64_field(&e)) {
+        return Err(ResultError::Format(format!("{name} uses zip64")));
+    }
+    let limit = match name.as_str() {
+        RECORD_NAME => limits.record,
+        META_NAME => limits.meta,
+        _ => limits.sample,
+    };
+    if entry.size() > limit || entry.compressed_size() != entry.size() {
+        return Err(ResultError::Format(format!(
+            "{name} has an unacceptable size"
+        )));
+    }
+    Ok((name, entry.size()))
+}
+
 impl ResultFile {
     /// Checks the zip's structure and parses `result.json`. Nothing else is read or hashed;
     /// see [`ResultFile::verify`].
@@ -295,48 +353,7 @@ impl ResultFile {
         if archive.has_duplicate_names() {
             return Err(ResultError::Format("duplicate entry names".to_owned()));
         }
-        let mut entries = BTreeSet::new();
-        let mut total = 0u64;
-        for index in 0..archive.len() {
-            let entry = archive.by_index_raw(index)?;
-            let name = std::str::from_utf8(entry.name_raw())
-                .map_err(|_| ResultError::Format("entry name is not UTF-8".to_owned()))?
-                .to_owned();
-            if name.contains("..") || name.contains('\\') || name.starts_with('/') {
-                return Err(ResultError::Format(format!("unsafe entry name {name}")));
-            }
-            if !is_allowed_name(&name) {
-                return Err(ResultError::Format(format!("unexpected entry {name}")));
-            }
-            if entry.is_symlink() {
-                return Err(ResultError::Format(format!("{name} is a symlink")));
-            }
-            if entry.compression() != CompressionMethod::Stored || entry.encrypted() {
-                return Err(ResultError::Format(format!("{name} is not a stored entry")));
-            }
-            if entry.extra_data().is_some_and(|e| has_zip64_field(&e)) {
-                return Err(ResultError::Format(format!("{name} uses zip64")));
-            }
-            let limit = match name.as_str() {
-                RECORD_NAME => limits.record,
-                META_NAME => limits.meta,
-                _ => limits.sample,
-            };
-            if entry.size() > limit || entry.compressed_size() != entry.size() {
-                return Err(ResultError::Format(format!(
-                    "{name} has an unacceptable size"
-                )));
-            }
-            total = total.saturating_add(entry.size());
-            if total > limits.total {
-                return Err(ResultError::Format(
-                    "entries are too large in total".to_owned(),
-                ));
-            }
-            if !entries.insert(name.clone()) {
-                return Err(ResultError::Format(format!("duplicate entry {name}")));
-            }
-        }
+        let entries = validate_entries(&mut archive, limits)?;
         if !entries.contains(RECORD_NAME) {
             return Err(ResultError::Format("result.json is missing".to_owned()));
         }
