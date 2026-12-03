@@ -20,7 +20,7 @@ use crate::moonraker::rpc::{Rpc, RpcError};
 use crate::moonraker::status::{KlippyState, MoonrakerState};
 use crate::startup::StorageCell;
 use crate::storage::estimate::estimate_bytes;
-use crate::storage::{Reservation, StorageError};
+use crate::storage::{Reservation, Storage, StorageError};
 
 /// How long the printer-state query may take.
 const QUERY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -293,6 +293,21 @@ pub async fn run(
 
     let chips = open_requested_chips(deps, plan).await?;
 
+    let (id, created_at, reservation) = reserve_capture(storage, &chips, plan, now)?;
+    Ok(Started {
+        id,
+        created_at,
+        chips,
+        reservation,
+    })
+}
+
+fn reserve_capture(
+    storage: &Storage,
+    chips: &[OpenChip],
+    plan: &TestPlan,
+    now: OffsetDateTime,
+) -> Result<(String, String, Reservation), Refusal> {
     let recordings: Vec<(f64, f64)> = chips
         .iter()
         .flat_map(|c| {
@@ -312,12 +327,7 @@ pub async fn run(
             "no free test id for this second",
         )]));
     };
-    Ok(Started {
-        id,
-        created_at,
-        chips,
-        reservation,
-    })
+    Ok((id, created_at, reservation))
 }
 
 async fn open_requested_chips(deps: &Deps<'_>, plan: &TestPlan) -> Result<Vec<OpenChip>, Refusal> {
