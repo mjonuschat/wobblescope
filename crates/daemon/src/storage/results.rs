@@ -518,9 +518,11 @@ impl Storage {
             };
             let size_bytes = fs::symlink_metadata(entry.path())?.len();
             present.insert(entry.path());
-            match self.summarize_result(&entry.path(), id, size_bytes) {
-                Ok(summary) => usable.push(summary),
-                Err(unusable_summary) => unusable.push(unusable_summary),
+            let summary = self.summarize_result(&entry.path(), id, size_bytes);
+            if summary.unusable.is_some() {
+                unusable.push(summary);
+            } else {
+                usable.push(summary);
             }
         }
         crate::lock::lock(&self.inner.verified).retain(|path, _| present.contains(path));
@@ -535,12 +537,7 @@ impl Storage {
     }
 
     /// The summary of one result file, or the entry that marks it unusable.
-    fn summarize_result(
-        &self,
-        path: &Path,
-        id: &str,
-        size_bytes: u64,
-    ) -> Result<ResultSummary, ResultSummary> {
+    fn summarize_result(&self, path: &Path, id: &str, size_bytes: u64) -> ResultSummary {
         let opened = match self.open_checked(path) {
             Ok((file, Ok(()))) => Ok(file),
             Ok((_, Err(reason))) => Err(reason),
@@ -550,9 +547,9 @@ impl Storage {
             Ok(file) => {
                 let mut summary = summary_of(file.record(), size_bytes);
                 summary.id = id.to_owned();
-                Ok(summary)
+                summary
             }
-            Err(reason) => Err(ResultSummary {
+            Err(reason) => ResultSummary {
                 id: id.to_owned(),
                 label: None,
                 created_at: None,
@@ -560,7 +557,7 @@ impl Storage {
                 core_version: None,
                 size_bytes,
                 unusable: Some(reason),
-            }),
+            },
         }
     }
 
