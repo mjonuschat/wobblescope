@@ -64,6 +64,31 @@ impl Drop for TempFile {
     }
 }
 
+fn validate_save(
+    session_id: &str,
+    created_at: &str,
+    request: &SaveRequest,
+) -> Result<(), StorageError> {
+    if created_at != request.session_created_at {
+        return Err(StorageError::SessionChanged(session_id.to_owned()));
+    }
+    if let Some(axis) = request
+        .axes
+        .iter()
+        .find(|a| a.analysis.core_version != request.core_version)
+    {
+        return Err(StorageError::BadRequest(format!(
+            "the {:?} analysis was computed by core {}, not {}",
+            axis.axis, axis.analysis.core_version, request.core_version
+        )));
+    }
+    if let Some(selection) = &request.selection {
+        check_picks_are_saved(selection, &request.axes)?;
+    }
+
+    Ok(())
+}
+
 fn id_of_file(name: &str) -> Option<&str> {
     let id = name.strip_suffix(".zip")?;
     validate_session_id(id).ok()?;
@@ -263,22 +288,7 @@ impl Storage {
         let _lease = self.lease(session_id)?;
         let session = self.open_sealed(session_id)?;
         let meta = session.meta();
-        if meta.created_at != request.session_created_at {
-            return Err(StorageError::SessionChanged(session_id.to_owned()));
-        }
-        if let Some(axis) = request
-            .axes
-            .iter()
-            .find(|a| a.analysis.core_version != request.core_version)
-        {
-            return Err(StorageError::BadRequest(format!(
-                "the {:?} analysis was computed by core {}, not {}",
-                axis.axis, axis.analysis.core_version, request.core_version
-            )));
-        }
-        if let Some(selection) = &request.selection {
-            check_picks_are_saved(selection, &request.axes)?;
-        }
+        validate_save(session_id, &meta.created_at, &request)?;
 
         let mut samples = Vec::new();
         let mut sample_sizes = Vec::new();
