@@ -195,6 +195,27 @@ fn grid_symmetry(grid: &Grid, main: [f64; 2], reference: bool) -> Option<f64> {
     Some(value).filter(|s| !s.is_nan())
 }
 
+fn good_speed_zones(
+    grid: &Grid,
+    metric: &[f64],
+    peak_speed_indices: &[(f64, usize)],
+    deletion_range: usize,
+    reference: bool,
+) -> Vec<Zone> {
+    if reference {
+        let zones = low_energy_zones_as_reference(metric, GOOD_SPEEDS_THRESHOLD);
+        filter_and_split_zones_as_reference(
+            &grid.speeds,
+            &zones,
+            peak_speed_indices,
+            deletion_range,
+        )
+    } else {
+        let zones = low_energy_zones(metric, GOOD_SPEEDS_THRESHOLD);
+        filter_and_split_zones(&grid.speeds, &zones, peak_speed_indices, deletion_range)
+    }
+}
+
 fn speed_features(
     grid: &Grid,
     metric: &[f64],
@@ -214,26 +235,8 @@ fn speed_features(
 
     let peak_speed_indices = unique_peak_speeds(&peak_speeds, &peaks);
     let deletion_range = (PEAK_CLEARANCE_MM_S / speed_step) as usize;
-    let speed_zones = if reference {
-        low_energy_zones_as_reference(metric, GOOD_SPEEDS_THRESHOLD)
-    } else {
-        low_energy_zones(metric, GOOD_SPEEDS_THRESHOLD)
-    };
-    let good_speeds = if reference {
-        filter_and_split_zones_as_reference(
-            &grid.speeds,
-            &speed_zones,
-            &peak_speed_indices,
-            deletion_range,
-        )
-    } else {
-        filter_and_split_zones(
-            &grid.speeds,
-            &speed_zones,
-            &peak_speed_indices,
-            deletion_range,
-        )
-    };
+    let good_speeds =
+        good_speed_zones(grid, metric, &peak_speed_indices, deletion_range, reference);
     (peaks, peak_speeds, good_speeds)
 }
 

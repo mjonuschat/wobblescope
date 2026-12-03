@@ -86,6 +86,24 @@ pub fn holdout_scores(
     scores
 }
 
+/// The held-out run's predictions with the other extra runs folded in, or `None` when
+/// the correction cannot be computed.
+fn corrected_predictions(
+    model: &Model,
+    remaining: &[Measured],
+    motor: &[Measured],
+    held: &Measured,
+    plain: &[f64],
+) -> Option<Vec<f64>> {
+    if remaining.is_empty() {
+        return Some(plain.to_vec());
+    }
+    held.speeds
+        .iter()
+        .map(|s| corrected_value(model, remaining, motor, held.angle, *s).ok())
+        .collect()
+}
+
 fn score_holdout(
     model: &Model,
     extras: &[Measured],
@@ -108,17 +126,7 @@ fn score_holdout(
         .iter()
         .map(|s| model.value(held.angle, *s).max(0.0))
         .collect();
-    let corrected: Result<Vec<f64>, _> = if remaining.is_empty() {
-        Ok(plain.clone())
-    } else {
-        held.speeds
-            .iter()
-            .map(|s| corrected_value(model, &remaining, motor, held.angle, *s))
-            .collect()
-    };
-    let Ok(corrected) = corrected else {
-        return None;
-    };
+    let corrected = corrected_predictions(model, &remaining, motor, held, &plain)?;
     let error =
         |prediction: &[f64]| rms(prediction.iter().zip(&held.energy).map(|(p, m)| p - m)) / scale;
     Some(HoldoutScore {
