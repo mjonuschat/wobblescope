@@ -94,7 +94,7 @@ fn build_app(
         settings.clone(),
     )
     .fallback(web::static_handler);
-    let app = api::guarded(
+    api::guarded(
         app,
         api::AccessGuard::new(
             moonraker.clone(),
@@ -102,8 +102,7 @@ fn build_app(
             settings.allowed_hosts.clone(),
         )
         .with_host_check(settings.check_host_header),
-    );
-    app
+    )
 }
 
 async fn run() -> Result<(), Box<dyn std::error::Error>> {

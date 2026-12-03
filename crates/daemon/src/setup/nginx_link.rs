@@ -234,25 +234,7 @@ fn write_all(
     listen_port: u16,
     undo: &mut Undo,
 ) -> Result<bool, SetupError> {
-    let mut changed = false;
-    let path = snippet_path(host);
-    let wanted = render::snippet(listen_port);
-    let state = snippet_state(host, &path, &wanted)?;
-    if state == SnippetState::Current {
-        say.step("nginx snippet", "already current");
-    } else {
-        undo.snippet = Some((path.clone(), read(&path)?));
-        write_snippet(host, &path, &wanted)?;
-        say.step(
-            "nginx snippet",
-            if state == SnippetState::Missing {
-                "installed"
-            } else {
-                "repaired"
-            },
-        );
-        changed = true;
-    }
+    let mut changed = write_snippet_if_needed(host, say, listen_port, undo)?;
     for (target, group) in by_file(&plan.mapped) {
         let original = read(&target)?
             .ok_or_else(|| SetupError::new(format!("{} vanished", target.display())))?;
@@ -281,6 +263,34 @@ fn write_all(
         write_atomic(&target, text.as_bytes(), None, None)
             .map_err(io_err(format!("cannot update {}", target.display())))?;
         say.step("nginx site", &format!("{label}: include added"));
+        changed = true;
+    }
+    Ok(changed)
+}
+
+fn write_snippet_if_needed(
+    host: &Host,
+    say: &mut Say,
+    listen_port: u16,
+    undo: &mut Undo,
+) -> Result<bool, SetupError> {
+    let mut changed = false;
+    let path = snippet_path(host);
+    let wanted = render::snippet(listen_port);
+    let state = snippet_state(host, &path, &wanted)?;
+    if state == SnippetState::Current {
+        say.step("nginx snippet", "already current");
+    } else {
+        undo.snippet = Some((path.clone(), read(&path)?));
+        write_snippet(host, &path, &wanted)?;
+        say.step(
+            "nginx snippet",
+            if state == SnippetState::Missing {
+                "installed"
+            } else {
+                "repaired"
+            },
+        );
         changed = true;
     }
     Ok(changed)

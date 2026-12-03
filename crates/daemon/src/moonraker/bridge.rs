@@ -112,38 +112,7 @@ impl Bridge {
             .map_err(|e| BridgeError::Connect(e.to_string()))?;
 
         let (tx, events) = mpsc::unbounded_channel();
-        // A batch that races ahead of the subscribe reply is kept and delivered first.
-        let answered = tokio::time::timeout_at(deadline, async {
-            loop {
-                let frame = match socket.next().await {
-                    None | Some(Ok(Message::Close(_))) => {
-                        return Err(BridgeError::Connect(
-                            "the bridge closed before it answered".to_owned(),
-                        ));
-                    }
-                    Some(Err(e)) => return Err(BridgeError::Connect(e.to_string())),
-                    Some(Ok(Message::Text(text))) => text,
-                    Some(Ok(_)) => continue,
-                };
-                let frame: Value = serde_json::from_str(&frame)
-                    .map_err(|_| BridgeError::Protocol("a frame that is not JSON".to_owned()))?;
-                if frame.get("id").and_then(Value::as_u64) == Some(SUBSCRIBE_ID) {
-                    if let Some(error) = frame.get("error") {
-                        return Err(BridgeError::Subscribe(error_message(error)));
-                    }
-                    return Ok(());
-                }
-                if let Some(batch) = parse_batch(&frame)? {
-                    let _ = tx.send(Event::Batch(batch));
-                }
-            }
-        })
-        .await;
-        match answered {
-            Err(_) => return Err(BridgeError::Timeout),
-            Ok(Err(e)) => return Err(e),
-            Ok(Ok(())) => {}
-        }
+        await_subscription(&mut socket, &tx, deadline).await?;
         let task = tokio::spawn(pump(socket, tx));
         Ok(Self { events, task })
     }
@@ -155,6 +124,48 @@ impl Bridge {
             .await
             .unwrap_or_else(|| Event::Closed("the bridge connection closed".to_owned()))
     }
+}
+
+async fn await_subscription(
+    socket: &mut tokio_tungstenite::WebSocketStream<
+        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+    >,
+    tx: &mpsc::UnboundedSender<Event>,
+    deadline: tokio::time::Instant,
+) -> Result<(), BridgeError> {
+    // A batch that races ahead of the subscribe reply is kept and delivered first.
+    let answered = tokio::time::timeout_at(deadline, async {
+        loop {
+            let frame = match socket.next().await {
+                None | Some(Ok(Message::Close(_))) => {
+                    return Err(BridgeError::Connect(
+                        "the bridge closed before it answered".to_owned(),
+                    ));
+                }
+                Some(Err(e)) => return Err(BridgeError::Connect(e.to_string())),
+                Some(Ok(Message::Text(text))) => text,
+                Some(Ok(_)) => continue,
+            };
+            let frame: Value = serde_json::from_str(&frame)
+                .map_err(|_| BridgeError::Protocol("a frame that is not JSON".to_owned()))?;
+            if frame.get("id").and_then(Value::as_u64) == Some(SUBSCRIBE_ID) {
+                if let Some(error) = frame.get("error") {
+                    return Err(BridgeError::Subscribe(error_message(error)));
+                }
+                return Ok(());
+            }
+            if let Some(batch) = parse_batch(&frame)? {
+                let _ = tx.send(Event::Batch(batch));
+            }
+        }
+    })
+    .await;
+    match answered {
+        Err(_) => return Err(BridgeError::Timeout),
+        Ok(Err(e)) => return Err(e),
+        Ok(Ok(())) => {}
+    }
+    Ok(())
 }
 
 /// Reads the socket until it ends, sending each batch and finally the reason it ended.

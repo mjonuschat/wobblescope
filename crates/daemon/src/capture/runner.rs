@@ -431,12 +431,7 @@ impl Run {
             .iter()
             .map(|c| ChipFacts::of(&c.chip, c.observed_rate_hz))
             .collect();
-        for fact in &facts {
-            if let Some(note) = undersampled_note(fact.nominal_rate_hz, Some(fact.observed_rate_hz))
-            {
-                self.warn(&fact.section, &note);
-            }
-        }
+        self.warn_chip_rates(&facts);
         let control = self.control()?;
         let calibration = self.prepare_calibration(&control).await?;
         let vibrations_saved = match &self.plan.vibrations {
@@ -447,16 +442,7 @@ impl Run {
         let printer = printer_info(&control, &mut mcus, self.r.timings.positioning.query).await;
         let meta = initial(&self.plan, &self.id, &self.created_at, &facts, printer);
 
-        let storage = self.r.storage.clone();
-        let begin_meta = meta.clone();
-        let capture = run_blocking(move || storage.begin_capture(reservation, &begin_meta))
-            .await
-            .map_err(Failure::certain)?
-            .map_err(|e| Failure::certain(format!("cannot start the session: {e}")))?;
-        self.stored = Some(Stored {
-            capture: Some(capture),
-            meta,
-        });
+        self.begin_storage(reservation, meta).await?;
 
         for open in chips {
             self.recorders
@@ -471,6 +457,34 @@ impl Run {
             self.execute_segment(index, &calibration).await?;
         }
         Ok(())
+    }
+
+    async fn begin_storage(
+        &mut self,
+        reservation: Reservation,
+        meta: SessionMeta,
+    ) -> Result<(), Failure> {
+        let storage = self.r.storage.clone();
+        let begin_meta = meta.clone();
+        let capture = run_blocking(move || storage.begin_capture(reservation, &begin_meta))
+            .await
+            .map_err(Failure::certain)?
+            .map_err(|e| Failure::certain(format!("cannot start the session: {e}")))?;
+        self.stored = Some(Stored {
+            capture: Some(capture),
+            meta,
+        });
+
+        Ok(())
+    }
+
+    fn warn_chip_rates(&mut self, facts: &[ChipFacts]) {
+        for fact in facts {
+            if let Some(note) = undersampled_note(fact.nominal_rate_hz, Some(fact.observed_rate_hz))
+            {
+                self.warn(&fact.section, &note);
+            }
+        }
     }
 
     async fn prepare_calibration(

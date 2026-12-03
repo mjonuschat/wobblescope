@@ -886,7 +886,7 @@ impl Hold {
             script.push('\n');
             live.accel_for = drive.frequency;
         }
-        script.push_str(&piece_script(&drive, pairs));
+        script.push_str(&piece_script(drive, pairs));
         script
     }
 
