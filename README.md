@@ -6,7 +6,7 @@ Multi-accelerometer resonance testing for Klipper and Kalico printers, with the 
 
 - **Input shaper calibration.** Runs a resonance test on several accelerometers at once and fits Klipper's shapers to each chip. It recommends one shaper per chip and one for all chips, and prints the `[input_shaper]` lines for `printer.cfg`.
 - **Belt comparison.** Compares the two belts of a CoreXY or limited CoreXY printer, chip by chip.
-- **Vibrations profile.** Records the toolhead at a range of speeds and angles and shows which speeds to avoid. The angular resolution setting measures only the two motor directions (the default) or every 45, 22.5 or 15 degrees. Measured directions show the recorded values; the other angles are estimated from them.
+- **Vibrations profile.** Records the toolhead at a range of speeds and angles and shows which speeds to avoid.
 - **Axes map.** Finds which accelerometer axis follows which printer axis.
 - **Live view.** Streams an accelerometer into a live spectrum and holds the excitation at one frequency.
 - **History.** Keeps each session's raw samples for later re-analysis, saves results as files that open on any device, and imports Klipper's raw CSV files.
@@ -33,14 +33,7 @@ curl -fsSL https://raw.githubusercontent.com/mjonuschat/wobblescope/main/install
 
 ### Opening it from Mainsail or Fluidd
 
-If nginx serves your Mainsail or Fluidd, `setup` also publishes Wobblescope on the same address: `http://<printer>/wobblescope/` (add the port if your site uses one, for example `:81`). It changes:
-
-- `/etc/nginx/snippets/wobblescope.conf`, a file `setup` owns.
-- One line in each Mainsail or Fluidd site file that proxies your Moonraker, `include /etc/nginx/snippets/wobblescope.conf;` between `# BEGIN wobblescope` and `# END wobblescope` comments. A copy of the file as it was is kept as `<file>.before-wobblescope`.
-- A "Wobblescope" button in Mainsail's sidebar, in `.theme/navi.json` next to `moonraker.conf`. An existing `navi.json` keeps its other entries. If it is not a JSON array, `setup` leaves it alone and says so.
-- `trusted_proxies` in `wobblescope.toml`, which gets `127.0.0.1` and `::1` so the daemon sees your real clients behind nginx.
-
-`setup` runs `nginx -t` first, puts everything back if nginx rejects the change, and then reloads nginx. It handles one Moonraker instance, the one in `wobblescope.toml`; sites that proxy another instance are left alone. Add `--no-nginx` to skip all of this. `setup --check` reports each of these pieces. `setup --remove` takes the include lines, the snippet and the sidebar entry out and leaves `wobblescope.toml` as it is.
+If nginx serves your Mainsail or Fluidd, the installation also makes Wobblescope available at `http://<printer>/wobblescope/` and adds a "Wobblescope" button to Mainsail's sidebar. It changes your nginx configuration for this.
 
 ### Repairing and checking
 
@@ -49,9 +42,7 @@ sudo ~/wobblescope/wobblescope setup
 sudo ~/wobblescope/wobblescope setup --check
 ```
 
-Without `sudo`, `--check` still reports the service, the config file and the Moonraker entry. It cannot test the nginx configuration, and says so.
-
-If Moonraker rejects setup as unauthorized, add `--api-key <key>`, or `--api-key -` to read the key from standard input.
+If Moonraker rejects setup as unauthorized, add `--api-key <key>`.
 
 ### Removing
 
@@ -59,7 +50,11 @@ If Moonraker rejects setup as unauthorized, add `--api-key <key>`, or `--api-key
 sudo ~/wobblescope/wobblescope setup --remove
 ```
 
-This removes the service and the nginx link but keeps `wobblescope.toml` and the recorded sessions. To finish, delete `~/wobblescope` and the `[update_manager wobblescope]` section in `moonraker.conf`, then restart Moonraker.
+This removes the service and the nginx link but keeps `wobblescope.toml` and the recorded sessions. To finish:
+
+- Delete `~/wobblescope`.
+- Delete the `[update_manager wobblescope]` section in `moonraker.conf`.
+- Restart Moonraker.
 
 ## Running a test
 
@@ -101,8 +96,8 @@ check_host_header = true
 | `trusted_proxies` | none | Proxies whose `Forwarded`, `X-Forwarded-For` and `X-Real-IP` headers the daemon believes. |
 | `check_host_header` | off | Refuses requests whose `Host` is not a name the daemon knows. |
 | `level_command` | none | G-code command the Z-TILT or QGL button on the Printer page sends instead of `Z_TILT_ADJUST` or `QUAD_GANTRY_LEVEL`. |
-| `before_test_command` | none | G-code command sent once before each test, before the daemon reads the printer's settings or positions the toolhead. If it fails, the test fails. It has two minutes to finish. |
-| `after_test_command` | none | G-code command sent once after each test, including a failed one. It is not sent after an emergency stop or a Klipper shutdown, and a failure is only logged. It has two minutes to finish. |
+| `before_test_command` | none | G-code command sent before each test. If it fails, the test fails. It has two minutes to finish. |
+| `after_test_command` | none | G-code command sent after each test, including a failed one, but not after an emergency stop. A failure is only logged. It has two minutes to finish. |
 | `allowed_hosts` | none | Extra host names to accept, used only when `check_host_header` is on. |
 
 ## Coming from Shake&Tune
@@ -111,7 +106,7 @@ Wobblescope builds on [Shake&Tune](https://github.com/Frix-x/klippain-shaketune)
 
 ## Credits
 
-- [Klippain Shake&Tune](https://github.com/Frix-x/klippain-shaketune) is where the analysis started, including belt comparison and the vibrations profile. Wobblescope tests its results against it and differs on purpose in a few places.
+- [Klippain Shake&Tune](https://github.com/Frix-x/klippain-shaketune) is where the analysis started, including belt comparison and the vibrations profile.
 - [Klipper](https://github.com/Klipper3d/klipper) is the reference for the input shaper fitting.
 - Thanks to [Reth](https://github.com/The-Original-Reth/Resonance-Stuff) (@reth_xv on the Voron Discord) for his continued testing of Wobblescope and his feedback. The Rethonance recommendation profile follows his shaper selection rule.
 
