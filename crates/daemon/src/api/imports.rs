@@ -145,13 +145,10 @@ async fn read_group_file(
     })
 }
 
-pub(super) async fn import(
-    Store(storage): Store,
-    permit: ImportPermit,
-    ApiMultipart(mut multipart): ApiMultipart,
-) -> Result<(StatusCode, Json<Summary>), ApiError> {
-    let SessionPart { created_at, files } = read_session(&mut multipart).await?;
-
+async fn read_group(
+    multipart: &mut Multipart,
+    files: Vec<FileSpec>,
+) -> Result<Vec<GroupFile>, ApiError> {
     let listed = files.len();
     let mut group = Vec::with_capacity(listed);
     let mut total = 0;
@@ -185,6 +182,18 @@ pub(super) async fn import(
             "there are more file parts than the session part lists",
         ));
     }
+
+    Ok(group)
+}
+
+pub(super) async fn import(
+    Store(storage): Store,
+    permit: ImportPermit,
+    ApiMultipart(mut multipart): ApiMultipart,
+) -> Result<(StatusCode, Json<Summary>), ApiError> {
+    let SessionPart { created_at, files } = read_session(&mut multipart).await?;
+
+    let group = read_group(&mut multipart, files).await?;
 
     let summary = blocking(move || {
         let _permit = permit;
