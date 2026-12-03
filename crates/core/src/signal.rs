@@ -39,44 +39,7 @@ pub fn value_problems(samples: &RawSamples) -> Vec<String> {
         .into_iter()
         .enumerate()
     {
-        if column.len() != n || column.iter().any(|v| !v.is_finite()) {
-            continue;
-        }
-        means[k] = column.iter().sum::<f64>() / n as f64;
-        let (min, max) = column
-            .iter()
-            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), &v| {
-                (lo.min(v), hi.max(v))
-            });
-        if min == max {
-            notes.push(format!(
-                "the {name} axis never changes from {min:.1}; the sensor may be disconnected"
-            ));
-            continue;
-        }
-        let mut distinct: Vec<f64> = column.clone();
-        distinct.sort_by(f64::total_cmp);
-        distinct.dedup();
-        if distinct.len() > MIN_DISTINCT_FOR_CLIPPING {
-            let at = |edge: f64| column.iter().filter(|&&v| v == edge).count();
-            let low = if min.abs() >= MIN_CLIP_LEVEL {
-                at(min)
-            } else {
-                0
-            };
-            let high = if max.abs() >= MIN_CLIP_LEVEL {
-                at(max)
-            } else {
-                0
-            };
-            if low.max(high) as f64 >= CLIPPED_SHARE * n as f64 {
-                notes.push(format!(
-                    "the {name} axis sits at its extreme {} times out of {n}; the signal may be \
-                     clipped at the chip's full scale",
-                    low.max(high)
-                ));
-            }
-        }
+        means[k] = inspect_axis(name, column, n, &mut notes);
     }
     let magnitude = means.iter().map(|m| m * m).sum::<f64>().sqrt();
     if magnitude.is_finite() && ((magnitude - GRAVITY).abs() > GRAVITY * GRAVITY_TOLERANCE) {
@@ -87,4 +50,46 @@ pub fn value_problems(samples: &RawSamples) -> Vec<String> {
         ));
     }
     notes
+}
+
+fn inspect_axis(name: &str, column: &[f64], n: usize, notes: &mut Vec<String>) -> f64 {
+    if column.len() != n || column.iter().any(|v| !v.is_finite()) {
+        return 0.0;
+    }
+    let mean = column.iter().sum::<f64>() / n as f64;
+    let (min, max) = column
+        .iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), &v| {
+            (lo.min(v), hi.max(v))
+        });
+    if min == max {
+        notes.push(format!(
+            "the {name} axis never changes from {min:.1}; the sensor may be disconnected"
+        ));
+        return mean;
+    }
+    let mut distinct: Vec<f64> = column.to_vec();
+    distinct.sort_by(f64::total_cmp);
+    distinct.dedup();
+    if distinct.len() > MIN_DISTINCT_FOR_CLIPPING {
+        let at = |edge: f64| column.iter().filter(|&&v| v == edge).count();
+        let low = if min.abs() >= MIN_CLIP_LEVEL {
+            at(min)
+        } else {
+            0
+        };
+        let high = if max.abs() >= MIN_CLIP_LEVEL {
+            at(max)
+        } else {
+            0
+        };
+        if low.max(high) as f64 >= CLIPPED_SHARE * n as f64 {
+            notes.push(format!(
+                "the {name} axis sits at its extreme {} times out of {n}; the signal may be \
+                     clipped at the chip's full scale",
+                low.max(high)
+            ));
+        }
+    }
+    mean
 }

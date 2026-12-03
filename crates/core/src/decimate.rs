@@ -30,6 +30,35 @@ pub struct Decimator {
     next_index: usize,
 }
 
+fn filter_taps(input_rate_hz: f64, max_hz: f64, factor: usize) -> Vec<f64> {
+    let output_rate = input_rate_hz / factor as f64;
+    let stop_edge = output_rate - max_hz;
+    let cutoff = (max_hz + stop_edge) / 2.0 / input_rate_hz;
+    let width = 2.0 * PI * (stop_edge - max_hz) / input_rate_hz;
+    let mut count = ((ATTENUATION_DB - 8.0) / (2.285 * width)).ceil() as usize + 1;
+    if count.is_multiple_of(2) {
+        count += 1;
+    }
+
+    let mid = (count - 1) as f64 / 2.0;
+    let window = kaiser(count, KAISER_BETA);
+    let mut taps: Vec<f64> = (0..count)
+        .map(|i| {
+            let k = i as f64 - mid;
+            let sinc = if k == 0.0 {
+                2.0 * cutoff
+            } else {
+                (2.0 * PI * cutoff * k).sin() / (PI * k)
+            };
+            sinc * window[i]
+        })
+        .collect();
+    let gain: f64 = taps.iter().sum();
+    taps.iter_mut().for_each(|t| *t /= gain);
+
+    taps
+}
+
 impl Decimator {
     /// Designs a decimator for `input_rate_hz` input that must show `0..=max_hz`.
     ///
@@ -61,30 +90,8 @@ impl Decimator {
             });
         }
 
-        let output_rate = input_rate_hz / factor as f64;
-        let stop_edge = output_rate - max_hz;
-        let cutoff = (max_hz + stop_edge) / 2.0 / input_rate_hz;
-        let width = 2.0 * PI * (stop_edge - max_hz) / input_rate_hz;
-        let mut count = ((ATTENUATION_DB - 8.0) / (2.285 * width)).ceil() as usize + 1;
-        if count.is_multiple_of(2) {
-            count += 1;
-        }
-
-        let mid = (count - 1) as f64 / 2.0;
-        let window = kaiser(count, KAISER_BETA);
-        let mut taps: Vec<f64> = (0..count)
-            .map(|i| {
-                let k = i as f64 - mid;
-                let sinc = if k == 0.0 {
-                    2.0 * cutoff
-                } else {
-                    (2.0 * PI * cutoff * k).sin() / (PI * k)
-                };
-                sinc * window[i]
-            })
-            .collect();
-        let gain: f64 = taps.iter().sum();
-        taps.iter_mut().for_each(|t| *t /= gain);
+        let taps = filter_taps(input_rate_hz, max_hz, factor);
+        let count = taps.len();
 
         Ok(Self {
             input_rate_hz,

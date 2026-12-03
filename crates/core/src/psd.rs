@@ -169,6 +169,43 @@ fn validated_rate(s: &RawSamples) -> Result<f64, CoreError> {
     Ok(fs)
 }
 
+fn sum_stretches(
+    s: &RawSamples,
+    stretches: &[Range<usize>],
+    nfft: usize,
+    fs: f64,
+    window: &[f64],
+) -> Result<([Vec<f64>; 3], usize), CoreError> {
+    let bins = nfft / 2 + 1;
+    let n = s.t.len();
+    let mut sums = [vec![0.0; bins], vec![0.0; bins], vec![0.0; bins]];
+    let mut total = 0usize;
+    for r in stretches {
+        let mut stretch_windows = 0usize;
+        if r.start > r.end || r.end > n {
+            return Err(CoreError::InvalidParameter(format!(
+                "stretch {}..{} is outside the {n} samples",
+                r.start, r.end
+            )));
+        }
+        if r.len() < nfft {
+            return Err(CoreError::TooFewSamples {
+                have: r.len(),
+                need: nfft,
+            });
+        }
+        for (sum, col) in sums.iter_mut().zip([&s.x, &s.y, &s.z]) {
+            let (acc, windows) = welch_sum(&col[r.clone()], fs, nfft, window);
+            stretch_windows = windows;
+            for (a, b) in sum.iter_mut().zip(&acc) {
+                *a += b;
+            }
+        }
+        total += stretch_windows;
+    }
+    Ok((sums, total))
+}
+
 impl CalibrationData {
     /// Computes the PSD of a recording as Klipper's `calc_freq_response` does.
     ///
@@ -254,34 +291,9 @@ impl CalibrationData {
             )));
         }
         let fs = validated_rate(s)?;
-        let n = s.t.len();
         let window = kaiser(nfft, 6.0);
         let bins = nfft / 2 + 1;
-        let mut sums = [vec![0.0; bins], vec![0.0; bins], vec![0.0; bins]];
-        let mut total = 0usize;
-        for r in stretches {
-            let mut stretch_windows = 0usize;
-            if r.start > r.end || r.end > n {
-                return Err(CoreError::InvalidParameter(format!(
-                    "stretch {}..{} is outside the {n} samples",
-                    r.start, r.end
-                )));
-            }
-            if r.len() < nfft {
-                return Err(CoreError::TooFewSamples {
-                    have: r.len(),
-                    need: nfft,
-                });
-            }
-            for (sum, col) in sums.iter_mut().zip([&s.x, &s.y, &s.z]) {
-                let (acc, windows) = welch_sum(&col[r.clone()], fs, nfft, &window);
-                stretch_windows = windows;
-                for (a, b) in sum.iter_mut().zip(&acc) {
-                    *a += b;
-                }
-            }
-            total += stretch_windows;
-        }
+        let (sums, total) = sum_stretches(s, stretches, nfft, fs, &window)?;
         let [psd_x, psd_y, psd_z] =
             sums.map(|v| v.iter().map(|p| p / total as f64).collect::<Vec<f64>>());
         let psd_sum = (0..bins).map(|i| psd_x[i] + psd_y[i] + psd_z[i]).collect();
