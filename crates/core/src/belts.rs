@@ -344,13 +344,25 @@ fn resample_and_find_peaks(
         .map(|(f, p)| (*f, *p))
         .unzip();
     let resampled = interp(grid, &cut_freqs, &cut_psd);
+    let peaks = find_belt_peaks(grid, freqs, &cut_freqs, &cut_psd, bin, sweep);
+    (resampled, peaks)
+}
+
+fn find_belt_peaks(
+    grid: &[f64],
+    freqs: &[f64],
+    cut_freqs: &[f64],
+    cut_psd: &[f64],
+    bin: f64,
+    sweep: Option<(f64, f64)>,
+) -> Vec<(usize, f64)> {
     // A peak outside the sweep is noise: it would become an unpaired peak and cost health points
     // that the similarity, read over the band, never sees. Its height must not set the
     // threshold either, or a tall one hides the real peaks inside the band.
     let in_band = |f: f64| sweep.is_none_or(|(lo, hi)| f >= lo && f <= hi);
     let band: Vec<f64> = cut_freqs
         .iter()
-        .zip(&cut_psd)
+        .zip(cut_psd)
         .filter(|(f, _)| in_band(**f))
         .map(|(_, v)| *v)
         .collect();
@@ -369,7 +381,7 @@ fn resample_and_find_peaks(
     };
     let step = (grid[grid.len() - 1] - grid[0]) / (grid.len() - 1) as f64;
     let mut peaks: Vec<(usize, f64)> = detect_peaks_whole_prominent(
-        &cut_psd,
+        cut_psd,
         threshold,
         points(PEAK_WINDOW_BINS),
         points(PEAK_VICINITY_BINS),
@@ -387,7 +399,7 @@ fn resample_and_find_peaks(
     .collect();
     peaks.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
     peaks.dedup_by_key(|p| p.0);
-    (resampled, peaks)
+    peaks
 }
 
 /// Median gap between neighbouring bins in Hz; 0 when there are fewer than two.
