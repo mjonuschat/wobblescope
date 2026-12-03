@@ -238,25 +238,7 @@ pub fn parse_settings(query: &Value, info: &Value) -> Result<PrinterSettings, Se
         .and_then(Value::as_object)
         .ok_or(SettingsError::NoSettings)?;
     let variant = parse_variant(info);
-    let tester = all.get("resonance_tester").and_then(Value::as_object);
-    let read = |key: &str, needed: bool| {
-        let value = tester.and_then(|t| t.get(key)).and_then(number);
-        Setting {
-            value,
-            // Without a fork the daemon knows, only what the config shows can be overridden.
-            overridable: variant != Variant::Unknown || value.is_some(),
-            needed,
-        }
-    };
-    let settings = ResonanceSettings {
-        freq_start: read("min_freq", true),
-        freq_end: read("max_freq", true),
-        hz_per_sec: read("hz_per_sec", true),
-        accel_per_hz: read("accel_per_hz", true),
-        sweeping_accel: read("sweeping_accel", false),
-        sweeping_period: read("sweeping_period", false),
-        move_speed: read("move_speed", false),
-    };
+    let settings = parse_resonance_settings(all, variant);
     let default_mode = if settings.sweeping_period.value.is_some_and(|p| p > 0.0) {
         Mode::Sweep
     } else {
@@ -284,6 +266,31 @@ pub fn parse_settings(query: &Value, info: &Value) -> Result<PrinterSettings, Se
         segment_overhead_seconds: crate::capture::request::SEGMENT_OVERHEAD_SECONDS,
         input_shaper_configured: all.contains_key("input_shaper"),
     })
+}
+
+fn parse_resonance_settings(
+    all: &serde_json::Map<String, Value>,
+    variant: Variant,
+) -> ResonanceSettings {
+    let tester = all.get("resonance_tester").and_then(Value::as_object);
+    let read = |key: &str, needed: bool| {
+        let value = tester.and_then(|t| t.get(key)).and_then(number);
+        Setting {
+            value,
+            // Without a fork the daemon knows, only what the config shows can be overridden.
+            overridable: variant != Variant::Unknown || value.is_some(),
+            needed,
+        }
+    };
+    ResonanceSettings {
+        freq_start: read("min_freq", true),
+        freq_end: read("max_freq", true),
+        hz_per_sec: read("hz_per_sec", true),
+        accel_per_hz: read("accel_per_hz", true),
+        sweeping_accel: read("sweeping_accel", false),
+        sweeping_period: read("sweeping_period", false),
+        move_speed: read("move_speed", false),
+    }
 }
 
 fn parse_machine(
