@@ -433,6 +433,60 @@ pub fn load(path: Option<&Path>) -> Result<Settings, ConfigError> {
         key,
         reason,
     };
+    validate_storage(&raw, path)?;
+    let defaults = Settings::default();
+    let stream = stream_settings(&raw, &defaults, path)?;
+    if raw.moonraker_api_key.as_deref() == Some("") {
+        return Err(invalid("moonraker_api_key", "must not be empty"));
+    }
+    let (listen, trusted_proxies, allowed_hosts) = network_settings(&raw, path)?;
+    validate_commands(&raw, path)?;
+    let moonraker_url = match raw.moonraker_url {
+        Some(text) => moonraker_url(&text).map_err(|reason| invalid("moonraker_url", reason))?,
+        None => defaults.moonraker_url,
+    };
+    let moonraker_tls = TlsOptions {
+        ca_file: raw.moonraker_ca_file,
+        insecure_skip_verify: raw.moonraker_insecure_skip_verify.unwrap_or(false),
+    };
+    validate_tls(&moonraker_tls, &moonraker_url, path)?;
+    Ok(Settings {
+        listen,
+        trusted_proxies,
+        allowed_hosts,
+        check_host_header: raw.check_host_header.unwrap_or(defaults.check_host_header),
+        level_command: raw.level_command,
+        before_test_command: raw.before_test_command,
+        after_test_command: raw.after_test_command,
+        moonraker_url,
+        moonraker_tls,
+        moonraker_api_key: raw.moonraker_api_key,
+        max_segment_seconds: raw
+            .max_segment_seconds
+            .unwrap_or(defaults.max_segment_seconds),
+        stream_idle_updates_per_second: stream.idle,
+        stream_printing_updates_per_second: stream.printing,
+        stream_max_updates_per_second: stream.max_rate,
+        stream_default_max_hz: stream.default_hz,
+        stream_max_hz: stream.max_hz,
+        storage_dir: raw.storage_dir,
+        retention_cap_bytes: raw
+            .retention_cap_mib
+            .map_or(defaults.retention_cap_bytes, |m| m.saturating_mul(MIB)),
+        free_space_headroom_bytes: raw
+            .free_space_headroom_mib
+            .map_or(defaults.free_space_headroom_bytes, |m| {
+                m.saturating_mul(MIB)
+            }),
+    })
+}
+
+fn validate_storage(raw: &RawConfig, path: &Path) -> Result<(), ConfigError> {
+    let invalid = |key, reason| ConfigError::Invalid {
+        path: path.to_owned(),
+        key,
+        reason,
+    };
     if raw.storage_dir.as_deref().is_some_and(|d| !d.is_absolute()) {
         return Err(invalid("storage_dir", "must be an absolute path"));
     }
@@ -442,7 +496,27 @@ pub fn load(path: Option<&Path>) -> Result<Settings, ConfigError> {
     if raw.max_segment_seconds == Some(0) {
         return Err(invalid("max_segment_seconds", "must be above 0"));
     }
-    let defaults = Settings::default();
+    Ok(())
+}
+
+struct StreamSettings {
+    idle: f64,
+    printing: f64,
+    max_rate: f64,
+    default_hz: f64,
+    max_hz: f64,
+}
+
+fn stream_settings(
+    raw: &RawConfig,
+    defaults: &Settings,
+    path: &Path,
+) -> Result<StreamSettings, ConfigError> {
+    let invalid = |key, reason| ConfigError::Invalid {
+        path: path.to_owned(),
+        key,
+        reason,
+    };
     let stream_idle = rate(
         raw.stream_idle_updates_per_second,
         defaults.stream_idle_updates_per_second,
@@ -484,16 +558,31 @@ pub fn load(path: Option<&Path>) -> Result<Settings, ConfigError> {
             "must be at least stream_default_max_hz",
         ));
     }
-    if raw.moonraker_api_key.as_deref() == Some("") {
-        return Err(invalid("moonraker_api_key", "must not be empty"));
-    }
+    Ok(StreamSettings {
+        idle: stream_idle,
+        printing: stream_printing,
+        max_rate: stream_max_rate,
+        default_hz: stream_default_hz,
+        max_hz: stream_max_hz,
+    })
+}
+
+fn network_settings(
+    raw: &RawConfig,
+    path: &Path,
+) -> Result<(SocketAddr, Vec<Net>, Vec<String>), ConfigError> {
+    let invalid = |key, reason| ConfigError::Invalid {
+        path: path.to_owned(),
+        key,
+        reason,
+    };
     let entry = |key, entry: &str, reason| ConfigError::InvalidEntry {
         path: path.to_owned(),
         key,
         entry: entry.to_owned(),
         reason,
     };
-    let listen = match raw.listen {
+    let listen = match &raw.listen {
         Some(text) => text.parse().map_err(|_| {
             invalid(
                 "listen",
@@ -520,6 +609,15 @@ pub fn load(path: Option<&Path>) -> Result<Settings, ConfigError> {
         allowed_hosts
             .push(allowed_host(text).map_err(|reason| entry("allowed_hosts", text, reason))?);
     }
+    Ok((listen, trusted_proxies, allowed_hosts))
+}
+
+fn validate_commands(raw: &RawConfig, path: &Path) -> Result<(), ConfigError> {
+    let invalid = |key, reason| ConfigError::Invalid {
+        path: path.to_owned(),
+        key,
+        reason,
+    };
     if let Some(command) = &raw.level_command {
         gcode_command(command).map_err(|reason| invalid("level_command", reason))?;
     }
@@ -531,13 +629,18 @@ pub fn load(path: Option<&Path>) -> Result<Settings, ConfigError> {
             gcode_command(command).map_err(|reason| invalid(key, reason))?;
         }
     }
-    let moonraker_url = match raw.moonraker_url {
-        Some(text) => moonraker_url(&text).map_err(|reason| invalid("moonraker_url", reason))?,
-        None => defaults.moonraker_url,
-    };
-    let moonraker_tls = TlsOptions {
-        ca_file: raw.moonraker_ca_file,
-        insecure_skip_verify: raw.moonraker_insecure_skip_verify.unwrap_or(false),
+    Ok(())
+}
+
+fn validate_tls(
+    moonraker_tls: &TlsOptions,
+    moonraker_url: &Uri,
+    path: &Path,
+) -> Result<(), ConfigError> {
+    let invalid = |key, reason| ConfigError::Invalid {
+        path: path.to_owned(),
+        key,
+        reason,
     };
     if moonraker_tls.ca_file.is_some() && moonraker_tls.insecure_skip_verify {
         return Err(invalid(
@@ -553,35 +656,7 @@ pub fn load(path: Option<&Path>) -> Result<Settings, ConfigError> {
         };
         return Err(invalid(key, "only applies when moonraker_url is https"));
     }
-    Ok(Settings {
-        listen,
-        trusted_proxies,
-        allowed_hosts,
-        check_host_header: raw.check_host_header.unwrap_or(defaults.check_host_header),
-        level_command: raw.level_command,
-        before_test_command: raw.before_test_command,
-        after_test_command: raw.after_test_command,
-        moonraker_url,
-        moonraker_tls,
-        moonraker_api_key: raw.moonraker_api_key,
-        max_segment_seconds: raw
-            .max_segment_seconds
-            .unwrap_or(defaults.max_segment_seconds),
-        stream_idle_updates_per_second: stream_idle,
-        stream_printing_updates_per_second: stream_printing,
-        stream_max_updates_per_second: stream_max_rate,
-        stream_default_max_hz: stream_default_hz,
-        stream_max_hz,
-        storage_dir: raw.storage_dir,
-        retention_cap_bytes: raw
-            .retention_cap_mib
-            .map_or(defaults.retention_cap_bytes, |m| m.saturating_mul(MIB)),
-        free_space_headroom_bytes: raw
-            .free_space_headroom_mib
-            .map_or(defaults.free_space_headroom_bytes, |m| {
-                m.saturating_mul(MIB)
-            }),
-    })
+    Ok(())
 }
 
 /// The data directory Moonraker's layout implies: `wobblescope` beside the config root, which
