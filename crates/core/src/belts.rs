@@ -566,7 +566,7 @@ fn imbalance_windows(
     span: f64,
 ) -> Vec<ImbalanceWindow> {
     let count = (span / IMBALANCE_WINDOW_HZ).floor() as usize;
-    let windows: Vec<ImbalanceWindow> = (0..count)
+    (0..count)
         .map(|k| {
             // Both edges are computed from `start`, so a shared edge is the same value.
             let lo = start + k as f64 * IMBALANCE_WINDOW_HZ;
@@ -594,8 +594,7 @@ fn imbalance_windows(
                 eligible: false,
             }
         })
-        .collect();
-    windows
+        .collect()
 }
 
 fn best_imbalance_run(windows: &[ImbalanceWindow]) -> Option<(f64, usize)> {
