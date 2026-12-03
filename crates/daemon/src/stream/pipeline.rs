@@ -280,22 +280,7 @@ impl ChipPipeline {
         }
     }
 
-    fn health(&mut self, now: Instant, out: &mut Vec<Output>) {
-        let measured = match &self.state {
-            State::Measuring { held } => {
-                let times: Vec<f64> = held.iter().flat_map(|s| s.t.iter().copied()).collect();
-                rate_from_times(&times)
-            }
-            _ => rate_from_times(&self.window_times),
-        };
-        self.window_times.clear();
-
-        if let (Some(rate), State::Running { input_rate_hz, .. }) = (measured, &self.state)
-            && (rate - input_rate_hz).abs() > REBUILD_TOLERANCE * input_rate_hz
-        {
-            self.build(Some(rate), Vec::new(), now, out);
-        }
-
+    fn health_warnings(&mut self, measured: Option<f64>) -> Vec<String> {
         let mut warnings = Vec::new();
         if let (Some(rate), Some(nominal)) = (measured, self.nominal_rate_hz)
             && rate < LOW_RATE_FRACTION * nominal
@@ -316,6 +301,26 @@ impl ChipPipeline {
                 "{dropped} batches were ignored (bad or out-of-order samples)"
             ));
         }
+        warnings
+    }
+
+    fn health(&mut self, now: Instant, out: &mut Vec<Output>) {
+        let measured = match &self.state {
+            State::Measuring { held } => {
+                let times: Vec<f64> = held.iter().flat_map(|s| s.t.iter().copied()).collect();
+                rate_from_times(&times)
+            }
+            _ => rate_from_times(&self.window_times),
+        };
+        self.window_times.clear();
+
+        if let (Some(rate), State::Running { input_rate_hz, .. }) = (measured, &self.state)
+            && (rate - input_rate_hz).abs() > REBUILD_TOLERANCE * input_rate_hz
+        {
+            self.build(Some(rate), Vec::new(), now, out);
+        }
+
+        let warnings = self.health_warnings(measured);
         out.push(Output::Message(ServerMessage::Health {
             chip: self.name.clone(),
             measured_rate_hz: measured.unwrap_or(0.0),
