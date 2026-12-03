@@ -305,66 +305,86 @@ fn handle(
             max_hz,
             updates_per_second,
         } => {
-            let refuse = |reason: &str| {
-                outbox.push(Entry::Reliable(ServerMessage::Refused {
-                    chip: chip.clone(),
-                    reason: reason.to_owned(),
-                }));
-            };
-            subscriptions.prune();
-            if moonraker.control().is_none() {
-                return refuse("Moonraker is not connected");
-            }
-            let Some(known) = moonraker
-                .chips()
-                .list
-                .chips
-                .into_iter()
-                .find(|c| c.section == chip)
-            else {
-                return refuse("no such accelerometer");
-            };
-            let requested = clamp_request(max_hz, updates_per_second, f64::INFINITY, limits);
-            if let Some(subscription) = subscriptions.chips.get_mut(&chip) {
-                if subscription.requested == requested {
-                    return;
-                }
-                if subscription.settings.send(requested).is_ok() {
-                    subscription.requested = requested;
-                    return;
-                }
-                subscriptions.chips.remove(&chip);
-            }
-            if subscriptions.chips.len() >= limits.max_chips {
-                return refuse(&format!(
-                    "at most {} accelerometers can be streamed at once",
-                    limits.max_chips
-                ));
-            }
-            let index = subscriptions.take_index();
-            let (settings, changes) = watch::channel(requested);
-            let task = tokio::spawn(run_chip(
-                ChipRun {
-                    chip: known,
-                    index,
-                    limits: limits.clone(),
-                    moonraker: moonraker.clone(),
-                    outbox: outbox.clone(),
-                },
-                requested,
-                changes,
-            ));
-            subscriptions.chips.insert(
+            subscribe(
                 chip,
-                Subscription {
-                    task,
-                    index,
-                    settings,
-                    requested,
-                },
+                max_hz,
+                updates_per_second,
+                subscriptions,
+                moonraker,
+                limits,
+                outbox,
             );
         }
     }
+}
+
+fn subscribe(
+    chip: String,
+    max_hz: f64,
+    updates_per_second: f64,
+    subscriptions: &mut Subscriptions,
+    moonraker: &Moonraker,
+    limits: &StreamLimits,
+    outbox: &Arc<Outbox>,
+) {
+    let refuse = |reason: &str| {
+        outbox.push(Entry::Reliable(ServerMessage::Refused {
+            chip: chip.clone(),
+            reason: reason.to_owned(),
+        }));
+    };
+    subscriptions.prune();
+    if moonraker.control().is_none() {
+        return refuse("Moonraker is not connected");
+    }
+    let Some(known) = moonraker
+        .chips()
+        .list
+        .chips
+        .into_iter()
+        .find(|c| c.section == chip)
+    else {
+        return refuse("no such accelerometer");
+    };
+    let requested = clamp_request(max_hz, updates_per_second, f64::INFINITY, limits);
+    if let Some(subscription) = subscriptions.chips.get_mut(&chip) {
+        if subscription.requested == requested {
+            return;
+        }
+        if subscription.settings.send(requested).is_ok() {
+            subscription.requested = requested;
+            return;
+        }
+        subscriptions.chips.remove(&chip);
+    }
+    if subscriptions.chips.len() >= limits.max_chips {
+        return refuse(&format!(
+            "at most {} accelerometers can be streamed at once",
+            limits.max_chips
+        ));
+    }
+    let index = subscriptions.take_index();
+    let (settings, changes) = watch::channel(requested);
+    let task = tokio::spawn(run_chip(
+        ChipRun {
+            chip: known,
+            index,
+            limits: limits.clone(),
+            moonraker: moonraker.clone(),
+            outbox: outbox.clone(),
+        },
+        requested,
+        changes,
+    ));
+    subscriptions.chips.insert(
+        chip,
+        Subscription {
+            task,
+            index,
+            settings,
+            requested,
+        },
+    );
 }
 
 struct ChipRun {
