@@ -10,7 +10,7 @@ use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
-use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::Instant;
 
 use super::ApiState;
@@ -153,6 +153,65 @@ fn forward_command(text: &str, commands: &UnboundedSender<Command>) {
     }
 }
 
+async fn refuse(socket: &mut WebSocket, refusal: Refusal, write_timeout: Duration) {
+    let failures = match refusal {
+        Refusal::Checks(failures) => failures,
+        Refusal::Invalid(message) => vec![CheckFailure::new(CheckId::Request, message)],
+    };
+    write(
+        socket,
+        &HoldServerMessage::Refused { failures },
+        write_timeout,
+    )
+    .await;
+    close(socket, write_timeout).await;
+}
+
+/// Pumps events to the client and client commands to the hold until the hold ends.
+async fn relay(
+    socket: &mut WebSocket,
+    commands: &UnboundedSender<Command>,
+    events: &mut UnboundedReceiver<HoldEvent>,
+    mut run: tokio::task::JoinHandle<HoldEnded>,
+    timings: &HoldSocketTimings,
+) -> HoldEnded {
+    let write_timeout = timings.write_timeout;
+    let silence = tokio::time::sleep(timings.keepalive_silence);
+    tokio::pin!(silence);
+    let mut lost = false;
+    loop {
+        tokio::select! {
+            Some(event) = events.recv() => {
+                if !write(socket, &to_message(event), write_timeout).await && !lost {
+                    lost = true;
+                    let _ = commands.send(Command::ConnectionLost);
+                }
+            }
+            incoming = socket.recv(), if !lost => match incoming {
+                None | Some(Err(_) | Ok(Message::Close(_))) => {
+                    lost = true;
+                    let _ = commands.send(Command::ConnectionLost);
+                }
+                Some(Ok(Message::Text(text))) => {
+                    silence.as_mut().reset(Instant::now() + timings.keepalive_silence);
+                    forward_command(&text, commands);
+                }
+                Some(Ok(_)) => {}
+            },
+            () = &mut silence, if !lost => {
+                lost = true;
+                let _ = commands.send(Command::ConnectionLost);
+            }
+            result = &mut run => {
+                return result.unwrap_or_else(|e| HoldEnded {
+                    reason: EndReason::Failed { message: format!("the hold task failed: {e}") },
+                    restore: Restore::NotNeeded,
+                });
+            }
+        }
+    }
+}
+
 async fn serve(mut socket: WebSocket, state: ApiState) {
     let timings = state.capture.hold.clone();
     let write_timeout = timings.write_timeout;
@@ -167,57 +226,14 @@ async fn serve(mut socket: WebSocket, state: ApiState) {
     let hold = match begin(&deps, request).await {
         Ok(hold) => hold,
         Err(refusal) => {
-            let failures = match refusal {
-                Refusal::Checks(failures) => failures,
-                Refusal::Invalid(message) => vec![CheckFailure::new(CheckId::Request, message)],
-            };
-            write(
-                &mut socket,
-                &HoldServerMessage::Refused { failures },
-                write_timeout,
-            )
-            .await;
-            close(&mut socket, write_timeout).await;
+            refuse(&mut socket, refusal, write_timeout).await;
             return;
         }
     };
     let (commands, command_rx) = unbounded_channel();
     let (event_tx, mut events) = unbounded_channel();
-    let mut run = tokio::spawn(hold.run(command_rx, event_tx));
-    let silence = tokio::time::sleep(timings.keepalive_silence);
-    tokio::pin!(silence);
-    let mut lost = false;
-    let ended = loop {
-        tokio::select! {
-            Some(event) = events.recv() => {
-                if !write(&mut socket, &to_message(event), write_timeout).await && !lost {
-                    lost = true;
-                    let _ = commands.send(Command::ConnectionLost);
-                }
-            }
-            incoming = socket.recv(), if !lost => match incoming {
-                None | Some(Err(_) | Ok(Message::Close(_))) => {
-                    lost = true;
-                    let _ = commands.send(Command::ConnectionLost);
-                }
-                Some(Ok(Message::Text(text))) => {
-                    silence.as_mut().reset(Instant::now() + timings.keepalive_silence);
-                    forward_command(&text, &commands);
-                }
-                Some(Ok(_)) => {}
-            },
-            () = &mut silence, if !lost => {
-                lost = true;
-                let _ = commands.send(Command::ConnectionLost);
-            }
-            result = &mut run => {
-                break result.unwrap_or_else(|e| HoldEnded {
-                    reason: EndReason::Failed { message: format!("the hold task failed: {e}") },
-                    restore: Restore::NotNeeded,
-                });
-            }
-        }
-    };
+    let run = tokio::spawn(hold.run(command_rx, event_tx));
+    let ended = relay(&mut socket, &commands, &mut events, run, &timings).await;
     while let Ok(event) = events.try_recv() {
         write(&mut socket, &to_message(event), write_timeout).await;
     }
