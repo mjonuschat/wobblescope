@@ -428,6 +428,10 @@ pub fn load(path: Option<&Path>) -> Result<Settings, ConfigError> {
         source,
     })?;
     let raw: RawConfig = toml::from_str(&text).map_err(|e| parse_error(path, &text, &e))?;
+    settings_from_raw(raw, path)
+}
+
+fn settings_from_raw(raw: RawConfig, path: &Path) -> Result<Settings, ConfigError> {
     let invalid = |key, reason| ConfigError::Invalid {
         path: path.to_owned(),
         key,
