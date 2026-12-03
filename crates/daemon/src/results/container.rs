@@ -406,6 +406,13 @@ impl ResultFile {
     /// # Errors
     /// [`ResultError::Corrupt`] naming the first entry that fails.
     pub fn verify(&self) -> Result<(), ResultError> {
+        self.check_entry_set()?;
+        let mut archive = self.archive()?;
+        let counts = self.verified_sample_counts(&mut archive)?;
+        self.verify_samples(&mut archive, &counts)
+    }
+
+    fn check_entry_set(&self) -> Result<(), ResultError> {
         let expected: BTreeSet<&str> = self
             .record
             .manifest
@@ -419,12 +426,19 @@ impl ResultFile {
                 "entry {name} does not match the manifest"
             )));
         }
-        let mut archive = self.archive()?;
+        Ok(())
+    }
+
+    /// Checks `meta.json` against its hash and returns the sample count it states per file.
+    fn verified_sample_counts(
+        &self,
+        archive: &mut ZipArchive<File>,
+    ) -> Result<BTreeMap<String, u32>, ResultError> {
         let meta_hash =
             self.record.manifest.get(META_NAME).ok_or_else(|| {
                 ResultError::Corrupt("meta.json is not in the manifest".to_owned())
             })?;
-        let meta_bytes = read_entry(&mut archive, META_NAME, LIMITS.meta)?;
+        let meta_bytes = read_entry(archive, META_NAME, LIMITS.meta)?;
         if sha256_hex(&meta_bytes) != *meta_hash {
             return Err(ResultError::Corrupt(format!("{META_NAME} fails its hash")));
         }
@@ -441,12 +455,20 @@ impl ResultFile {
         {
             return Err(ResultError::Corrupt(format!("{name} is missing")));
         }
+        Ok(counts)
+    }
+
+    fn verify_samples(
+        &self,
+        archive: &mut ZipArchive<File>,
+        counts: &BTreeMap<String, u32>,
+    ) -> Result<(), ResultError> {
         // One sample at a time: its bytes are dropped before the next entry is read.
         for (name, hash) in &self.record.manifest {
             if !name.starts_with(SAMPLES_PREFIX) {
                 continue;
             }
-            let bytes = read_entry(&mut archive, name, LIMITS.sample)?;
+            let bytes = read_entry(archive, name, LIMITS.sample)?;
             if sha256_hex(&bytes) != *hash {
                 return Err(ResultError::Corrupt(format!("{name} fails its hash")));
             }
