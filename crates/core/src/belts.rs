@@ -209,21 +209,14 @@ pub fn compare_psds_in_band(
     let (psd_a, found_a) = resample_and_find_peaks(&grid, freqs_a, psd_a, max_freq, bin, sweep);
     let (psd_b, found_b) = resample_and_find_peaks(&grid, freqs_b, psd_b, max_freq, bin, sweep);
 
-    let (mut index_pairs, unpaired_a, unpaired_b) = pair_peaks(&found_a, &found_b);
-    // Shake&Tune numbers the pairs in the order the greedy match found them (closest
-    // first), so the first label is not the lowest peak. Grid indices rise with frequency.
-    index_pairs.sort_unstable();
-    let highest = highest_in_band(&grid, &psd_a, &psd_b, sweep);
-
-    let (pairs, offsets) = paired_peak_details(
-        &grid,
-        &index_pairs,
-        &found_a,
-        &found_b,
-        &psd_a,
-        &psd_b,
+    let matched = match_peaks(&grid, (&found_a, &found_b), (&psd_a, &psd_b), sweep);
+    let MatchedPeaks {
+        pairs,
+        offsets,
         highest,
-    );
+        unpaired,
+    } = matched;
+    let (unpaired_a, unpaired_b) = unpaired;
     let similarity = band_similarity(&grid, &psd_a, &psd_b, sweep);
     let a = belt_curve(psd_a, &found_a, unpaired_a);
     let b = belt_curve(psd_b, &found_b, unpaired_b);
@@ -420,38 +413,48 @@ fn bin_spacing(freqs: &[f64]) -> f64 {
 /// read from the frequencies, which do not move with the grid. Like Python's `list.remove`, a
 /// matched index takes out only its first occurrence, so duplicates of it stay behind as
 /// unpaired.
+/// A curve's peaks as `(grid index, frequency)`.
+type Peaks<'a> = &'a [(usize, f64)];
+
+struct MatchedPeaks {
+    pairs: Vec<BeltPair>,
+    offsets: Vec<PeakOffset>,
+    highest: f64,
+    unpaired: (Vec<usize>, Vec<usize>),
+}
+
+fn match_peaks(
+    grid: &[f64],
+    found: (Peaks, Peaks),
+    psd: (&[f64], &[f64]),
+    sweep: Option<(f64, f64)>,
+) -> MatchedPeaks {
+    let (found_a, found_b) = found;
+    let (psd_a, psd_b) = psd;
+    let (mut index_pairs, unpaired_a, unpaired_b) = pair_peaks(found_a, found_b);
+    // Shake&Tune numbers the pairs in the order the greedy match found them (closest
+    // first), so the first label is not the lowest peak. Grid indices rise with frequency.
+    index_pairs.sort_unstable();
+    let highest = highest_in_band(grid, psd_a, psd_b, sweep);
+    let (pairs, offsets) =
+        paired_peak_details(grid, &index_pairs, found_a, found_b, psd_a, psd_b, highest);
+    MatchedPeaks {
+        pairs,
+        offsets,
+        highest,
+        unpaired: (unpaired_a, unpaired_b),
+    }
+}
+
 fn pair_peaks(
     peaks_a: &[(usize, f64)],
     peaks_b: &[(usize, f64)],
 ) -> (Vec<(usize, usize)>, Vec<usize>, Vec<usize>) {
-    let mut distances: Vec<f64> = peaks_a
-        .iter()
-        .flat_map(|&(_, p)| peaks_b.iter().map(move |&(_, q)| (p - q).abs()))
-        .collect();
-    let threshold = if distances.is_empty() {
-        PAIR_CAP_HZ
-    } else {
-        distances.sort_by(f64::total_cmp);
-        let iqr = percentile(&distances, 75.0) - percentile(&distances, 25.0);
-        (median(&distances) + 1.5 * iqr).min(PAIR_CAP_HZ)
-    };
-
+    let threshold = pairing_threshold(peaks_a, peaks_b);
     let mut pairs = Vec::new();
     let mut left_a = peaks_a.to_vec();
     let mut left_b = peaks_b.to_vec();
-    while !left_a.is_empty() && !left_b.is_empty() {
-        let mut min_distance = f64::INFINITY;
-        let mut best = None;
-        for &(p, fp) in &left_a {
-            for &(q, fq) in &left_b {
-                let distance = (fp - fq).abs();
-                if distance <= threshold && distance < min_distance {
-                    min_distance = distance;
-                    best = Some((p, q));
-                }
-            }
-        }
-        let Some((p, q)) = best else { break };
+    while let Some((p, q)) = closest_pair(&left_a, &left_b, threshold) {
         pairs.push((p, q));
         remove_first(&mut left_a, p);
         remove_first(&mut left_b, q);
@@ -461,6 +464,41 @@ fn pair_peaks(
         left_a.into_iter().map(|p| p.0).collect(),
         left_b.into_iter().map(|p| p.0).collect(),
     )
+}
+
+/// The farthest two peaks may be apart and still pair: an outlier fence over all
+/// cross-curve distances, capped at `PAIR_CAP_HZ`.
+fn pairing_threshold(peaks_a: &[(usize, f64)], peaks_b: &[(usize, f64)]) -> f64 {
+    let mut distances: Vec<f64> = peaks_a
+        .iter()
+        .flat_map(|&(_, p)| peaks_b.iter().map(move |&(_, q)| (p - q).abs()))
+        .collect();
+    if distances.is_empty() {
+        return PAIR_CAP_HZ;
+    }
+    distances.sort_by(f64::total_cmp);
+    let iqr = percentile(&distances, 75.0) - percentile(&distances, 25.0);
+    (median(&distances) + 1.5 * iqr).min(PAIR_CAP_HZ)
+}
+
+/// The closest remaining cross-curve pair within `threshold`, the first on ties.
+fn closest_pair(
+    left_a: &[(usize, f64)],
+    left_b: &[(usize, f64)],
+    threshold: f64,
+) -> Option<(usize, usize)> {
+    let mut min_distance = f64::INFINITY;
+    let mut best = None;
+    for &(p, fp) in left_a {
+        for &(q, fq) in left_b {
+            let distance = (fp - fq).abs();
+            if distance <= threshold && distance < min_distance {
+                min_distance = distance;
+                best = Some((p, q));
+            }
+        }
+    }
+    best
 }
 
 fn remove_first(list: &mut Vec<(usize, f64)>, value: usize) {
