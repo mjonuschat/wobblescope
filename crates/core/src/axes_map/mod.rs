@@ -257,19 +257,7 @@ fn analyze(
     params: &AxesMapParams,
     method: segment::Method,
 ) -> Result<AxesMapResult, CoreError> {
-    let inverse = map::inverse_matrix(input.configured_map.as_deref());
-    let [s0, s1, s2] = &input.segments;
-    let [w0, w1, w2] = &input.windows;
-    let (s0, s1, s2) = (
-        within(s0, w0.as_ref())?,
-        within(s1, w1.as_ref())?,
-        within(s2, w2.as_ref())?,
-    );
-    let segments = [
-        segment::process_segment(&s0, inverse.as_ref(), method)?,
-        segment::process_segment(&s1, inverse.as_ref(), method)?,
-        segment::process_segment(&s2, inverse.as_ref(), method)?,
-    ];
+    let segments = processed_segments(input, method)?;
 
     let case = match bed::classify(input.mounting, &segments, params)? {
         bed::MotionCase::Full
@@ -284,28 +272,15 @@ fn analyze(
     let gravity = segments.iter().map(|s| s.gravity).sum::<f64>() / 3.0;
     let noise = segments.iter().map(|s| s.noise_level).sum::<f64>() / 3.0;
 
-    let outcome = match case {
-        bed::MotionCase::NoMotion => no_motion_outcome(params),
-        bed::MotionCase::Partial { moving } => partial_outcome(&segments, &moving, input.mounting),
-        bed::MotionCase::Full => complete_outcome(
-            &segments,
-            None,
-            input.mounting,
-            noise,
-            gravity,
-            params,
-            method,
-        ),
-        bed::MotionCase::Complete { missing } => complete_outcome(
-            &segments,
-            Some(missing),
-            input.mounting,
-            noise,
-            gravity,
-            params,
-            method,
-        ),
-    };
+    let outcome = outcome_for_case(
+        case,
+        &segments,
+        input.mounting,
+        noise,
+        gravity,
+        params,
+        method,
+    );
     let Outcome {
         state,
         map,
@@ -339,6 +314,52 @@ fn analyze(
         curves: [c0, c1, c2],
         core_version: crate::CORE_VERSION.to_owned(),
     })
+}
+
+fn processed_segments(
+    input: &AxesMapInput,
+    method: segment::Method,
+) -> Result<[segment::SegmentResult; 3], CoreError> {
+    let inverse = map::inverse_matrix(input.configured_map.as_deref());
+    let [s0, s1, s2] = &input.segments;
+    let [w0, w1, w2] = &input.windows;
+    let (s0, s1, s2) = (
+        within(s0, w0.as_ref())?,
+        within(s1, w1.as_ref())?,
+        within(s2, w2.as_ref())?,
+    );
+    Ok([
+        segment::process_segment(&s0, inverse.as_ref(), method)?,
+        segment::process_segment(&s1, inverse.as_ref(), method)?,
+        segment::process_segment(&s2, inverse.as_ref(), method)?,
+    ])
+}
+
+fn outcome_for_case(
+    case: bed::MotionCase,
+    segments: &[segment::SegmentResult; 3],
+    mounting: Mounting,
+    noise: f64,
+    gravity: f64,
+    params: &AxesMapParams,
+    method: segment::Method,
+) -> Outcome {
+    match case {
+        bed::MotionCase::NoMotion => no_motion_outcome(params),
+        bed::MotionCase::Partial { moving } => partial_outcome(segments, &moving, mounting),
+        bed::MotionCase::Full => {
+            complete_outcome(segments, None, mounting, noise, gravity, params, method)
+        }
+        bed::MotionCase::Complete { missing } => complete_outcome(
+            segments,
+            Some(missing),
+            mounting,
+            noise,
+            gravity,
+            params,
+            method,
+        ),
+    }
 }
 
 /// The parts of an `AxesMapResult` that depend on which axes could be determined.

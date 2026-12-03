@@ -156,11 +156,7 @@ fn determinant(m: &Matrix) -> f64 {
 
 /// One-sided Jacobi SVD of a 3x3 matrix: returns `U` and `Vt` with singular values sorted
 /// descending, so the last column of `U` belongs to the smallest.
-fn svd(m: Matrix) -> (Matrix, Matrix) {
-    // Work on columns: a[k] is column k of the matrix being orthogonalised.
-    let mut a: [[f64; 3]; 3] = std::array::from_fn(|k| [m[0][k], m[1][k], m[2][k]]);
-    let mut v: [[f64; 3]; 3] = std::array::from_fn(|k| std::array::from_fn(|r| f64::from(r == k)));
-
+fn jacobi_sweeps(a: &mut [[f64; 3]; 3], v: &mut [[f64; 3]; 3]) {
     for _ in 0..MAX_SWEEPS {
         let mut rotated = false;
         for p in 0..2 {
@@ -190,6 +186,14 @@ fn svd(m: Matrix) -> (Matrix, Matrix) {
             break;
         }
     }
+}
+
+fn svd(m: Matrix) -> (Matrix, Matrix) {
+    // Work on columns: a[k] is column k of the matrix being orthogonalised.
+    let mut a: [[f64; 3]; 3] = std::array::from_fn(|k| [m[0][k], m[1][k], m[2][k]]);
+    let mut v: [[f64; 3]; 3] = std::array::from_fn(|k| std::array::from_fn(|r| f64::from(r == k)));
+
+    jacobi_sweeps(&mut a, &mut v);
 
     let sigma: [f64; 3] = std::array::from_fn(|k| a[k].iter().map(|x| x * x).sum::<f64>().sqrt());
     let mut order = [0, 1, 2];

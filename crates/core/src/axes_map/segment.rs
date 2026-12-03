@@ -81,6 +81,53 @@ pub(crate) fn process_segment(
     validate_segment(samples)?;
     let n = samples.t.len();
     let time = &samples.t;
+    let mut accel = mapped_acceleration(samples, inverse);
+
+    let rate = if time[n - 1] > time[0] {
+        n as f64 / (time[n - 1] - time[0])
+    } else {
+        FALLBACK_RATE
+    };
+
+    let (medians, gravity) = remove_gravity(&mut accel);
+
+    let noise_level = accel.iter().map(|a| noise_level(a, rate)).sum::<f64>() / 3.0;
+
+    let velocity = segment_velocity(&accel, time, rate, method);
+
+    let DirectionMetrics {
+        peaks,
+        actual_direction,
+        direction_vector,
+        angle_error,
+        confidence,
+        primary,
+    } = direction_metrics(&velocity);
+
+    let peak_time_s = peak_time(&velocity[primary], peaks[primary], time);
+
+    let step = n.div_ceil(MAX_CURVE_POINTS);
+    let curves = SegmentCurves {
+        t: time.iter().step_by(step).map(|t| t - time[0]).collect(),
+        velocity: std::array::from_fn(|k| velocity[k].iter().step_by(step).copied().collect()),
+    };
+
+    Ok(SegmentResult {
+        direction_vector,
+        actual_direction,
+        angle_error,
+        confidence,
+        noise_level,
+        peak_velocities: peaks,
+        gravity,
+        gravity_vector: medians,
+        peak_time_s,
+        curves,
+    })
+}
+
+fn mapped_acceleration(samples: &RawSamples, inverse: Option<&[[f64; 3]; 3]>) -> [Vec<f64>; 3] {
+    let n = samples.t.len();
     let mut accel = [samples.x.clone(), samples.y.clone(), samples.z.clone()];
     if let Some(m) = inverse {
         let mut out = [vec![0.0; n], vec![0.0; n], vec![0.0; n]];
@@ -92,12 +139,10 @@ pub(crate) fn process_segment(
         accel = out;
     }
 
-    let rate = if time[n - 1] > time[0] {
-        n as f64 / (time[n - 1] - time[0])
-    } else {
-        FALLBACK_RATE
-    };
+    accel
+}
 
+fn remove_gravity(accel: &mut [Vec<f64>; 3]) -> ([f64; 3], f64) {
     // Remove gravity (per-axis median).
     let medians = [median(&accel[0]), median(&accel[1]), median(&accel[2])];
     let gravity = medians.iter().map(|g| g * g).sum::<f64>().sqrt();
@@ -105,21 +150,39 @@ pub(crate) fn process_segment(
         a.iter_mut().for_each(|v| *v -= g);
     }
 
-    let noise_level = accel.iter().map(|a| noise_level(a, rate)).sum::<f64>() / 3.0;
+    (medians, gravity)
+}
 
+fn segment_velocity(
+    accel: &[Vec<f64>; 3],
+    time: &[f64],
+    rate: f64,
+    method: Method,
+) -> [Vec<f64>; 3] {
     let stepped = match method {
         Method::Reference => None,
-        Method::Wobblescope => stepped_velocity(&accel, time, rate),
+        Method::Wobblescope => stepped_velocity(accel, time, rate),
     };
-    let velocity: [Vec<f64>; 3] = stepped.unwrap_or_else(|| {
+    stepped.unwrap_or_else(|| {
         std::array::from_fn(|k| {
             let filtered = lowpass(&accel[k], rate);
             correct_drift(integrate(&filtered, time))
         })
-    });
+    })
+}
 
+struct DirectionMetrics {
+    peaks: [f64; 3],
+    actual_direction: [f64; 3],
+    direction_vector: [f64; 3],
+    angle_error: f64,
+    confidence: f64,
+    primary: usize,
+}
+
+fn direction_metrics(velocity: &[Vec<f64>; 3]) -> DirectionMetrics {
     let mut peaks = [0.0; 3];
-    for (p, v) in peaks.iter_mut().zip(&velocity) {
+    for (p, v) in peaks.iter_mut().zip(velocity) {
         let max = v.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         let min = v.iter().copied().fold(f64::INFINITY, f64::min);
         *p = if max.abs() >= min.abs() { max } else { min };
@@ -155,26 +218,14 @@ pub(crate) fn process_segment(
     };
     let confidence = ((dominance - 1.0) / 4.0).clamp(0.0, 1.0);
 
-    let peak_time_s = peak_time(&velocity[primary], peaks[primary], time);
-
-    let step = n.div_ceil(MAX_CURVE_POINTS);
-    let curves = SegmentCurves {
-        t: time.iter().step_by(step).map(|t| t - time[0]).collect(),
-        velocity: std::array::from_fn(|k| velocity[k].iter().step_by(step).copied().collect()),
-    };
-
-    Ok(SegmentResult {
-        direction_vector,
+    DirectionMetrics {
+        peaks,
         actual_direction,
+        direction_vector,
         angle_error,
         confidence,
-        noise_level,
-        peak_velocities: peaks,
-        gravity,
-        gravity_vector: medians,
-        peak_time_s,
-        curves,
-    })
+        primary,
+    }
 }
 
 fn peak_time(matched: &[f64], peak: f64, time: &[f64]) -> f64 {

@@ -57,42 +57,14 @@ pub(crate) fn validate(
     let mut messages = Vec::new();
     let mut status = QualityStatus::Ok;
 
-    let detected = directions.map(|d| dominant_index(&d));
-    if detected[0] == detected[1] || detected[0] == detected[2] || detected[1] == detected[2] {
-        status = QualityStatus::Error;
-        messages.push("Same accelerometer axis detected for multiple machine axes!".to_owned());
-    }
-
-    if checks.mirrored {
-        warn(&mut status);
-        messages.push("Chip looks mirrored: check the wiring and mounting.".to_owned());
-    }
-
-    let counted: Vec<f64> = confidences
-        .iter()
-        .enumerate()
-        .filter(|(axis, _)| Some(*axis) != checks.unmeasured)
-        .map(|(_, c)| *c)
-        .collect();
-    let mean_confidence = counted.iter().sum::<f64>() / counted.len() as f64;
-    if mean_confidence < MIN_CONFIDENCE {
-        warn(&mut status);
-        messages.push(format!(
-            "Low detection confidence ({:.0}%)",
-            mean_confidence * 100.0
-        ));
-    }
-
-    let max_angle = angle_errors
-        .iter()
-        .copied()
-        .fold(f64::NEG_INFINITY, f64::max);
-    if max_angle > MAX_ANGLE_ERROR {
-        warn(&mut status);
-        messages.push(format!(
-            "High angle error detected ({max_angle:.1} degrees)"
-        ));
-    }
+    validate_direction_quality(
+        directions,
+        confidences,
+        angle_errors,
+        checks,
+        &mut status,
+        &mut messages,
+    );
 
     let low = EXPECTED_GRAVITY * (1.0 - GRAVITY_TOLERANCE);
     let high = EXPECTED_GRAVITY * (1.0 + GRAVITY_TOLERANCE);
@@ -113,6 +85,52 @@ pub(crate) fn validate(
         messages.push("Detection quality: GOOD".to_owned());
     }
     Quality { status, messages }
+}
+
+fn validate_direction_quality(
+    directions: &[[f64; 3]; 3],
+    confidences: [f64; 3],
+    angle_errors: [f64; 3],
+    checks: Checks,
+    status: &mut QualityStatus,
+    messages: &mut Vec<String>,
+) {
+    let detected = directions.map(|d| dominant_index(&d));
+    if detected[0] == detected[1] || detected[0] == detected[2] || detected[1] == detected[2] {
+        *status = QualityStatus::Error;
+        messages.push("Same accelerometer axis detected for multiple machine axes!".to_owned());
+    }
+
+    if checks.mirrored {
+        warn(status);
+        messages.push("Chip looks mirrored: check the wiring and mounting.".to_owned());
+    }
+
+    let counted: Vec<f64> = confidences
+        .iter()
+        .enumerate()
+        .filter(|(axis, _)| Some(*axis) != checks.unmeasured)
+        .map(|(_, c)| *c)
+        .collect();
+    let mean_confidence = counted.iter().sum::<f64>() / counted.len() as f64;
+    if mean_confidence < MIN_CONFIDENCE {
+        warn(status);
+        messages.push(format!(
+            "Low detection confidence ({:.0}%)",
+            mean_confidence * 100.0
+        ));
+    }
+
+    let max_angle = angle_errors
+        .iter()
+        .copied()
+        .fold(f64::NEG_INFINITY, f64::max);
+    if max_angle > MAX_ANGLE_ERROR {
+        warn(status);
+        messages.push(format!(
+            "High angle error detected ({max_angle:.1} degrees)"
+        ));
+    }
 }
 
 fn warn(status: &mut QualityStatus) {

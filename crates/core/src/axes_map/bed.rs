@@ -137,44 +137,48 @@ pub(crate) fn classify(
     }
 
     match mounting {
-        Mounting::Toolhead => {
-            let confidences = seg.each_ref().map(|s| s.confidence);
-            let peaks = seg.each_ref().map(|s| {
-                s.peak_velocities
-                    .iter()
-                    .fold(0.0_f64, |m, v| m.max(v.abs()))
-            });
-            Ok(
-                match super::orientation::relative_noise_only_axis(confidences, peaks)?
-                    .or_else(|| weak_repeat(seg, peaks))
-                {
-                    Some(missing) => MotionCase::Complete { missing },
-                    None => MotionCase::Full,
+        Mounting::Toolhead => classify_toolhead(seg),
+        Mounting::Bed => Ok(classify_bed(under)),
+    }
+}
+
+fn classify_toolhead(seg: &[SegmentResult; 3]) -> Result<MotionCase, CoreError> {
+    let confidences = seg.each_ref().map(|s| s.confidence);
+    let peaks = seg.each_ref().map(|s| {
+        s.peak_velocities
+            .iter()
+            .fold(0.0_f64, |m, v| m.max(v.abs()))
+    });
+    Ok(
+        match super::orientation::relative_noise_only_axis(confidences, peaks)?
+            .or_else(|| weak_repeat(seg, peaks))
+        {
+            Some(missing) => MotionCase::Complete { missing },
+            None => MotionCase::Full,
+        },
+    )
+}
+
+fn classify_bed(under: [Option<bool>; 3]) -> MotionCase {
+    let flags = under.map(|u| u == Some(true));
+    match under[2] {
+        // Unknown Z limit: only X and Y decide.
+        None => match (flags[0], flags[1]) {
+            (false, false) => MotionCase::Complete { missing: 2 },
+            (false, true) => MotionCase::Partial { moving: vec![0] },
+            (true, false) => MotionCase::Partial { moving: vec![1] },
+            (true, true) => MotionCase::NoMotion,
+        },
+        Some(_) => {
+            let moving: Vec<usize> = (0..3).filter(|&i| !flags[i]).collect();
+            match moving.len() {
+                3 => MotionCase::Full,
+                2 => MotionCase::Complete {
+                    missing: (0..3).find(|&i| flags[i]).unwrap_or(2),
                 },
-            )
-        }
-        Mounting::Bed => {
-            let flags = under.map(|u| u == Some(true));
-            Ok(match under[2] {
-                // Unknown Z limit: only X and Y decide.
-                None => match (flags[0], flags[1]) {
-                    (false, false) => MotionCase::Complete { missing: 2 },
-                    (false, true) => MotionCase::Partial { moving: vec![0] },
-                    (true, false) => MotionCase::Partial { moving: vec![1] },
-                    (true, true) => MotionCase::NoMotion,
-                },
-                Some(_) => {
-                    let moving: Vec<usize> = (0..3).filter(|&i| !flags[i]).collect();
-                    match moving.len() {
-                        3 => MotionCase::Full,
-                        2 => MotionCase::Complete {
-                            missing: (0..3).find(|&i| flags[i]).unwrap_or(2),
-                        },
-                        1 => MotionCase::Partial { moving },
-                        _ => MotionCase::NoMotion,
-                    }
-                }
-            })
+                1 => MotionCase::Partial { moving },
+                _ => MotionCase::NoMotion,
+            }
         }
     }
 }
