@@ -13,7 +13,7 @@ use crate::numeric::{InterpPlan, arange};
 use crate::psd::{CalibrationData, MAX_FREQ};
 use crate::resonance::{DampingEstimate, FALLBACK_DAMPING, estimate_damping};
 use crate::score::{find_max_accel, remaining_vibrations, shaper_smoothing};
-use crate::shaper::{AUTOTUNE_SHAPERS, Shaper, builtin};
+use crate::shaper::{AUTOTUNE_SHAPERS, Impulses, Shaper, builtin};
 
 /// Damping ratios the robustness check is evaluated across.
 pub const TEST_DAMPING_RATIOS: [f64; 3] = [0.075, 0.1, 0.15];
@@ -623,7 +623,118 @@ fn fit_with_damping(
 ) -> Result<ShaperFit, CoreError> {
     let test_ratios = test_ratios_of(params);
     let test_freqs = test_freqs_of(shaper, params);
-    let max_freq = effective_max_freq(params, &test_freqs);
+    let FitGrid { grid, kept, plans } = fit_grid(data, params, &test_freqs)?;
+    let mut best: Option<usize> = None;
+    let mut results: Vec<CalibrationResult> = Vec::new();
+    for &test_freq in test_freqs.iter().rev() {
+        let imp = shaper.impulses(test_freq, damping_ratio)?;
+        let smoothing = shaper_smoothing(&imp, SMOOTHING_ACCEL, params.scv);
+        if let Some(limit) = params.max_smoothing
+            && limit != 0.0
+            && smoothing > limit
+            && let Some(b) = best
+        {
+            let mut out = vec![results[b].clone()];
+            out.extend(results);
+            return Ok(ShaperFit {
+                freq_bins: grid,
+                results: out,
+            });
+        }
+        let max_accel = find_max_accel(&imp, params.scv);
+
+        let CandidateVibrations {
+            vibrations_max,
+            per_dataset,
+            dataset_vibrs,
+        } = candidate_vibrations(&imp, data, &kept, &test_ratios)?;
+        let score = smoothing * (vibrations_max.powf(1.5) + vibrations_max * 0.2 + 0.01);
+        let vals = merge_candidate_values(grid.len(), &plans, &per_dataset);
+        results.push(CalibrationResult {
+            name: shaper.name().to_owned(),
+            freq: test_freq,
+            vals,
+            vibrs: vibrations_max,
+            dataset_vibrs,
+            smoothing,
+            score,
+            max_accel,
+        });
+        let last = results.len() - 1;
+        if best.is_none_or(|b| results[b].vibrs > results[last].vibrs) {
+            best = Some(last);
+        }
+    }
+
+    select_fit(grid, results, best, params)
+}
+
+fn merge_candidate_values(
+    grid_len: usize,
+    plans: &[InterpPlan],
+    per_dataset: &[Vec<f64>],
+) -> Vec<f64> {
+    let mut vals = vec![0.0_f64; grid_len];
+    for (plan, v) in plans.iter().zip(per_dataset) {
+        for (m, x) in vals.iter_mut().zip(plan.apply(v)) {
+            *m = m.max(x);
+        }
+    }
+    vals
+}
+
+struct CandidateVibrations {
+    vibrations_max: f64,
+    per_dataset: Vec<Vec<f64>>,
+    dataset_vibrs: Vec<f64>,
+}
+
+fn candidate_vibrations(
+    imp: &Impulses,
+    data: &[CalibrationData],
+    kept: &[usize],
+    test_ratios: &[f64],
+) -> Result<CandidateVibrations, CoreError> {
+    let mut vibrations_max = 0.0_f64;
+    let mut per_dataset: Vec<Vec<f64>> = Vec::with_capacity(data.len());
+    let mut dataset_vibrs: Vec<f64> = Vec::with_capacity(data.len());
+    for (d, &keep) in data.iter().zip(kept) {
+        let bins = &d.freq_bins[..keep];
+        let psd = &d.psd_sum[..keep];
+        let mut vals_max = vec![0.0_f64; bins.len()];
+        let mut own_max = 0.0_f64;
+        for &dr in test_ratios {
+            let (vibrations, vals) = remaining_vibrations(imp, dr, bins, psd)?;
+            for (m, v) in vals_max.iter_mut().zip(&vals) {
+                *m = m.max(*v);
+            }
+            own_max = own_max.max(vibrations);
+            if vibrations > vibrations_max {
+                vibrations_max = vibrations;
+            }
+        }
+        dataset_vibrs.push(own_max);
+        per_dataset.push(vals_max);
+    }
+    Ok(CandidateVibrations {
+        vibrations_max,
+        per_dataset,
+        dataset_vibrs,
+    })
+}
+
+struct FitGrid {
+    grid: Vec<f64>,
+    kept: Vec<usize>,
+    plans: Vec<InterpPlan>,
+}
+
+fn fit_grid(
+    data: &[CalibrationData],
+    params: &FitParams,
+    test_freqs: &[f64],
+) -> Result<FitGrid, CoreError> {
+    let max_freq = effective_max_freq(params, test_freqs);
     for d in data {
         check_dataset(d, max_freq)?;
     }
@@ -658,70 +769,7 @@ fn fit_with_damping(
         .zip(&kept)
         .map(|(d, &keep)| InterpPlan::new(&grid, &d.freq_bins[..keep]))
         .collect();
-    let mut best: Option<usize> = None;
-    let mut results: Vec<CalibrationResult> = Vec::new();
-    for &test_freq in test_freqs.iter().rev() {
-        let imp = shaper.impulses(test_freq, damping_ratio)?;
-        let smoothing = shaper_smoothing(&imp, SMOOTHING_ACCEL, params.scv);
-        if let Some(limit) = params.max_smoothing
-            && limit != 0.0
-            && smoothing > limit
-            && let Some(b) = best
-        {
-            let mut out = vec![results[b].clone()];
-            out.extend(results);
-            return Ok(ShaperFit {
-                freq_bins: grid,
-                results: out,
-            });
-        }
-        let max_accel = find_max_accel(&imp, params.scv);
-
-        let mut vibrations_max = 0.0_f64;
-        let mut per_dataset: Vec<Vec<f64>> = Vec::with_capacity(data.len());
-        let mut dataset_vibrs: Vec<f64> = Vec::with_capacity(data.len());
-        for (d, &keep) in data.iter().zip(&kept) {
-            let bins = &d.freq_bins[..keep];
-            let psd = &d.psd_sum[..keep];
-            let mut vals_max = vec![0.0_f64; bins.len()];
-            let mut own_max = 0.0_f64;
-            for &dr in &test_ratios {
-                let (vibrations, vals) = remaining_vibrations(&imp, dr, bins, psd)?;
-                for (m, v) in vals_max.iter_mut().zip(&vals) {
-                    *m = m.max(*v);
-                }
-                own_max = own_max.max(vibrations);
-                if vibrations > vibrations_max {
-                    vibrations_max = vibrations;
-                }
-            }
-            dataset_vibrs.push(own_max);
-            per_dataset.push(vals_max);
-        }
-        let score = smoothing * (vibrations_max.powf(1.5) + vibrations_max * 0.2 + 0.01);
-        let mut vals = vec![0.0_f64; grid.len()];
-        for (plan, v) in plans.iter().zip(&per_dataset) {
-            for (m, x) in vals.iter_mut().zip(plan.apply(v)) {
-                *m = m.max(x);
-            }
-        }
-        results.push(CalibrationResult {
-            name: shaper.name().to_owned(),
-            freq: test_freq,
-            vals,
-            vibrs: vibrations_max,
-            dataset_vibrs,
-            smoothing,
-            score,
-            max_accel,
-        });
-        let last = results.len() - 1;
-        if best.is_none_or(|b| results[b].vibrs > results[last].vibrs) {
-            best = Some(last);
-        }
-    }
-
-    select_fit(grid, results, best, params)
+    Ok(FitGrid { grid, kept, plans })
 }
 
 fn select_fit(
