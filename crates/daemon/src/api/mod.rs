@@ -240,7 +240,22 @@ pub fn mount_configured(
     capture: CaptureState,
     settings: Settings,
 ) -> Router {
-    let api = Router::new()
+    let api = operational_routes(storage_routes())
+        .fallback(not_found)
+        .method_not_allowed_fallback(method_not_allowed)
+        .layer(middleware::from_fn(origin::guard))
+        .with_state(ApiState {
+            storage,
+            moonraker,
+            imports,
+            capture,
+            settings: Arc::new(settings),
+        });
+    Router::new().nest("/api", api)
+}
+
+fn storage_routes() -> Router<ApiState> {
+    Router::new()
         .route(
             "/sessions",
             post(sessions::import)
@@ -279,6 +294,10 @@ pub fn mount_configured(
             "/results/{rid}/samples/{chip}/{segment}",
             get(results::download),
         )
+}
+
+fn operational_routes(router: Router<ApiState>) -> Router<ApiState> {
+    router
         .route("/storage", get(sessions::usage))
         .route("/status", get(status::status))
         .route("/chips", get(status::chips))
@@ -301,17 +320,6 @@ pub fn mount_configured(
         .route("/live", get(live::live))
         .route("/stream", get(stream::stream))
         .route("/hold", get(hold::hold))
-        .fallback(not_found)
-        .method_not_allowed_fallback(method_not_allowed)
-        .layer(middleware::from_fn(origin::guard))
-        .with_state(ApiState {
-            storage,
-            moonraker,
-            imports,
-            capture,
-            settings: Arc::new(settings),
-        });
-    Router::new().nest("/api", api)
 }
 
 /// Wraps a finished app, UI included, so that every request is checked by `guard` before any
