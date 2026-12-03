@@ -388,12 +388,7 @@ fn subscribe(
     limits: &StreamLimits,
     outbox: &Arc<Outbox>,
 ) {
-    let refuse = |reason: &str| {
-        outbox.push(Entry::Reliable(ServerMessage::Refused {
-            chip: chip.clone(),
-            reason: reason.to_owned(),
-        }));
-    };
+    let refuse = |reason: &str| outbox.push(refusal(&chip, reason));
     subscriptions.prune();
     let known = match lookup_chip(moonraker, &chip) {
         Ok(known) => known,
@@ -418,6 +413,13 @@ fn subscribe(
         limits,
         outbox,
     );
+}
+
+fn refusal(chip: &str, reason: &str) -> Entry {
+    Entry::Reliable(ServerMessage::Refused {
+        chip: chip.to_owned(),
+        reason: reason.to_owned(),
+    })
 }
 
 /// The accelerometer named `chip`, or why it cannot be streamed.

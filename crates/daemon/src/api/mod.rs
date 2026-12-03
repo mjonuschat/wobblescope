@@ -255,6 +255,10 @@ pub fn mount_configured(
 }
 
 fn storage_routes() -> Router<ApiState> {
+    session_routes().merge(result_routes())
+}
+
+fn session_routes() -> Router<ApiState> {
     Router::new()
         .route(
             "/sessions",
@@ -281,6 +285,10 @@ fn storage_routes() -> Router<ApiState> {
             "/sessions/{id}/results",
             post(results::save).layer(DefaultBodyLimit::max(RESULT_LIMIT)),
         )
+}
+
+fn result_routes() -> Router<ApiState> {
+    Router::new()
         .route("/results", get(results::list))
         .route(
             "/results/{rid}/copy",

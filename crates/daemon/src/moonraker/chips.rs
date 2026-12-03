@@ -99,20 +99,7 @@ pub fn classify(name: &str, options: &Map<String, Value>) -> Section {
         })
     };
     match kind {
-        "adxl345" => {
-            let rate = match options.get("rate") {
-                None => Some(ADXL345_DEFAULT_RATE_HZ),
-                Some(v) => positive_number(v),
-            };
-            accelerometer(
-                name,
-                last,
-                ChipType::Adxl345,
-                "adxl345/dump_adxl345",
-                rate,
-                options,
-            )
-        }
+        "adxl345" => classify_adxl345(name, last, options),
         "lis2dw" => accelerometer(
             name,
             last,
@@ -127,6 +114,21 @@ pub fn classify(name: &str, options: &Map<String, Value>) -> Section {
         "icm20948" => skip("icm20948 is not supported yet"),
         _ => Section::Ignored,
     }
+}
+
+fn classify_adxl345(name: &str, last: &str, options: &Map<String, Value>) -> Section {
+    let rate = match options.get("rate") {
+        None => Some(ADXL345_DEFAULT_RATE_HZ),
+        Some(v) => positive_number(v),
+    };
+    accelerometer(
+        name,
+        last,
+        ChipType::Adxl345,
+        "adxl345/dump_adxl345",
+        rate,
+        options,
+    )
 }
 
 fn accelerometer(

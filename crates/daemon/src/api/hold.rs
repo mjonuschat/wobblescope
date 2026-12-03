@@ -182,33 +182,41 @@ async fn relay(
     loop {
         tokio::select! {
             Some(event) = events.recv() => {
-                if !write(socket, &to_message(event), write_timeout).await && !lost {
-                    lost = true;
-                    let _ = commands.send(Command::ConnectionLost);
+                if !write(socket, &to_message(event), write_timeout).await {
+                    lose_connection(commands, &mut lost);
                 }
             }
             incoming = socket.recv(), if !lost => match incoming {
-                None | Some(Err(_) | Ok(Message::Close(_))) => {
-                    lost = true;
-                    let _ = commands.send(Command::ConnectionLost);
-                }
+                None | Some(Err(_) | Ok(Message::Close(_))) => lose_connection(commands, &mut lost),
                 Some(Ok(Message::Text(text))) => {
                     silence.as_mut().reset(Instant::now() + timings.keepalive_silence);
                     forward_command(&text, commands);
                 }
                 Some(Ok(_)) => {}
             },
-            () = &mut silence, if !lost => {
-                lost = true;
-                let _ = commands.send(Command::ConnectionLost);
-            }
+            () = &mut silence, if !lost => lose_connection(commands, &mut lost),
             result = &mut run => {
-                return result.unwrap_or_else(|e| HoldEnded {
-                    reason: EndReason::Failed { message: format!("the hold task failed: {e}") },
-                    restore: Restore::NotNeeded,
-                });
+                return result.unwrap_or_else(task_failed);
             }
         }
+    }
+}
+
+/// Tells the hold once that the viewer is gone.
+fn lose_connection(commands: &UnboundedSender<Command>, lost: &mut bool) {
+    if !*lost {
+        *lost = true;
+        let _ = commands.send(Command::ConnectionLost);
+    }
+}
+
+/// The end of a hold whose task panicked or was cancelled.
+fn task_failed(error: tokio::task::JoinError) -> HoldEnded {
+    HoldEnded {
+        reason: EndReason::Failed {
+            message: format!("the hold task failed: {error}"),
+        },
+        restore: Restore::NotNeeded,
     }
 }
 

@@ -117,6 +117,13 @@ pub(super) async fn motor_tuning(
         }
     };
     let mut list = parse(&status);
+    read_currents(&control, &mut list).await;
+    mark_differences(&mut list, kinematics(&status));
+    Ok(Json(list))
+}
+
+/// Fills in the run and hold currents of the drivers that have them.
+async fn read_currents(control: &Rpc, list: &mut [MotorTuning]) {
     let drivers: serde_json::Map<String, Value> = list
         .iter()
         .filter_map(|m| {
@@ -126,18 +133,17 @@ pub(super) async fn motor_tuning(
             ))
         })
         .collect();
-    if !drivers.is_empty() {
-        // The currents in use are not in the config, which holds the driver maximum as the hold
-        // current by default. Without them the rest of the list is still worth showing.
-        if let Ok(currents) = control
-            .query_objects(Value::Object(drivers), QUERY_TIMEOUT)
-            .await
-        {
-            apply_currents(&mut list, &currents);
-        }
+    if drivers.is_empty() {
+        return;
     }
-    mark_differences(&mut list, kinematics(&status));
-    Ok(Json(list))
+    // The currents in use are not in the config, which holds the driver maximum as the hold
+    // current by default. Without them the rest of the list is still worth showing.
+    if let Ok(currents) = control
+        .query_objects(Value::Object(drivers), QUERY_TIMEOUT)
+        .await
+    {
+        apply_currents(list, &currents);
+    }
 }
 
 const CURRENT_FIELDS: [&str; 2] = ["run_current", "hold_current"];
@@ -179,6 +185,14 @@ fn parse(status: &Value) -> Vec<MotorTuning> {
         .collect()
 }
 
+fn microsteps(settings: &serde_json::Map<String, Value>, stepper: &str) -> Option<u32> {
+    settings
+        .get(stepper)
+        .and_then(|o| o.get("microsteps"))
+        .and_then(Value::as_u64)
+        .and_then(|m| u32::try_from(m).ok())
+}
+
 fn parse_stepper(settings: &serde_json::Map<String, Value>, stepper: &str) -> MotorTuning {
     let autotune = settings.get(&format!("{SECTION_PREFIX}{stepper}"));
     let text = |key: &str| {
@@ -196,11 +210,7 @@ fn parse_stepper(settings: &serde_json::Map<String, Value>, stepper: &str) -> Mo
         driver: driver.map(|d| (*d).to_owned()),
         run_current: None,
         hold_current: None,
-        microsteps: settings
-            .get(stepper)
-            .and_then(|o| o.get("microsteps"))
-            .and_then(Value::as_u64)
-            .and_then(|m| u32::try_from(m).ok()),
+        microsteps: microsteps(settings, stepper),
         motor: text("motor"),
         tuning_goal: text("tuning_goal"),
         extra_hysteresis: number("extra_hysteresis"),
@@ -308,8 +318,28 @@ pub(super) async fn motor_registers(
             .map_err(|e| ApiError::MoonrakerUnavailable {
                 message: format!("cannot read the printer's config: {e}"),
             })?;
+    require_readable(&state, &control, &status, &stepper).await?;
+    let registers = read_registers(&control, &state.moonraker, &stepper).await;
+    let (differs_from, differs) =
+        compare_with_first(&control, &state.moonraker, &status, &stepper, &registers).await;
+    Ok(Json(MotorRegisters {
+        stepper,
+        registers,
+        differs_from,
+        differs,
+    }))
+}
+
+/// Refuses unless the stepper has a driver and the printer is idle, so the read cannot disturb
+/// a test or a move.
+async fn require_readable(
+    state: &ApiState,
+    control: &Rpc,
+    status: &Value,
+    stepper: &str,
+) -> Result<(), ApiError> {
     // Only a name from the config reaches a script.
-    if !has_driver(&status, &stepper) {
+    if !has_driver(status, stepper) {
         return Err(ApiError::not_found(format!(
             "no stepper {stepper} with a TMC driver"
         )));
@@ -320,17 +350,8 @@ pub(super) async fn motor_registers(
             "a test is running; the registers cannot be read until it ends",
         )]));
     }
-    require_no_uncertain_motion(&state)?;
-    require_idle(&control).await?;
-    let registers = read_registers(&control, &state.moonraker, &stepper).await;
-    let (differs_from, differs) =
-        compare_with_first(&control, &state.moonraker, &status, &stepper, &registers).await;
-    Ok(Json(MotorRegisters {
-        stepper,
-        registers,
-        differs_from,
-        differs,
-    }))
+    require_no_uncertain_motion(state)?;
+    require_idle(control).await
 }
 
 fn has_driver(status: &Value, name: &str) -> bool {

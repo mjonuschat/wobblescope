@@ -127,45 +127,47 @@ impl Bridge {
 }
 
 async fn await_subscription(
-    socket: &mut tokio_tungstenite::WebSocketStream<
-        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
-    >,
+    socket: &mut BridgeSocket,
     tx: &mpsc::UnboundedSender<Event>,
     deadline: tokio::time::Instant,
 ) -> Result<(), BridgeError> {
+    tokio::time::timeout_at(deadline, read_until_reply(socket, tx))
+        .await
+        .map_err(|_| BridgeError::Timeout)?
+}
+
+type BridgeSocket =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+/// Reads frames until the reply to the subscribe request.
+async fn read_until_reply(
+    socket: &mut BridgeSocket,
+    tx: &mpsc::UnboundedSender<Event>,
+) -> Result<(), BridgeError> {
     // A batch that races ahead of the subscribe reply is kept and delivered first.
-    let answered = tokio::time::timeout_at(deadline, async {
-        loop {
-            let frame = match socket.next().await {
-                None | Some(Ok(Message::Close(_))) => {
-                    return Err(BridgeError::Connect(
-                        "the bridge closed before it answered".to_owned(),
-                    ));
-                }
-                Some(Err(e)) => return Err(BridgeError::Connect(e.to_string())),
-                Some(Ok(Message::Text(text))) => text,
-                Some(Ok(_)) => continue,
-            };
-            let frame: Value = serde_json::from_str(&frame)
-                .map_err(|_| BridgeError::Protocol("a frame that is not JSON".to_owned()))?;
-            if frame.get("id").and_then(Value::as_u64) == Some(SUBSCRIBE_ID) {
-                if let Some(error) = frame.get("error") {
-                    return Err(BridgeError::Subscribe(error_message(error)));
-                }
-                return Ok(());
+    loop {
+        let frame = match socket.next().await {
+            None | Some(Ok(Message::Close(_))) => {
+                return Err(BridgeError::Connect(
+                    "the bridge closed before it answered".to_owned(),
+                ));
             }
-            if let Some(batch) = parse_batch(&frame)? {
-                let _ = tx.send(Event::Batch(batch));
+            Some(Err(e)) => return Err(BridgeError::Connect(e.to_string())),
+            Some(Ok(Message::Text(text))) => text,
+            Some(Ok(_)) => continue,
+        };
+        let frame: Value = serde_json::from_str(&frame)
+            .map_err(|_| BridgeError::Protocol("a frame that is not JSON".to_owned()))?;
+        if frame.get("id").and_then(Value::as_u64) == Some(SUBSCRIBE_ID) {
+            if let Some(error) = frame.get("error") {
+                return Err(BridgeError::Subscribe(error_message(error)));
             }
+            return Ok(());
         }
-    })
-    .await;
-    match answered {
-        Err(_) => return Err(BridgeError::Timeout),
-        Ok(Err(e)) => return Err(e),
-        Ok(Ok(())) => {}
+        if let Some(batch) = parse_batch(&frame)? {
+            let _ = tx.send(Event::Batch(batch));
+        }
     }
-    Ok(())
 }
 
 /// Reads the socket until it ends, sending each batch and finally the reason it ended.
