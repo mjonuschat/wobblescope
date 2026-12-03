@@ -95,23 +95,7 @@ impl Link {
                 ))
             })?;
 
-        let mut identify = json!({
-            "client_name": "wobblescope",
-            "version": env!("CARGO_PKG_VERSION"),
-            "type": "other",
-            "url": PROJECT_URL,
-        });
-        if let Some(key) = &self.api_key {
-            identify["api_key"] = json!(key);
-        }
-        self.call(
-            &rpc,
-            "server.connection.identify",
-            Some(identify),
-            t.request,
-        )
-        .await?;
-        let info = self.call(&rpc, "server.info", None, t.request).await?;
+        let info = self.identify(&rpc).await?;
 
         *backoff = t.backoff_start;
         let version = info
@@ -123,14 +107,7 @@ impl Link {
         while self.refused.try_recv().is_ok() {}
         self.publisher.set_control(Some(rpc.clone()));
 
-        if self.root_report.is_some() {
-            let roots = self
-                .call(&rpc, "server.files.roots", None, t.request)
-                .await?;
-            if let Some(report) = self.root_report.take() {
-                let _ = report.send(parse_config_root(&roots));
-            }
-        }
+        self.report_root(&rpc).await?;
 
         let mut tracker = Tracker {
             state: KlippyState::Unknown,
@@ -169,6 +146,38 @@ impl Link {
                 () = self.publisher.status.closed() => return Err(Failure::Stop),
             }
         }
+    }
+
+    async fn identify(&self, rpc: &Rpc) -> Result<Value, Failure> {
+        let t = self.timings;
+        let mut identify = json!({
+            "client_name": "wobblescope",
+            "version": env!("CARGO_PKG_VERSION"),
+            "type": "other",
+            "url": PROJECT_URL,
+        });
+        if let Some(key) = &self.api_key {
+            identify["api_key"] = json!(key);
+        }
+        self.call(rpc, "server.connection.identify", Some(identify), t.request)
+            .await?;
+        let info = self.call(rpc, "server.info", None, t.request).await?;
+
+        Ok(info)
+    }
+
+    async fn report_root(&mut self, rpc: &Rpc) -> Result<(), Failure> {
+        let t = self.timings;
+        if self.root_report.is_some() {
+            let roots = self
+                .call(rpc, "server.files.roots", None, t.request)
+                .await?;
+            if let Some(report) = self.root_report.take() {
+                let _ = report.send(parse_config_root(&roots));
+            }
+        }
+
+        Ok(())
     }
 
     /// Klipper's message for `state`, asked of Moonraker only for states that have one. A
