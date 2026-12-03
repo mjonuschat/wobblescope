@@ -105,6 +105,24 @@ fn build_app(
     )
 }
 
+fn open_configured_storage(
+    settings: &config::Settings,
+    cell: &startup::StorageCell,
+    capture: &api::CaptureState,
+) -> Result<(), startup::StartupError> {
+    if let Some(dir) = settings.storage_dir.as_deref() {
+        let storage = startup::open_storage(dir, settings, default_probe(), Some(&capture.slot))?;
+        let _ = cell.set(storage);
+    }
+    Ok(())
+}
+
+fn log_moonraker_warnings(settings: &config::Settings) {
+    for warning in settings.moonraker_warnings() {
+        tracing::warn!("{warning}");
+    }
+}
+
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let config_path = std::env::var_os(CONFIG_ENV).map(PathBuf::from);
     let settings = config::load(config_path.as_deref())?;
@@ -113,14 +131,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // coordinator opens storage once Moonraker names the config root.
     let cell = startup::new_cell();
     let capture = api::CaptureState::new(settings.max_segment_seconds);
-    if let Some(dir) = settings.storage_dir.as_deref() {
-        let storage = startup::open_storage(dir, &settings, default_probe(), Some(&capture.slot))?;
-        let _ = cell.set(storage);
-    }
+    open_configured_storage(&settings, &cell, &capture)?;
     let tls = Tls::new(&settings.moonraker_tls)?;
-    for warning in settings.moonraker_warnings() {
-        tracing::warn!("{warning}");
-    }
+    log_moonraker_warnings(&settings);
     let (moonraker, report) = moonraker::spawn(
         &settings,
         Timings::default(),
