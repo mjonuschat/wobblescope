@@ -361,23 +361,8 @@ fn cut_to(samples: &RawSamples, start: f64, end: f64) -> RawSamples {
 }
 
 fn judge(i: &Inner, samples: &RawSamples, start: f64, end: f64) -> ChipSegmentReport {
-    let mut notes = Vec::new();
-    let mut degraded = false;
-
-    let rise = |now: Option<u64>, base: Option<u64>| match (now, base) {
-        (Some(now), Some(base)) => now.saturating_sub(base),
-        _ => 0,
-    };
-    for (name, now, base) in [
-        ("errors", i.errors, i.base_errors),
-        ("overflows", i.overflows, i.base_overflows),
-    ] {
-        let by = rise(now, base);
-        if by > 0 {
-            degraded = true;
-            notes.push(format!("the chip's {name} counter rose by {by}"));
-        }
-    }
+    let mut notes = counter_notes(i);
+    let mut degraded = !notes.is_empty();
 
     // The whole buffer, not just the window: the analysis refuses a recording whose timestamps
     // repeat or go backwards anywhere, before the window is cut.
@@ -419,6 +404,26 @@ fn judge(i: &Inner, samples: &RawSamples, start: f64, end: f64) -> ChipSegmentRe
         observed_rate_hz: rate,
         capped: i.capped,
     }
+}
+
+fn counter_notes(i: &Inner) -> Vec<String> {
+    let mut notes = Vec::new();
+
+    let rise = |now: Option<u64>, base: Option<u64>| match (now, base) {
+        (Some(now), Some(base)) => now.saturating_sub(base),
+        _ => 0,
+    };
+    for (name, now, base) in [
+        ("errors", i.errors, i.base_errors),
+        ("overflows", i.overflows, i.base_overflows),
+    ] {
+        let by = rise(now, base);
+        if by > 0 {
+            notes.push(format!("the chip's {name} counter rose by {by}"));
+        }
+    }
+
+    notes
 }
 
 fn sample_coverage(samples: &RawSamples, start: f64, end: f64) -> Coverage {
