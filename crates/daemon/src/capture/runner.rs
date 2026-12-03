@@ -14,7 +14,7 @@ use wobblescope_core::RawSamples;
 use wobblescope_core::direction::Direction;
 use wobblescope_core::eligibility::{Coverage, Health};
 use wobblescope_session::meta::{
-    SegmentMeta, SessionMeta, StepMeta, TimeWindow, undersampled_note,
+    SegmentFile, SegmentMeta, SessionMeta, StepMeta, TimeWindow, undersampled_note,
 };
 
 use super::CheckId;
@@ -851,9 +851,25 @@ impl Run {
             .iter()
             .map(|r| r.wait_past(end, self.r.timings.drain));
         let results = futures_util::future::join_all(waits).await;
+        let index = self.segments_stored();
+        let (outcome, failure) = self.take_window(results, start, end, index);
+        let window = TimeWindow { start, end };
+        self.store_segment(segment, index, outcome, window, steps)
+            .await?;
+        failure.map_or(Ok(()), Err)
+    }
+
+    /// Takes the window from every recorder. Returns what was taken and the first lost
+    /// connection, which fails the run once the segment is stored.
+    fn take_window(
+        &mut self,
+        results: Vec<Result<(), Missing>>,
+        start: f64,
+        end: f64,
+        index: usize,
+    ) -> (SegmentOutcome, Option<Failure>) {
         let mut failure = None;
         let mut outcome = SegmentOutcome::default();
-        let index = self.segments_stored();
         let mut notes: Vec<(String, String)> = Vec::new();
         for (chip, (rec, result)) in self.recorders.iter().zip(results).enumerate() {
             match result {
@@ -888,20 +904,15 @@ impl Run {
         for (chip, note) in notes {
             self.warn(&chip, &note);
         }
-        let window = TimeWindow { start, end };
-        self.store_segment(segment, index, outcome, window, steps)
-            .await?;
-        failure.map_or(Ok(()), Err)
+        (outcome, failure)
     }
 
-    async fn store_segment(
+    /// Writes the segment's sample files and attaches each chip's health to its file.
+    async fn write_segment_files(
         &mut self,
-        segment: &Segment,
         index: usize,
         outcome: SegmentOutcome,
-        window: TimeWindow,
-        steps: Vec<StepMeta>,
-    ) -> Result<(), Failure> {
+    ) -> Result<Vec<SegmentFile>, Failure> {
         let SegmentOutcome { recordings, judged } = outcome;
         let mut files = self
             .with_capture(move |capture| {
@@ -920,6 +931,18 @@ impl Run {
                 file.health_notes.clone_from(notes);
             }
         }
+        Ok(files)
+    }
+
+    async fn store_segment(
+        &mut self,
+        segment: &Segment,
+        index: usize,
+        outcome: SegmentOutcome,
+        window: TimeWindow,
+        steps: Vec<StepMeta>,
+    ) -> Result<(), Failure> {
+        let files = self.write_segment_files(index, outcome).await?;
         let Some(stored) = self.stored.as_mut() else {
             return Err(Failure::certain("the capture is not open"));
         };
