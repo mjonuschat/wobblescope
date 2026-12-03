@@ -67,16 +67,10 @@ pub(super) async fn chips(State(state): State<ApiState>) -> Json<ChipsSnapshot> 
     Json(state.moonraker.chips())
 }
 
-/// `POST /api/chips/check`: opens every configured chip, waits for valid samples, records what
-/// each one did and closes the connections again. The answer is the updated chip list.
-pub(super) async fn check_chips(
-    State(state): State<ApiState>,
-) -> Result<Json<ChipsSnapshot>, ApiError> {
+fn chip_check_failures(state: &ApiState, has_slot: bool) -> Vec<CheckFailure> {
     let status = state.moonraker.status();
     let mut failures = Vec::new();
-    // The slot stays taken until the connections are closed, so no test opens the chips meanwhile.
-    let permit = state.capture.slot.try_acquire_as(CHIP_CHECK_ID);
-    if permit.is_none() {
+    if !has_slot {
         let message = if state.capture.slot.current_id().as_deref() == Some(CHIP_CHECK_ID) {
             "the chips are already being checked"
         } else {
@@ -98,6 +92,17 @@ pub(super) async fn check_chips(
             ),
         ));
     }
+    failures
+}
+
+/// `POST /api/chips/check`: opens every configured chip, waits for valid samples, records what
+/// each one did and closes the connections again. The answer is the updated chip list.
+pub(super) async fn check_chips(
+    State(state): State<ApiState>,
+) -> Result<Json<ChipsSnapshot>, ApiError> {
+    // The slot stays taken until the connections are closed, so no test opens the chips meanwhile.
+    let permit = state.capture.slot.try_acquire_as(CHIP_CHECK_ID);
+    let failures = chip_check_failures(&state, permit.is_some());
     if !failures.is_empty() {
         return Err(ApiError::preflight(failures));
     }
