@@ -52,6 +52,35 @@ pub fn value_problems(samples: &RawSamples) -> Vec<String> {
     notes
 }
 
+/// A note when the signal sits at its extremes often enough to look clipped.
+fn clipping_note(name: &str, column: &[f64], (min, max): (f64, f64)) -> Option<String> {
+    let n = column.len();
+    let mut distinct: Vec<f64> = column.to_vec();
+    distinct.sort_by(f64::total_cmp);
+    distinct.dedup();
+    if distinct.len() <= MIN_DISTINCT_FOR_CLIPPING {
+        return None;
+    }
+    let at = |edge: f64| column.iter().filter(|&&v| v == edge).count();
+    let low = if min.abs() >= MIN_CLIP_LEVEL {
+        at(min)
+    } else {
+        0
+    };
+    let high = if max.abs() >= MIN_CLIP_LEVEL {
+        at(max)
+    } else {
+        0
+    };
+    let extreme = low.max(high);
+    (extreme as f64 >= CLIPPED_SHARE * n as f64).then(|| {
+        format!(
+            "the {name} axis sits at its extreme {extreme} times out of {n}; the signal may be \
+             clipped at the chip's full scale"
+        )
+    })
+}
+
 fn inspect_axis(name: &str, column: &[f64], n: usize, notes: &mut Vec<String>) -> f64 {
     if column.len() != n || column.iter().any(|v| !v.is_finite()) {
         return 0.0;
@@ -68,28 +97,6 @@ fn inspect_axis(name: &str, column: &[f64], n: usize, notes: &mut Vec<String>) -
         ));
         return mean;
     }
-    let mut distinct: Vec<f64> = column.to_vec();
-    distinct.sort_by(f64::total_cmp);
-    distinct.dedup();
-    if distinct.len() > MIN_DISTINCT_FOR_CLIPPING {
-        let at = |edge: f64| column.iter().filter(|&&v| v == edge).count();
-        let low = if min.abs() >= MIN_CLIP_LEVEL {
-            at(min)
-        } else {
-            0
-        };
-        let high = if max.abs() >= MIN_CLIP_LEVEL {
-            at(max)
-        } else {
-            0
-        };
-        if low.max(high) as f64 >= CLIPPED_SHARE * n as f64 {
-            notes.push(format!(
-                "the {name} axis sits at its extreme {} times out of {n}; the signal may be \
-                     clipped at the chip's full scale",
-                low.max(high)
-            ));
-        }
-    }
+    notes.extend(clipping_note(name, column, (min, max)));
     mean
 }

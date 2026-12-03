@@ -213,6 +213,22 @@ fn relative_peak_height(
 
 /// Local maxima of `smoothed` above `threshold`, each moved to the largest raw value within
 /// `vicinity` bins, counted from the start of that window and listed once.
+/// The bin of the PSD maximum within `vicinity` of the smoothed peak at `p`, the first on ties.
+fn refine_to_psd_maximum(psd: &[f64], p: usize, vicinity: usize) -> usize {
+    let start = p.saturating_sub(vicinity);
+    let end = (p + vicinity + 1).min(psd.len());
+    let offset =
+        psd[start..end].iter().enumerate().fold(
+            0,
+            |best, (k, v)| {
+                if *v > psd[start + best] { k } else { best }
+            },
+        );
+    // Shake&Tune computes `p + offset - vicinity`, which is negative for a peak
+    // within `vicinity` bins of the start and wraps to the end of the array.
+    start + offset
+}
+
 fn peaks_of_smoothed(
     psd: &[f64],
     smoothed: &[f64],
@@ -222,7 +238,6 @@ fn peaks_of_smoothed(
     vicinity: usize,
     first_of_plateau: bool,
 ) -> Vec<usize> {
-    let n = psd.len();
     let mut peaks = Vec::new();
     for j in 0..smoothed.len().saturating_sub(2) {
         let p = j + 1;
@@ -238,14 +253,7 @@ fn peaks_of_smoothed(
             if !relative_peak_height(smoothed, p, relative_height, vicinity) {
                 continue;
             }
-            let start = p.saturating_sub(vicinity);
-            let end = (p + vicinity + 1).min(n);
-            let offset = psd[start..end].iter().enumerate().fold(0, |best, (k, v)| {
-                if *v > psd[start + best] { k } else { best }
-            });
-            // Shake&Tune computes `p + offset - vicinity`, which is negative for a peak
-            // within `vicinity` bins of the start and wraps to the end of the array.
-            let index = start + offset;
+            let index = refine_to_psd_maximum(psd, p, vicinity);
             // Shake&Tune reports a bin once for every smoothed peak that refines to it.
             if !peaks.contains(&index) {
                 peaks.push(index);
