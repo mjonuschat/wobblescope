@@ -236,6 +236,18 @@ struct Inner {
     state: Mutex<State>,
 }
 
+impl State {
+    fn new(index: Index, pins: Pins) -> Self {
+        Self {
+            index,
+            pins,
+            leases: HashMap::new(),
+            reservations: HashMap::new(),
+            result_reservations: HashMap::new(),
+        }
+    }
+}
+
 impl Inner {
     fn lock(&self) -> MutexGuard<'_, State> {
         crate::lock::lock(&self.state)
@@ -288,13 +300,7 @@ impl Storage {
                 cap_bytes: settings.retention_cap_bytes,
                 headroom_bytes: settings.free_space_headroom_bytes,
                 probe,
-                state: Mutex::new(State {
-                    index,
-                    pins,
-                    leases: HashMap::new(),
-                    reservations: HashMap::new(),
-                    result_reservations: HashMap::new(),
-                }),
+                state: Mutex::new(State::new(index, pins)),
             }),
         };
         Ok((

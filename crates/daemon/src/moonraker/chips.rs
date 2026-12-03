@@ -99,35 +99,54 @@ pub fn classify(name: &str, options: &Map<String, Value>) -> Section {
         })
     };
     match kind {
-        "adxl345" => Section::Chip(Chip {
-            section: name.to_owned(),
-            chip_type: ChipType::Adxl345,
-            sensor: Some(last.to_owned()),
-            dump_endpoint: "adxl345/dump_adxl345".to_owned(),
-            nominal_rate_hz: match options.get("rate") {
+        "adxl345" => {
+            let rate = match options.get("rate") {
                 None => Some(ADXL345_DEFAULT_RATE_HZ),
                 Some(v) => positive_number(v),
-            },
-            mcu: mcu_of(options),
-            axes_map: axes_map_of(options),
-            availability: Availability::Unchecked,
-        }),
-        "lis2dw" => Section::Chip(Chip {
-            section: name.to_owned(),
-            chip_type: ChipType::Lis2dw,
-            sensor: Some(last.to_owned()),
-            dump_endpoint: "lis2dw/dump_lis2dw".to_owned(),
-            nominal_rate_hz: Some(LIS2DW_RATE_HZ),
-            mcu: mcu_of(options),
-            axes_map: axes_map_of(options),
-            availability: Availability::Unchecked,
-        }),
+            };
+            accelerometer(
+                name,
+                last,
+                ChipType::Adxl345,
+                "adxl345/dump_adxl345",
+                rate,
+                options,
+            )
+        }
+        "lis2dw" => accelerometer(
+            name,
+            last,
+            ChipType::Lis2dw,
+            "lis2dw/dump_lis2dw",
+            Some(LIS2DW_RATE_HZ),
+            options,
+        ),
         "beacon" => classify_beacon(name, &words[1..], options),
         "lis3dh" => skip("lis3dh is not supported yet"),
         "mpu9250" => skip("mpu9250 is not supported yet"),
         "icm20948" => skip("icm20948 is not supported yet"),
         _ => Section::Ignored,
     }
+}
+
+fn accelerometer(
+    name: &str,
+    sensor: &str,
+    chip_type: ChipType,
+    dump_endpoint: &str,
+    nominal_rate_hz: Option<f64>,
+    options: &Map<String, Value>,
+) -> Section {
+    Section::Chip(Chip {
+        section: name.to_owned(),
+        chip_type,
+        sensor: Some(sensor.to_owned()),
+        dump_endpoint: dump_endpoint.to_owned(),
+        nominal_rate_hz,
+        mcu: mcu_of(options),
+        axes_map: axes_map_of(options),
+        availability: Availability::Unchecked,
+    })
 }
 
 /// A `[beacon]` or `[beacon sensor <name>]` section is a probe with an accelerometer. A `model`
