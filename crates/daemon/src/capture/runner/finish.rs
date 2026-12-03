@@ -6,7 +6,7 @@ use wobblescope_session::meta::TimeWindow;
 use super::{Failure, Run, SegmentOutcome, Stored, watch_idle};
 use crate::capture::live::{FinishedTest, Phase};
 use crate::capture::preflight::quarantine_duration;
-use crate::capture::recorder::Recorder;
+use crate::capture::recorder::{ChipSummary, Recorder};
 use crate::capture::seal::{Sealing, abandon, seal};
 use crate::moonraker::status::KlippyState;
 
@@ -135,8 +135,22 @@ impl Run {
 
         let reason = failure.as_ref().map(|f| f.reason.clone());
         let code = failure.as_ref().and_then(|f| f.code);
+        let mut finished = self.finish_storage(summaries, reason).await;
+        finished.code = code;
+        finished.needs_restart = needs_restart;
+        self.end(
+            finished,
+            hook_uncertain || failure.is_some_and(|f| f.uncertain),
+        );
+    }
+
+    async fn finish_storage(
+        &mut self,
+        summaries: Vec<ChipSummary>,
+        reason: Option<String>,
+    ) -> FinishedTest {
         let segments = self.segments_stored();
-        let mut finished = match self.stored.take() {
+        match self.stored.take() {
             Some(Stored { capture, meta }) if segments > 0 => {
                 let sealing = Sealing {
                     id: self.id.clone(),
@@ -152,13 +166,7 @@ impl Run {
                 let capture = other.and_then(|stored| stored.capture);
                 abandon(&self.r.storage, &self.id, self.plan.kind, capture, reason).await
             }
-        };
-        finished.code = code;
-        finished.needs_restart = needs_restart;
-        self.end(
-            finished,
-            hook_uncertain || failure.is_some_and(|f| f.uncertain),
-        );
+        }
     }
 
     pub(super) fn end(self, mut finished: FinishedTest, uncertain: bool) {
