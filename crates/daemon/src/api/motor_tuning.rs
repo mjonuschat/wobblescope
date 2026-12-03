@@ -309,17 +309,7 @@ pub(super) async fn motor_registers(
                 message: format!("cannot read the printer's config: {e}"),
             })?;
     // Only a name from the config reaches a script.
-    let has_driver = |name: &str| {
-        status
-            .pointer("/configfile/settings")
-            .and_then(Value::as_object)
-            .is_some_and(|settings| {
-                DRIVERS
-                    .iter()
-                    .any(|driver| settings.contains_key(&format!("{driver} {name}")))
-            })
-    };
-    if !has_driver(&stepper) {
+    if !has_driver(&status, &stepper) {
         return Err(ApiError::not_found(format!(
             "no stepper {stepper} with a TMC driver"
         )));
@@ -333,23 +323,48 @@ pub(super) async fn motor_registers(
     require_no_uncertain_motion(&state)?;
     require_idle(&control).await?;
     let registers = read_registers(&control, &state.moonraker, &stepper).await;
-    let [first, second] = MOTOR_PAIR;
-    let mut differs_from = None;
-    let mut differs = Vec::new();
-    if stepper == second
-        && kinematics(&status).is_some_and(|k| PAIRED_KINEMATICS.contains(&k))
-        && has_driver(first)
-    {
-        let other = read_registers(&control, &state.moonraker, first).await;
-        differs = differing_registers(&registers, &other);
-        differs_from = Some(first.to_owned());
-    }
+    let (differs_from, differs) =
+        compare_with_first(&control, &state.moonraker, &status, &stepper, &registers).await;
     Ok(Json(MotorRegisters {
         stepper,
         registers,
         differs_from,
         differs,
     }))
+}
+
+fn has_driver(status: &Value, name: &str) -> bool {
+    status
+        .pointer("/configfile/settings")
+        .and_then(Value::as_object)
+        .is_some_and(|settings| {
+            DRIVERS
+                .iter()
+                .any(|driver| settings.contains_key(&format!("{driver} {name}")))
+        })
+}
+
+/// On the second motor of a paired kinematics, reads the first motor's registers and returns
+/// its name with the registers that differ.
+async fn compare_with_first(
+    control: &Rpc,
+    moonraker: &Moonraker,
+    status: &Value,
+    stepper: &str,
+    registers: &[Register],
+) -> (Option<String>, Vec<RegisterDifference>) {
+    let [first, second] = MOTOR_PAIR;
+    if stepper == second
+        && kinematics(status).is_some_and(|k| PAIRED_KINEMATICS.contains(&k))
+        && has_driver(status, first)
+    {
+        let other = read_registers(control, moonraker, first).await;
+        return (
+            Some(first.to_owned()),
+            differing_registers(registers, &other),
+        );
+    }
+    (None, Vec::new())
 }
 
 async fn read_registers(control: &Rpc, moonraker: &Moonraker, stepper: &str) -> Vec<Register> {
