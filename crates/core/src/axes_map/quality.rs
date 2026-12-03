@@ -40,11 +40,6 @@ pub(crate) struct Checks {
     pub mirrored: bool,
 }
 
-/// Check the detection against the reference's thresholds.
-///
-/// `gravity` and `noise` are in mm/s^2, `accel` is the commanded acceleration in mm/s^2.
-/// Shake&Tune counts an unmeasured axis in the confidence average as zero and stays
-/// silent about a mirrored chip.
 fn gravity_warning(gravity: f64) -> Option<String> {
     let low = EXPECTED_GRAVITY * (1.0 - GRAVITY_TOLERANCE);
     let high = EXPECTED_GRAVITY * (1.0 + GRAVITY_TOLERANCE);
@@ -53,6 +48,11 @@ fn gravity_warning(gravity: f64) -> Option<String> {
         .then(|| format!("Unusual gravity reading ({:.2} m/s^2)", gravity / 1000.0))
 }
 
+/// Check the detection against the reference's thresholds.
+///
+/// `gravity` and `noise` are in mm/s^2, `accel` is the commanded acceleration in mm/s^2.
+/// Shake&Tune counts an unmeasured axis in the confidence average as zero and stays
+/// silent about a mirrored chip.
 pub(crate) fn validate(
     directions: &[[f64; 3]; 3],
     confidences: [f64; 3],

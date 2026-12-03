@@ -67,16 +67,16 @@ pub(crate) struct SegmentResult {
     pub curves: SegmentCurves,
 }
 
+fn mean_noise_level(accel: &[Vec<f64>; 3], rate: f64) -> f64 {
+    accel.iter().map(|a| noise_level(a, rate)).sum::<f64>() / 3.0
+}
+
 /// Detect which chip axis carries the motion in one segment.
 ///
 /// `inverse` undoes a configured `axes_map` before analysis.
 ///
 /// # Errors
 /// `MismatchedColumns`, `NonFiniteSample`, `InvalidTimestamps` or `TooFewSamples`.
-fn mean_noise_level(accel: &[Vec<f64>; 3], rate: f64) -> f64 {
-    accel.iter().map(|a| noise_level(a, rate)).sum::<f64>() / 3.0
-}
-
 pub(crate) fn process_segment(
     samples: &RawSamples,
     inverse: Option<&[[f64; 3]; 3]>,
@@ -152,7 +152,6 @@ fn mapped_acceleration(samples: &RawSamples, inverse: Option<&[[f64; 3]; 3]>) ->
 }
 
 fn remove_gravity(accel: &mut [Vec<f64>; 3]) -> ([f64; 3], f64) {
-    // Remove gravity (per-axis median).
     let medians = [median(&accel[0]), median(&accel[1]), median(&accel[2])];
     let gravity = medians.iter().map(|g| g * g).sum::<f64>().sqrt();
     for (a, g) in accel.iter_mut().zip(medians) {

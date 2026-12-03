@@ -408,11 +408,6 @@ fn bin_spacing(freqs: &[f64]) -> f64 {
     if gaps.is_empty() { 0.0 } else { median(&gaps) }
 }
 
-/// Greedy pairing, closest first, as `_pair_peaks`: matched index pairs, then the leftover
-/// peaks of each belt. A peak is its grid index and its own frequency in Hz, and distances are
-/// read from the frequencies, which do not move with the grid. Like Python's `list.remove`, a
-/// matched index takes out only its first occurrence, so duplicates of it stay behind as
-/// unpaired.
 /// A curve's peaks as `(grid index, frequency)`.
 type Peaks<'a> = &'a [(usize, f64)];
 
@@ -446,6 +441,11 @@ fn match_peaks(
     }
 }
 
+/// Greedy pairing, closest first, as `_pair_peaks`: matched index pairs, then the leftover
+/// peaks of each belt. A peak is its grid index and its own frequency in Hz, and distances are
+/// read from the frequencies, which do not move with the grid. Like Python's `list.remove`, a
+/// matched index takes out only its first occurrence, so duplicates of it stay behind as
+/// unpaired.
 fn pair_peaks(
     peaks_a: &[(usize, f64)],
     peaks_b: &[(usize, f64)],

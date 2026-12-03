@@ -619,7 +619,6 @@ fn checked_data(data: &[CalibrationData]) -> Result<Cow<'_, [CalibrationData]>, 
     Ok(data)
 }
 
-/// [`fit_shaper`] for normalised, well formed `data` and a resolved damping ratio.
 /// Whether `smoothing` is past the caller's limit; a limit of zero means none.
 fn exceeds_smoothing_limit(params: &FitParams, smoothing: f64) -> bool {
     params
@@ -627,6 +626,7 @@ fn exceeds_smoothing_limit(params: &FitParams, smoothing: f64) -> bool {
         .is_some_and(|limit| limit != 0.0 && smoothing > limit)
 }
 
+/// [`fit_shaper`] for normalised, well formed `data` and a resolved damping ratio.
 fn fit_with_damping(
     shaper: &dyn Shaper,
     data: &[CalibrationData],
@@ -866,8 +866,6 @@ pub fn find_best_shaper(
     find_best_shaper_with(data, params, None)
 }
 
-/// [`find_best_shaper`], with the spectrum the damping ratio is estimated from, as bins and PSD,
-/// in place of the datasets' own summed one. The fit itself still reads `data`.
 fn fit_settings(
     params: &FitParams,
     damping: &Damping,
@@ -888,6 +886,8 @@ fn fit_settings(
     }
 }
 
+/// [`find_best_shaper`], with the spectrum the damping ratio is estimated from, as bins and PSD,
+/// in place of the datasets' own summed one. The fit itself still reads `data`.
 pub(crate) fn find_best_shaper_with(
     data: &[CalibrationData],
     params: &FitParams,

@@ -211,8 +211,6 @@ fn relative_peak_height(
     true
 }
 
-/// Local maxima of `smoothed` above `threshold`, each moved to the largest raw value within
-/// `vicinity` bins, counted from the start of that window and listed once.
 /// The bin of the PSD maximum within `vicinity` of the smoothed peak at `p`, the first on ties.
 fn refine_to_psd_maximum(psd: &[f64], p: usize, vicinity: usize) -> usize {
     let start = p.saturating_sub(vicinity);
@@ -229,6 +227,8 @@ fn refine_to_psd_maximum(psd: &[f64], p: usize, vicinity: usize) -> usize {
     start + offset
 }
 
+/// Local maxima of `smoothed` above `threshold`, each moved to the largest raw value within
+/// `vicinity` bins, counted from the start of that window and listed once.
 fn peaks_of_smoothed(
     psd: &[f64],
     smoothed: &[f64],
