@@ -194,6 +194,23 @@ fn smooth_centred(psd: &[f64], window: usize) -> Vec<f64> {
         .collect()
 }
 
+/// Whether the peak at `p` rises enough above the lowest value in its vicinity.
+fn relative_peak_height(
+    smoothed: &[f64],
+    p: usize,
+    relative_height: Option<f64>,
+    vicinity: usize,
+) -> bool {
+    if let Some(relative) = relative_height {
+        let around = &smoothed[p.saturating_sub(vicinity)..(p + vicinity + 1).min(smoothed.len())];
+        let lowest = around.iter().copied().fold(f64::INFINITY, f64::min);
+        if smoothed[p] - lowest <= relative * smoothed[p] {
+            return false;
+        }
+    }
+    true
+}
+
 /// Local maxima of `smoothed` above `threshold`, each moved to the largest raw value within
 /// `vicinity` bins, counted from the start of that window and listed once.
 fn peaks_of_smoothed(
@@ -218,13 +235,8 @@ fn peaks_of_smoothed(
             if min_prominence.is_some_and(|m| prominence(smoothed, p) <= m * smoothed[p]) {
                 continue;
             }
-            if let Some(relative) = relative_height {
-                let around =
-                    &smoothed[p.saturating_sub(vicinity)..(p + vicinity + 1).min(smoothed.len())];
-                let lowest = around.iter().copied().fold(f64::INFINITY, f64::min);
-                if smoothed[p] - lowest <= relative * smoothed[p] {
-                    continue;
-                }
+            if !relative_peak_height(smoothed, p, relative_height, vicinity) {
+                continue;
             }
             let start = p.saturating_sub(vicinity);
             let end = (p + vicinity + 1).min(n);

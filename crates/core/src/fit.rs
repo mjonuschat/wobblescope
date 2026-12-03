@@ -776,18 +776,7 @@ fn fit_grid(
         min_freq = min_freq.min(d.freq_bins.iter().copied().fold(f64::INFINITY, f64::min));
     }
 
-    let grid_len = ((max_freq - min_freq) / FREQ_STEP).ceil().max(0.0);
-    // One more result than candidates (the selected one is returned first, as a clone), and the
-    // grid itself.
-    let retained = (test_freqs.len() + 2) as f64 * grid_len * std::mem::size_of::<f64>() as f64;
-    if retained > MAX_RETAINED_BYTES as f64 {
-        return Err(CoreError::InvalidParameter(format!(
-            "max_freq = {max_freq} would retain about {:.0} MiB of candidate results \
-             (limit {} MiB)",
-            retained / (1 << 20) as f64,
-            MAX_RETAINED_BYTES >> 20
-        )));
-    }
+    check_fit_memory(min_freq, max_freq, test_freqs.len())?;
 
     let grid = arange(min_freq, max_freq, FREQ_STEP);
     // The bins each dataset is read on, and where the grid falls in them, do not depend on the
@@ -802,6 +791,23 @@ fn fit_grid(
         .map(|(d, &keep)| InterpPlan::new(&grid, &d.freq_bins[..keep]))
         .collect();
     Ok(FitGrid { grid, kept, plans })
+}
+
+fn check_fit_memory(min_freq: f64, max_freq: f64, candidate_count: usize) -> Result<(), CoreError> {
+    let grid_len = ((max_freq - min_freq) / FREQ_STEP).ceil().max(0.0);
+    // One more result than candidates (the selected one is returned first, as a clone), and the
+    // grid itself.
+    let retained = (candidate_count + 2) as f64 * grid_len * std::mem::size_of::<f64>() as f64;
+    if retained > MAX_RETAINED_BYTES as f64 {
+        return Err(CoreError::InvalidParameter(format!(
+            "max_freq = {max_freq} would retain about {:.0} MiB of candidate results \
+             (limit {} MiB)",
+            retained / (1 << 20) as f64,
+            MAX_RETAINED_BYTES >> 20
+        )));
+    }
+
+    Ok(())
 }
 
 fn select_fit(
@@ -937,7 +943,17 @@ fn fit_shapers(
         all.push(shaper_res);
     }
 
-    let mut best = best.expect("at least one shaper is evaluated");
+    let best = prefer_non_zv(best.expect("at least one shaper is evaluated"), &all);
+
+    Ok(ShaperSearch {
+        best,
+        all,
+        max_freq_used,
+        freq_bins,
+    })
+}
+
+fn prefer_non_zv(mut best: CalibrationResult, all: &[CalibrationResult]) -> CalibrationResult {
     if best.name == "zv"
         && let Some(t) = all
             .iter()
@@ -946,12 +962,7 @@ fn fit_shapers(
         best = t.clone();
     }
 
-    Ok(ShaperSearch {
-        best,
-        all,
-        max_freq_used,
-        freq_bins,
-    })
+    best
 }
 
 fn choose_shaper(

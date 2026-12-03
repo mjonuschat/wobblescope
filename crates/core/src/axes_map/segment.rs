@@ -79,15 +79,10 @@ pub(crate) fn process_segment(
     method: Method,
 ) -> Result<SegmentResult, CoreError> {
     validate_segment(samples)?;
-    let n = samples.t.len();
     let time = &samples.t;
     let mut accel = mapped_acceleration(samples, inverse);
 
-    let rate = if time[n - 1] > time[0] {
-        n as f64 / (time[n - 1] - time[0])
-    } else {
-        FALLBACK_RATE
-    };
+    let rate = sample_rate(time);
 
     let (medians, gravity) = remove_gravity(&mut accel);
 
@@ -106,11 +101,7 @@ pub(crate) fn process_segment(
 
     let peak_time_s = peak_time(&velocity[primary], peaks[primary], time);
 
-    let step = n.div_ceil(MAX_CURVE_POINTS);
-    let curves = SegmentCurves {
-        t: time.iter().step_by(step).map(|t| t - time[0]).collect(),
-        velocity: std::array::from_fn(|k| velocity[k].iter().step_by(step).copied().collect()),
-    };
+    let curves = segment_curves(time, &velocity);
 
     Ok(SegmentResult {
         direction_vector,
@@ -124,6 +115,24 @@ pub(crate) fn process_segment(
         peak_time_s,
         curves,
     })
+}
+
+fn segment_curves(time: &[f64], velocity: &[Vec<f64>; 3]) -> SegmentCurves {
+    let n = time.len();
+    let step = n.div_ceil(MAX_CURVE_POINTS);
+    SegmentCurves {
+        t: time.iter().step_by(step).map(|t| t - time[0]).collect(),
+        velocity: std::array::from_fn(|k| velocity[k].iter().step_by(step).copied().collect()),
+    }
+}
+
+fn sample_rate(time: &[f64]) -> f64 {
+    let n = time.len();
+    if time[n - 1] > time[0] {
+        n as f64 / (time[n - 1] - time[0])
+    } else {
+        FALLBACK_RATE
+    }
 }
 
 fn mapped_acceleration(samples: &RawSamples, inverse: Option<&[[f64; 3]; 3]>) -> [Vec<f64>; 3] {

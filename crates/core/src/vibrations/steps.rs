@@ -76,27 +76,7 @@ pub fn step_psds(
     let mut target_freqs: Vec<f64> = Vec::new();
     let mut out: Vec<StepPsd> = Vec::with_capacity(steps.len());
     for (index, step) in steps.iter().enumerate() {
-        let data = step_spectrum(step)?;
-        let keep = data
-            .freq_bins
-            .iter()
-            .take_while(|f| **f <= max_freq)
-            .count();
-        let freqs = &data.freq_bins[..keep];
-        let psd_sum = &data.psd_sum[..keep];
-        // The bin at the top of the range closes the integral above it, as it does below.
-        let above_from = keep.saturating_sub(1);
-        let energy_above = trapz(&data.psd_sum[above_from..], &data.freq_bins[above_from..]);
-        if index == 0 {
-            target_freqs = freqs.to_vec();
-        }
-        let entry = StepPsd {
-            angle: step.angle,
-            speed: step.speed,
-            psd: interp(&target_freqs, freqs, psd_sum),
-            energy: trapz(psd_sum, freqs),
-            energy_above,
-        };
+        let entry = analyze_step(step, index, max_freq, &mut target_freqs)?;
         match out
             .iter_mut()
             .find(|e| e.angle == step.angle && e.speed == step.speed)
@@ -106,6 +86,36 @@ pub fn step_psds(
         }
     }
     Ok((target_freqs, out))
+}
+
+fn analyze_step(
+    step: &StepInput,
+    index: usize,
+    max_freq: f64,
+    target_freqs: &mut Vec<f64>,
+) -> Result<StepPsd, CoreError> {
+    let data = step_spectrum(step)?;
+    let keep = data
+        .freq_bins
+        .iter()
+        .take_while(|f| **f <= max_freq)
+        .count();
+    let freqs = &data.freq_bins[..keep];
+    let psd_sum = &data.psd_sum[..keep];
+    // The bin at the top of the range closes the integral above it, as it does below.
+    let above_from = keep.saturating_sub(1);
+    let energy_above = trapz(&data.psd_sum[above_from..], &data.freq_bins[above_from..]);
+    if index == 0 {
+        *target_freqs = freqs.to_vec();
+    }
+    let entry = StepPsd {
+        angle: step.angle,
+        speed: step.speed,
+        psd: interp(target_freqs, freqs, psd_sum),
+        energy: trapz(psd_sum, freqs),
+        energy_above,
+    };
+    Ok(entry)
 }
 
 #[cfg(test)]

@@ -46,16 +46,7 @@ pub fn remaining_vibrations(
     freq_bins: &[f64],
     psd: &[f64],
 ) -> Result<(f64, Vec<f64>), CoreError> {
-    if imp.a.is_empty() || imp.a.len() != imp.t.len() || freq_bins.len() != psd.len() {
-        return Err(CoreError::InvalidParameter(
-            "impulses and frequency/PSD arrays must be non-empty and equal in length".to_owned(),
-        ));
-    }
-    if !(damping_ratio.is_finite() && (0.0..1.0).contains(&damping_ratio)) {
-        return Err(CoreError::InvalidParameter(format!(
-            "damping ratio {damping_ratio} must be finite and in [0, 1)"
-        )));
-    }
+    validate_shaper_inputs(imp, damping_ratio, freq_bins, psd)?;
     let vals = estimate_shaper(imp, damping_ratio, freq_bins);
     if psd.iter().any(|p| !p.is_finite() || *p < 0.0) {
         return Err(CoreError::InvalidParameter(
@@ -81,6 +72,25 @@ pub fn remaining_vibrations(
         ));
     }
     Ok((ratio, vals))
+}
+
+fn validate_shaper_inputs(
+    imp: &Impulses,
+    damping_ratio: f64,
+    freq_bins: &[f64],
+    psd: &[f64],
+) -> Result<(), CoreError> {
+    if imp.a.is_empty() || imp.a.len() != imp.t.len() || freq_bins.len() != psd.len() {
+        return Err(CoreError::InvalidParameter(
+            "impulses and frequency/PSD arrays must be non-empty and equal in length".to_owned(),
+        ));
+    }
+    if !(damping_ratio.is_finite() && (0.0..1.0).contains(&damping_ratio)) {
+        return Err(CoreError::InvalidParameter(format!(
+            "damping ratio {damping_ratio} must be finite and in [0, 1)"
+        )));
+    }
+    Ok(())
 }
 
 /// Estimated corner smoothing in mm for the shaper at `accel` with square corner velocity `scv`.

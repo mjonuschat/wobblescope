@@ -281,6 +281,20 @@ fn analyze(
         params,
         method,
     );
+    Ok(assemble_axes_map(
+        input, params, method, segments, outcome, gravity, noise,
+    ))
+}
+
+fn assemble_axes_map(
+    input: &AxesMapInput,
+    params: &AxesMapParams,
+    method: segment::Method,
+    segments: [segment::SegmentResult; 3],
+    outcome: Outcome,
+    gravity: f64,
+    noise: f64,
+) -> AxesMapResult {
     let Outcome {
         state,
         map,
@@ -295,7 +309,7 @@ fn analyze(
         .map(|detected| map::config_check(input.configured_map.as_deref(), detected));
 
     let [c0, c1, c2] = segments.map(|s| s.curves);
-    Ok(AxesMapResult {
+    AxesMapResult {
         chip: input.chip.clone(),
         state,
         map,
@@ -313,7 +327,7 @@ fn analyze(
         config_check,
         curves: [c0, c1, c2],
         core_version: crate::CORE_VERSION.to_owned(),
-    })
+    }
 }
 
 fn processed_segments(
@@ -465,39 +479,17 @@ fn complete_outcome(
     params: &AxesMapParams,
     method: segment::Method,
 ) -> Outcome {
+    let measured = segment_directions(segments, virtual_axis, mounting);
+    let (chip_axes, quality) =
+        assess_directions(&measured, virtual_axis, noise, gravity, params, method);
     let SegmentDirections {
         directions,
         actual,
         confidences,
         angle_errors,
         degenerate,
-    } = segment_directions(segments, virtual_axis, mounting);
+    } = measured;
 
-    let chip_axes: [usize; 3] = directions.map(|d| quality::dominant_index(&d));
-    let distinct = chip_axes[0] != chip_axes[1]
-        && chip_axes[0] != chip_axes[2]
-        && chip_axes[1] != chip_axes[2];
-    // Handedness is judged on the mounting-adjusted directions: a bed chip moves
-    // opposite to the commanded axes, so flipping all three raw directions also flips
-    // the determinant. The raw directions of a normal bed chip are therefore
-    // left-handed, and a mirrored bed chip's are right-handed.
-    let mirrored = method == segment::Method::Wobblescope
-        && virtual_axis.is_none()
-        && distinct
-        && orientation::is_mirrored(&actual);
-
-    let quality = quality::validate(
-        &directions,
-        confidences,
-        angle_errors,
-        noise,
-        gravity,
-        params.accel,
-        quality::Checks {
-            unmeasured: virtual_axis.filter(|_| method == segment::Method::Wobblescope),
-            mirrored,
-        },
-    );
     let (state, map) = outcome_map(directions, chip_axes, degenerate);
 
     let (rotation, euler_deg) = outcome_rotation(state, actual, method);
@@ -527,6 +519,49 @@ struct SegmentDirections {
     confidences: [f64; 3],
     angle_errors: [f64; 3],
     degenerate: bool,
+}
+
+fn assess_directions(
+    measured: &SegmentDirections,
+    virtual_axis: Option<usize>,
+    noise: f64,
+    gravity: f64,
+    params: &AxesMapParams,
+    method: segment::Method,
+) -> ([usize; 3], Quality) {
+    let SegmentDirections {
+        directions,
+        actual,
+        confidences,
+        angle_errors,
+        ..
+    } = *measured;
+    let chip_axes: [usize; 3] = directions.map(|d| quality::dominant_index(&d));
+    let distinct = chip_axes[0] != chip_axes[1]
+        && chip_axes[0] != chip_axes[2]
+        && chip_axes[1] != chip_axes[2];
+    // Handedness is judged on the mounting-adjusted directions: a bed chip moves
+    // opposite to the commanded axes, so flipping all three raw directions also flips
+    // the determinant. The raw directions of a normal bed chip are therefore
+    // left-handed, and a mirrored bed chip's are right-handed.
+    let mirrored = method == segment::Method::Wobblescope
+        && virtual_axis.is_none()
+        && distinct
+        && orientation::is_mirrored(&actual);
+
+    let quality = quality::validate(
+        &directions,
+        confidences,
+        angle_errors,
+        noise,
+        gravity,
+        params.accel,
+        quality::Checks {
+            unmeasured: virtual_axis.filter(|_| method == segment::Method::Wobblescope),
+            mirrored,
+        },
+    );
+    (chip_axes, quality)
 }
 
 fn segment_directions(

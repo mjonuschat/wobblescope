@@ -206,6 +206,28 @@ fn sum_stretches(
     Ok((sums, total))
 }
 
+fn sample_window(n: usize, fs: f64) -> Result<usize, CoreError> {
+    let target = fs * WINDOW_T_SEC - 1.0;
+    if target < 1.0 {
+        return Err(CoreError::InvalidTimestamps);
+    }
+    if target >= n as f64 {
+        return Err(CoreError::TooFewSamples {
+            have: n,
+            need: n + 1,
+        });
+    }
+    let m = usual_window_from_target(target);
+    if n <= m {
+        return Err(CoreError::TooFewSamples {
+            have: n,
+            need: m + 1,
+        });
+    }
+
+    Ok(m)
+}
+
 impl CalibrationData {
     /// Computes the PSD of a recording as Klipper's `calc_freq_response` does.
     ///
@@ -214,24 +236,7 @@ impl CalibrationData {
     /// timestamps, and non-finite samples are rejected.
     pub fn from_samples(name: &str, s: &RawSamples) -> Result<Self, CoreError> {
         let fs = validated_rate(s)?;
-        let n = s.t.len();
-        let target = fs * WINDOW_T_SEC - 1.0;
-        if target < 1.0 {
-            return Err(CoreError::InvalidTimestamps);
-        }
-        if target >= n as f64 {
-            return Err(CoreError::TooFewSamples {
-                have: n,
-                need: n + 1,
-            });
-        }
-        let m = usual_window_from_target(target);
-        if n <= m {
-            return Err(CoreError::TooFewSamples {
-                have: n,
-                need: m + 1,
-            });
-        }
+        let m = sample_window(s.t.len(), fs)?;
 
         let window = kaiser(m, 6.0);
         let psd_x = welch(&s.x, fs, m, &window);

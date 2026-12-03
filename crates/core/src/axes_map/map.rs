@@ -41,6 +41,10 @@ pub(crate) fn inverse_matrix(map: Option<&str>) -> Option<[[f64; 3]; 3]> {
         forward[i][idx] = sign;
     }
 
+    Some(transpose(forward))
+}
+
+fn transpose(forward: [[f64; 3]; 3]) -> [[f64; 3]; 3] {
     // Inverse of a signed permutation = its transpose.
     let mut inv = [[0.0f64; 3]; 3];
     for r in 0..3 {
@@ -48,7 +52,7 @@ pub(crate) fn inverse_matrix(map: Option<&str>) -> Option<[[f64; 3]; 3]> {
             inv[r][c] = forward[c][r];
         }
     }
-    Some(inv)
+    inv
 }
 
 /// Format a detected axis mapping as a Klipper `axes_map` string.

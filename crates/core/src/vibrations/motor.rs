@@ -97,6 +97,17 @@ fn smooth_with_edge_padding(curve: &[f64], half_width: usize) -> Vec<f64> {
         .collect()
 }
 
+fn mean_psd(by_speed: &[(f64, Vec<f64>)], bins: usize) -> Vec<f64> {
+    let mut sum_curve = vec![0.0; bins];
+    for (_, psd) in by_speed {
+        for (total, value) in sum_curve.iter_mut().zip(psd) {
+            *total += value;
+        }
+    }
+    let count = by_speed.len() as f64;
+    sum_curve.iter().map(|v| v / count).collect()
+}
+
 fn profiles(
     freqs: &[f64],
     psds: &PsdByAngleSpeed,
@@ -113,14 +124,7 @@ fn profiles(
         let Some((_, by_speed)) = psds.iter().find(|(a, _)| *a == angle) else {
             continue;
         };
-        let mut sum_curve = vec![0.0; freqs.len()];
-        for (_, psd) in by_speed {
-            for (total, value) in sum_curve.iter_mut().zip(psd) {
-                *total += value;
-            }
-        }
-        let count = by_speed.len() as f64;
-        let mean_curve: Vec<f64> = sum_curve.iter().map(|v| v / count).collect();
+        let mean_curve = mean_psd(by_speed, freqs.len());
         let profile = smooth(&mean_curve);
 
         let energy = angle_energy[row_of(angle)].powi(ENERGY_AMPLIFICATION);

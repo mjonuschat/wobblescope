@@ -204,13 +204,7 @@ fn speed_features(
     let peaks = detect_peaks_relative(metric, 0.05 * max_metric, 0.04, peak_points, peak_points);
     let peak_speeds: Vec<f64> = peaks.iter().map(|i| grid.speeds[*i]).collect();
 
-    // Shake&Tune pairs each distinct peak speed with one index.
-    let mut peak_speed_indices: Vec<(f64, usize)> = Vec::new();
-    for (speed, index) in peak_speeds.iter().zip(&peaks) {
-        if !peak_speed_indices.iter().any(|(s, _)| s == speed) {
-            peak_speed_indices.push((*speed, *index));
-        }
-    }
+    let peak_speed_indices = unique_peak_speeds(&peak_speeds, &peaks);
     let deletion_range = (PEAK_CLEARANCE_MM_S / speed_step) as usize;
     let speed_zones = if reference {
         low_energy_zones_as_reference(metric, GOOD_SPEEDS_THRESHOLD)
@@ -233,6 +227,17 @@ fn speed_features(
         )
     };
     (peaks, peak_speeds, good_speeds)
+}
+
+fn unique_peak_speeds(peak_speeds: &[f64], peaks: &[usize]) -> Vec<(f64, usize)> {
+    // Shake&Tune pairs each distinct peak speed with one index.
+    let mut peak_speed_indices: Vec<(f64, usize)> = Vec::new();
+    for (speed, index) in peak_speeds.iter().zip(peaks) {
+        if !peak_speed_indices.iter().any(|(s, _)| s == speed) {
+            peak_speed_indices.push((*speed, *index));
+        }
+    }
+    peak_speed_indices
 }
 
 pub(super) fn measured_curves(energy: &EnergyByAngleSpeed) -> Vec<Measured> {
