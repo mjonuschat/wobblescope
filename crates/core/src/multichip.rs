@@ -196,103 +196,199 @@ pub fn analyze(inputs: &[DatasetInput], params: &FitParams) -> Result<Analysis, 
     validate_params(params)?;
     validate_shapers(params)?;
     let (eligible, mut eligibility) = select_eligible(inputs);
-    let fit_max_freq = lowest_fit_max_freq(params);
+    let prepared = prepare_datasets(inputs, params, &eligible, &mut eligibility);
+    let per_chip = analyze_chips(inputs, params, &prepared)?;
+    let (worst_case, summed) = combined_analysis(params, &prepared)?;
+    let worst_case_vibrations = dataset_vibrations(inputs, &prepared.usable, worst_case.as_ref());
+    Ok(Analysis {
+        per_chip,
+        worst_case,
+        worst_case_vibrations,
+        summed,
+        failures: prepared.failures,
+        eligibility,
+        core_version: CORE_VERSION.to_owned(),
+    })
+}
 
-    let mut psds: Vec<Option<CalibrationData>> = Vec::with_capacity(inputs.len());
-    let mut damping_psds: Vec<Option<CalibrationData>> = vec![None; inputs.len()];
-    let mut windows: Vec<Option<std::ops::Range<usize>>> = vec![None; inputs.len()];
-    let mut usable: Vec<usize> = Vec::with_capacity(eligible.len());
-    let mut failures = Vec::new();
+struct PreparedDatasets {
+    psds: Vec<Option<CalibrationData>>,
+    damping_psds: Vec<Option<CalibrationData>>,
+    windows: Vec<Option<Range<usize>>>,
+    usable: Vec<usize>,
+    failures: Vec<DatasetFailure>,
+}
+
+fn prepare_datasets(
+    inputs: &[DatasetInput],
+    params: &FitParams,
+    eligible: &[usize],
+    eligibility: &mut Eligibility,
+) -> PreparedDatasets {
+    let mut prepared = PreparedDatasets {
+        psds: Vec::with_capacity(inputs.len()),
+        damping_psds: vec![None; inputs.len()],
+        windows: vec![None; inputs.len()],
+        usable: Vec::with_capacity(eligible.len()),
+        failures: Vec::new(),
+    };
+    let fit_max_freq = lowest_fit_max_freq(params);
     for (i, input) in inputs.iter().enumerate() {
-        let name = format!("{}#{}", input.chip, input.point);
-        let built = match &input.load_error {
-            Some(message) => Err(message.clone()),
-            None => (|| {
-                let (samples, kept) = windowed_samples(input)?;
-                windows[i] = kept;
-                let mut cd = CalibrationData::from_samples(&name, &samples)?;
-                cd.normalize_to_frequencies();
-                damping_psds[i] =
-                    CalibrationData::damping_spectrum(&name, &samples, params.sweep_rate);
-                Ok::<_, CoreError>(cd)
-            })()
-            .map_err(|e| e.to_string()),
-        };
-        let is_eligible = eligible.contains(&i);
+        let built = build_dataset(
+            input,
+            params,
+            &mut prepared.windows[i],
+            &mut prepared.damping_psds[i],
+        );
+        prepared.record(
+            i,
+            input,
+            built,
+            eligible.contains(&i),
+            eligibility,
+            fit_max_freq,
+        );
+    }
+    prepared
+}
+
+fn build_dataset(
+    input: &DatasetInput,
+    params: &FitParams,
+    window: &mut Option<Range<usize>>,
+    damping: &mut Option<CalibrationData>,
+) -> Result<CalibrationData, String> {
+    let name = format!("{}#{}", input.chip, input.point);
+    match &input.load_error {
+        Some(message) => Err(message.clone()),
+        None => (|| {
+            let (samples, kept) = windowed_samples(input)?;
+            *window = kept;
+            let mut cd = CalibrationData::from_samples(&name, &samples)?;
+            cd.normalize_to_frequencies();
+            *damping = CalibrationData::damping_spectrum(&name, &samples, params.sweep_rate);
+            Ok::<_, CoreError>(cd)
+        })()
+        .map_err(|e| e.to_string()),
+    }
+}
+
+impl PreparedDatasets {
+    fn record(
+        &mut self,
+        i: usize,
+        input: &DatasetInput,
+        built: Result<CalibrationData, String>,
+        is_eligible: bool,
+        eligibility: &mut Eligibility,
+        fit_max_freq: f64,
+    ) {
         match built {
             Ok(cd) => {
                 if is_eligible {
                     match check_dataset(&cd, fit_max_freq) {
-                        Ok(()) => usable.push(i),
+                        Ok(()) => self.usable.push(i),
                         Err(e) => eligibility.decisions[i].dropped = Some(e.to_string()),
                     }
                 }
-                psds.push(Some(cd));
+                self.psds.push(Some(cd));
             }
             Err(error) if is_eligible => {
                 eligibility.decisions[i].dropped = Some(error);
-                psds.push(None);
+                self.psds.push(None);
             }
             Err(error) => {
-                failures.push(DatasetFailure {
+                self.failures.push(DatasetFailure {
                     chip: input.chip.clone(),
                     point: input.point,
                     error,
                 });
-                psds.push(None);
+                self.psds.push(None);
             }
         }
     }
+}
 
+fn analyze_chips(
+    inputs: &[DatasetInput],
+    params: &FitParams,
+    prepared: &PreparedDatasets,
+) -> Result<Vec<ChipAnalysis>, CoreError> {
     let mut chips: Vec<&str> = Vec::new();
     for input in inputs {
         if !chips.contains(&input.chip.as_str()) {
             chips.push(&input.chip);
         }
     }
-    let peaks_max_freq = params.max_freq.filter(|f| *f != 0.0).unwrap_or(MAX_FREQ);
-    let mut per_chip = Vec::new();
-    for chip in chips {
-        let idx: Vec<usize> = (0..inputs.len())
-            .filter(|&i| inputs[i].chip == chip)
-            .collect();
-        let health = idx
-            .iter()
-            .fold(Health::Ok, |h, &i| h.worse(inputs[i].health));
-        let chosen: Vec<CalibrationData> = idx
-            .iter()
-            .filter(|i| usable.contains(i))
-            .filter_map(|&i| psds[i].clone())
-            .collect();
-        let recommendation = if chosen.is_empty() {
-            None
-        } else {
-            let spectrum =
-                damping_spectrum_of(&damping_psds, idx.iter().filter(|i| usable.contains(i)));
-            Some(find_best_shaper_with(&chosen, params, spectrum)?)
-        };
-        per_chip.push(ChipAnalysis {
-            chip: chip.to_owned(),
-            health,
-            windows: idx
-                .iter()
-                .filter_map(|&i| windows[i].clone().map(|r| (inputs[i].point, r)))
-                .collect(),
-            datasets: idx
-                .iter()
-                .filter_map(|&i| psds[i].clone().map(|p| (inputs[i].point, p)))
-                .collect(),
-            peaks: idx
-                .iter()
-                .filter_map(|&i| {
-                    let peaks = psd_peaks(psds[i].as_ref()?, peaks_max_freq)?;
-                    Some((inputs[i].point, peaks))
-                })
-                .collect(),
-            recommendation,
-        });
-    }
+    chips
+        .into_iter()
+        .map(|chip| analyze_one_chip(chip, inputs, params, prepared))
+        .collect()
+}
 
+fn analyze_one_chip(
+    chip: &str,
+    inputs: &[DatasetInput],
+    params: &FitParams,
+    prepared: &PreparedDatasets,
+) -> Result<ChipAnalysis, CoreError> {
+    let PreparedDatasets {
+        psds,
+        damping_psds,
+        windows,
+        usable,
+        ..
+    } = prepared;
+    let peaks_max_freq = params.max_freq.filter(|f| *f != 0.0).unwrap_or(MAX_FREQ);
+    let idx: Vec<usize> = (0..inputs.len())
+        .filter(|&i| inputs[i].chip == chip)
+        .collect();
+    let health = idx
+        .iter()
+        .fold(Health::Ok, |h, &i| h.worse(inputs[i].health));
+    let chosen: Vec<CalibrationData> = idx
+        .iter()
+        .filter(|i| usable.contains(i))
+        .filter_map(|&i| psds[i].clone())
+        .collect();
+    let recommendation = if chosen.is_empty() {
+        None
+    } else {
+        let spectrum = damping_spectrum_of(damping_psds, idx.iter().filter(|i| usable.contains(i)));
+        Some(find_best_shaper_with(&chosen, params, spectrum)?)
+    };
+    Ok(ChipAnalysis {
+        chip: chip.to_owned(),
+        health,
+        windows: idx
+            .iter()
+            .filter_map(|&i| windows[i].clone().map(|r| (inputs[i].point, r)))
+            .collect(),
+        datasets: idx
+            .iter()
+            .filter_map(|&i| psds[i].clone().map(|p| (inputs[i].point, p)))
+            .collect(),
+        peaks: idx
+            .iter()
+            .filter_map(|&i| {
+                let peaks = psd_peaks(psds[i].as_ref()?, peaks_max_freq)?;
+                Some((inputs[i].point, peaks))
+            })
+            .collect(),
+        recommendation,
+    })
+}
+
+fn combined_analysis(
+    params: &FitParams,
+    prepared: &PreparedDatasets,
+) -> Result<(Option<Recommendation>, Option<SummedPsd>), CoreError> {
+    let PreparedDatasets {
+        psds,
+        damping_psds,
+        usable,
+        ..
+    } = prepared;
     let chosen: Vec<CalibrationData> = usable.iter().filter_map(|&i| psds[i].clone()).collect();
     let (worst_case, summed) = if chosen.is_empty() {
         (None, None)
@@ -302,14 +398,21 @@ pub fn analyze(inputs: &[DatasetInput], params: &FitParams) -> Result<Analysis, 
             Some(find_best_shaper_with(
                 &chosen,
                 params,
-                damping_spectrum_of(&damping_psds, usable.iter()),
+                damping_spectrum_of(damping_psds, usable.iter()),
             )?),
             summed_psd(&chosen, max_freq),
         )
     };
 
-    let worst_case_vibrations = worst_case
-        .as_ref()
+    Ok((worst_case, summed))
+}
+
+fn dataset_vibrations(
+    inputs: &[DatasetInput],
+    usable: &[usize],
+    worst_case: Option<&Recommendation>,
+) -> Vec<DatasetVibration> {
+    worst_case
         .map(|w| {
             usable
                 .iter()
@@ -321,15 +424,5 @@ pub fn analyze(inputs: &[DatasetInput], params: &FitParams) -> Result<Analysis, 
                 })
                 .collect()
         })
-        .unwrap_or_default();
-
-    Ok(Analysis {
-        per_chip,
-        worst_case,
-        worst_case_vibrations,
-        summed,
-        failures,
-        eligibility,
-        core_version: CORE_VERSION.to_owned(),
-    })
+        .unwrap_or_default()
 }
