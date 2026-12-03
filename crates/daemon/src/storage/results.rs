@@ -331,25 +331,35 @@ impl Storage {
         let (_reservation, record) = reservation;
         let id = _reservation.id.clone();
 
+        self.write_saved_result(&id, &record, &meta_bytes, &samples)
+    }
+
+    fn write_saved_result(
+        &self,
+        id: &str,
+        record: &ResultRecord,
+        meta_bytes: &[u8],
+        samples: &[(String, PathBuf)],
+    ) -> Result<ResultSummary, StorageError> {
+        let inner = &self.inner;
         let hook = crate::lock::lock(&inner.save_hook).clone();
         if let Some(hook) = hook {
             hook(self);
         }
 
-        let temp_path = inner.results_dir.join(temp_name(&id));
+        let temp_path = inner.results_dir.join(temp_name(id));
         let final_path = inner.results_dir.join(format!("{id}.zip"));
         let mut temp = TempFile {
             path: temp_path,
             armed: true,
         };
-        write_result(&temp.path, &record, &meta_bytes, &samples).map_err(write_error)?;
+        write_result(&temp.path, record, meta_bytes, samples).map_err(write_error)?;
         fs::rename(&temp.path, &final_path)?;
         temp.armed = false;
         sync_dir(&inner.results_dir)?;
         let size = fs::metadata(&final_path)?.len();
-        Ok(summary_of(&record, size))
+        Ok(summary_of(record, size))
     }
-
     /// Writes the session as a zip of `meta.json` and the sample files to an unlinked temporary
     /// file and returns it, rewound, with the guard that admits no second download until it is
     /// dropped. The archive is never held in memory, and the session is no longer leased once
