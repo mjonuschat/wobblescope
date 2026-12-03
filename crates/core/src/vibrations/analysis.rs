@@ -10,7 +10,7 @@ use super::grid::{
     symmetry_as_reference,
 };
 use super::motor::{PsdByAngleSpeed, motor_profiles, motor_profiles_by_angle};
-use super::steps::{StepInput, step_psds};
+use super::steps::{StepInput, StepPsd, step_psds};
 use super::zones::{
     Zone, filter_and_split_zones, filter_and_split_zones_as_reference, low_energy_zones,
     low_energy_zones_as_reference, low_energy_zones_circular,
@@ -328,34 +328,9 @@ fn analyze(
 ) -> Result<VibrationsResult, CoreError> {
     let (freqs, step_psds) = step_psds(steps, p.max_freq)?;
     let main = p.kinematics.main_angles();
-    for angle in main {
-        if !step_psds.iter().any(|s| s.angle == angle) {
-            return Err(CoreError::InvalidParameter(format!(
-                "the vibrations profile needs steps at {angle} degrees"
-            )));
-        }
-    }
-    let mut distinct: Vec<f64> = step_psds.iter().map(|s| s.speed).collect();
-    distinct.sort_by(f64::total_cmp);
-    distinct.dedup();
-    if distinct.len() < 2 {
-        return Err(CoreError::InvalidParameter(
-            "the vibrations profile needs at least two distinct speeds".into(),
-        ));
-    }
+    validate_steps(&step_psds, main)?;
 
-    let mut energy: EnergyByAngleSpeed = Vec::new();
-    let mut psds: PsdByAngleSpeed = Vec::new();
-    for step in &step_psds {
-        match energy.iter_mut().find(|(a, _)| *a == step.angle) {
-            Some((_, by_speed)) => by_speed.push((step.speed, step.energy)),
-            None => energy.push((step.angle, vec![(step.speed, step.energy)])),
-        }
-        match psds.iter_mut().find(|(a, _)| *a == step.angle) {
-            Some((_, by_speed)) => by_speed.push((step.speed, step.psd.clone())),
-            None => psds.push((step.angle, vec![(step.speed, step.psd.clone())])),
-        }
-    }
+    let (energy, psds) = group_steps(&step_psds);
 
     let curves = measured_curves(&energy);
     let (motor, extras): (Vec<Measured>, Vec<Measured>) = curves
@@ -373,43 +348,25 @@ fn analyze(
     } else {
         direction_speed_grid(&motor_energy, p.kinematics, main)
     };
-    let mut result = if extras.is_empty() {
-        derive(&model_grid, p.kinematics, reference)
-    } else {
-        let corrected = if reference {
-            let model = Model::new_as_reference(&motor_energy, p.kinematics, main);
-            corrected_grid_as_reference(&model, &extras, &motor)?
-        } else {
-            let model = Model::new(&motor_energy, p.kinematics, main);
-            corrected_grid(&model, &extras, &motor)?
-        };
-        check_usable_grid(&corrected)?;
-        let corrected_result = derive(&corrected, p.kinematics, reference);
-        check_usable_figures(&corrected_result)?;
-        corrected_result
-    };
-    // The motor profile is weighted by the model grid's angular energy, extras or not.
-    let model_angle_energy = angle_powers(&model_grid);
-    let (profiles, combined) = if reference {
-        motor_profiles(&freqs, &psds, &model_angle_energy, main)
-    } else {
-        motor_profiles_by_angle(&freqs, &psds, &model_angle_energy, main)
-    };
-    let resonance = if reference {
-        estimate_damping_above(&freqs, &combined, MOTOR_MIN_FREQ)
-    } else {
-        estimate_resonance_in_range(&freqs, &combined, MOTOR_MIN_FREQ)
-    };
-    result.motor = resonance.map(|m| MotorResult {
-        freqs,
-        profiles,
-        combined,
-        fr: m.fr,
-        zeta: m.zeta,
-        peak_index: m.peak_index,
-        low_freq_warning: m.low_freq_max,
-        high_freq_warning: m.high_freq_max,
-    });
+    let mut result = derive_profile(
+        &model_grid,
+        &motor_energy,
+        &extras,
+        &motor,
+        p.kinematics,
+        main,
+        reference,
+    )?;
+    result.motor = motor_result(freqs, &psds, &model_grid, main, reference);
+    attach_measurements(&mut result, curves, &step_psds);
+    Ok(result)
+}
+
+fn attach_measurements(
+    result: &mut VibrationsResult,
+    curves: Vec<Measured>,
+    step_psds: &[StepPsd],
+) {
     result.measured = curves
         .into_iter()
         .map(|m| MeasuredCurve {
@@ -433,7 +390,101 @@ fn analyze(
             energy: s.energy,
         })
         .collect();
+}
+
+fn validate_steps(step_psds: &[StepPsd], main: [f64; 2]) -> Result<(), CoreError> {
+    for angle in main {
+        if !step_psds.iter().any(|s| s.angle == angle) {
+            return Err(CoreError::InvalidParameter(format!(
+                "the vibrations profile needs steps at {angle} degrees"
+            )));
+        }
+    }
+    let mut distinct: Vec<f64> = step_psds.iter().map(|s| s.speed).collect();
+    distinct.sort_by(f64::total_cmp);
+    distinct.dedup();
+    if distinct.len() < 2 {
+        return Err(CoreError::InvalidParameter(
+            "the vibrations profile needs at least two distinct speeds".into(),
+        ));
+    }
+
+    Ok(())
+}
+
+fn group_steps(step_psds: &[StepPsd]) -> (EnergyByAngleSpeed, PsdByAngleSpeed) {
+    let mut energy: EnergyByAngleSpeed = Vec::new();
+    let mut psds: PsdByAngleSpeed = Vec::new();
+    for step in step_psds {
+        match energy.iter_mut().find(|(a, _)| *a == step.angle) {
+            Some((_, by_speed)) => by_speed.push((step.speed, step.energy)),
+            None => energy.push((step.angle, vec![(step.speed, step.energy)])),
+        }
+        match psds.iter_mut().find(|(a, _)| *a == step.angle) {
+            Some((_, by_speed)) => by_speed.push((step.speed, step.psd.clone())),
+            None => psds.push((step.angle, vec![(step.speed, step.psd.clone())])),
+        }
+    }
+
+    (energy, psds)
+}
+
+fn derive_profile(
+    model_grid: &Grid,
+    motor_energy: &EnergyByAngleSpeed,
+    extras: &[Measured],
+    motor: &[Measured],
+    kinematics: Kinematics,
+    main: [f64; 2],
+    reference: bool,
+) -> Result<VibrationsResult, CoreError> {
+    let result = if extras.is_empty() {
+        derive(model_grid, kinematics, reference)
+    } else {
+        let corrected = if reference {
+            let model = Model::new_as_reference(motor_energy, kinematics, main);
+            corrected_grid_as_reference(&model, extras, motor)?
+        } else {
+            let model = Model::new(motor_energy, kinematics, main);
+            corrected_grid(&model, extras, motor)?
+        };
+        check_usable_grid(&corrected)?;
+        let corrected_result = derive(&corrected, kinematics, reference);
+        check_usable_figures(&corrected_result)?;
+        corrected_result
+    };
     Ok(result)
+}
+
+fn motor_result(
+    freqs: Vec<f64>,
+    psds: &PsdByAngleSpeed,
+    model_grid: &Grid,
+    main: [f64; 2],
+    reference: bool,
+) -> Option<MotorResult> {
+    // The motor profile is weighted by the model grid's angular energy, extras or not.
+    let model_angle_energy = angle_powers(model_grid);
+    let (profiles, combined) = if reference {
+        motor_profiles(&freqs, psds, &model_angle_energy, main)
+    } else {
+        motor_profiles_by_angle(&freqs, psds, &model_angle_energy, main)
+    };
+    let resonance = if reference {
+        estimate_damping_above(&freqs, &combined, MOTOR_MIN_FREQ)
+    } else {
+        estimate_resonance_in_range(&freqs, &combined, MOTOR_MIN_FREQ)
+    };
+    resonance.map(|m| MotorResult {
+        freqs,
+        profiles,
+        combined,
+        fr: m.fr,
+        zeta: m.zeta,
+        peak_index: m.peak_index,
+        low_freq_warning: m.low_freq_max,
+        high_freq_warning: m.high_freq_max,
+    })
 }
 
 #[cfg(test)]
