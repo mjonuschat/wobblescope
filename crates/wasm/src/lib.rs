@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use thiserror::Error;
 use wobblescope_core::CORE_VERSION;
-use wobblescope_core::axes_map::analyze_axes_map as core_analyze_axes_map;
+use wobblescope_core::axes_map::{AxesMapParams, analyze_axes_map as core_analyze_axes_map};
 use wobblescope_core::belts_run::{BeltsAnalysis, analyze_belts};
 use wobblescope_core::direction::Direction;
 use wobblescope_core::eligibility::DatasetInput;
@@ -238,34 +238,36 @@ impl Session {
                 })?;
             decode_samples(bytes)
         })?;
-        let mut out = Vec::with_capacity(captures.len());
-        for capture in captures {
-            match capture {
-                ChipCapture::Incomplete { chip, missing } => {
-                    out.push(AxesMapChip::Incomplete { chip, missing });
-                }
-                ChipCapture::Ready {
-                    input,
+        Ok(captures
+            .into_iter()
+            .map(|capture| analyse_capture(capture, &params))
+            .collect())
+    }
+}
+
+/// Analyses one chip's capture, or reports why it could not be analysed.
+fn analyse_capture(capture: ChipCapture, params: &AxesMapParams) -> AxesMapChip {
+    match capture {
+        ChipCapture::Incomplete { chip, missing } => AxesMapChip::Incomplete { chip, missing },
+        ChipCapture::Ready {
+            input,
+            health,
+            health_notes,
+        } => {
+            let chip = input.chip.clone();
+            match core_analyze_axes_map(&input, params) {
+                Ok(result) => AxesMapChip::Analysed {
+                    chip,
                     health,
                     health_notes,
-                } => {
-                    let chip = input.chip.clone();
-                    match core_analyze_axes_map(&input, &params) {
-                        Ok(result) => out.push(AxesMapChip::Analysed {
-                            chip,
-                            health,
-                            health_notes,
-                            result,
-                        }),
-                        Err(e) => out.push(AxesMapChip::Failed {
-                            chip,
-                            message: e.to_string(),
-                        }),
-                    }
-                }
+                    result,
+                },
+                Err(e) => AxesMapChip::Failed {
+                    chip,
+                    message: e.to_string(),
+                },
             }
         }
-        Ok(out)
     }
 }
 
