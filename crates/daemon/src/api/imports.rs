@@ -86,11 +86,7 @@ fn multipart_error_text(status: StatusCode, text: String) -> ApiError {
     }
 }
 
-pub(super) async fn import(
-    Store(storage): Store,
-    permit: ImportPermit,
-    ApiMultipart(mut multipart): ApiMultipart,
-) -> Result<(StatusCode, Json<Summary>), ApiError> {
+async fn read_session(multipart: &mut Multipart) -> Result<SessionPart, ApiError> {
     let mut first = multipart
         .next_field()
         .await
@@ -103,20 +99,65 @@ pub(super) async fn import(
     }
     let text = read_session_part(&mut first).await?;
     drop(first);
-    let SessionPart { created_at, files } = serde_json::from_slice(&text)
+    let session: SessionPart = serde_json::from_slice(&text)
         .map_err(|e| ApiError::invalid(format!("the session part is not valid: {e}")))?;
-    if files.len() > MAX_GROUP_FILES {
+    if session.files.len() > MAX_GROUP_FILES {
         return Err(ApiError::invalid(format!(
             "at most {MAX_GROUP_FILES} files per import"
         )));
     }
+
+    Ok(session)
+}
+
+async fn read_group_file(
+    mut field: Field<'_>,
+    spec: FileSpec,
+    n: usize,
+    total: &mut usize,
+) -> Result<GroupFile, ApiError> {
+    let name = field
+        .file_name()
+        .filter(|f| !f.is_empty())
+        .map(str::to_owned)
+        .ok_or_else(|| ApiError::invalid(format!("file {n}: the part has no file name")))?;
+    let chip = spec
+        .chip
+        .filter(|c| !c.is_empty())
+        .ok_or_else(|| ApiError::invalid(format!("{name}: chip is required")))?;
+    let axis = spec
+        .axis
+        .ok_or_else(|| ApiError::invalid(format!("{name}: axis is required")))?;
+    let axis =
+        parse_axis(&axis).map_err(|_| ApiError::invalid(format!("{name}: axis must be x or y")))?;
+    if spec.point.is_some_and(|p| p.iter().any(|v| !v.is_finite())) {
+        return Err(ApiError::invalid(format!(
+            "{name}: point must be three finite numbers"
+        )));
+    }
+    let bytes = read_file(&mut field, total).await?;
+    Ok(GroupFile {
+        name,
+        chip,
+        axis,
+        point: spec.point,
+        bytes,
+    })
+}
+
+pub(super) async fn import(
+    Store(storage): Store,
+    permit: ImportPermit,
+    ApiMultipart(mut multipart): ApiMultipart,
+) -> Result<(StatusCode, Json<Summary>), ApiError> {
+    let SessionPart { created_at, files } = read_session(&mut multipart).await?;
 
     let listed = files.len();
     let mut group = Vec::with_capacity(listed);
     let mut total = 0;
     for (i, spec) in files.into_iter().enumerate() {
         let n = i + 1;
-        let mut field = multipart
+        let field = multipart
             .next_field()
             .await
             .map_err(|e| multipart_error(&e))?
@@ -132,33 +173,7 @@ pub(super) async fn import(
                 n + 1
             )));
         }
-        let name = field
-            .file_name()
-            .filter(|f| !f.is_empty())
-            .map(str::to_owned)
-            .ok_or_else(|| ApiError::invalid(format!("file {n}: the part has no file name")))?;
-        let chip = spec
-            .chip
-            .filter(|c| !c.is_empty())
-            .ok_or_else(|| ApiError::invalid(format!("{name}: chip is required")))?;
-        let axis = spec
-            .axis
-            .ok_or_else(|| ApiError::invalid(format!("{name}: axis is required")))?;
-        let axis = parse_axis(&axis)
-            .map_err(|_| ApiError::invalid(format!("{name}: axis must be x or y")))?;
-        if spec.point.is_some_and(|p| p.iter().any(|v| !v.is_finite())) {
-            return Err(ApiError::invalid(format!(
-                "{name}: point must be three finite numbers"
-            )));
-        }
-        let bytes = read_file(&mut field, &mut total).await?;
-        group.push(GroupFile {
-            name,
-            chip,
-            axis,
-            point: spec.point,
-            bytes,
-        });
+        group.push(read_group_file(field, spec, n, &mut total).await?);
     }
     if multipart
         .next_field()
