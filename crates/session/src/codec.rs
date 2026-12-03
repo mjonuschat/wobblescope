@@ -76,16 +76,7 @@ pub fn encode_samples(samples: &RawSamples) -> Result<Vec<u8>, SessionError> {
 /// window, a frame without a content checksum, input that is not exactly one frame,
 /// truncation, trailing data or a damaged frame. Never fewer samples than claimed.
 pub fn decode_samples(bytes: &[u8]) -> Result<RawSamples, SessionError> {
-    // `ContentChecksum::Verify` checks only a checksum that exists, so the one frame must carry
-    // the flag (bit 2 of the header descriptor, byte 4 after the 4-byte magic), and it must be
-    // the whole input: a skippable-frame prefix or a second frame would otherwise hide a
-    // checksumless data frame.
-    if bytes.len() >= 4 && bytes[..4] != ZSTD_MAGIC {
-        return Err(SessionError::Corrupt("not a single zstd frame".to_owned()));
-    }
-    if bytes.len() > 4 && bytes[4] & CHECKSUM_FLAG == 0 {
-        return Err(SessionError::MissingChecksum);
-    }
+    check_frame_prefix(bytes)?;
     let mut decoder = FrameDecoder::new();
     decoder
         .set_max_window_size(MAX_WINDOW)
@@ -96,21 +87,7 @@ pub fn decode_samples(bytes: &[u8]) -> Result<RawSamples, SessionError> {
         finished: Vec::new(),
     };
 
-    let mut header = [0u8; HEADER_LEN];
-    stream.read_exact(&mut header).map_err(map_io)?;
-    if &header[..8] != MAGIC {
-        return Err(SessionError::BadMagic);
-    }
-    let version = u32::from_le_bytes(header[8..12].try_into().expect("4 bytes"));
-    if version != SAMPLE_FILE_VERSION {
-        return Err(SessionError::UnsupportedSampleVersion { found: version });
-    }
-    let claimed = u64::from_le_bytes(header[12..20].try_into().expect("8 bytes"));
-    if claimed > MAX_SAMPLES as u64 {
-        return Err(SessionError::TooManySamples { claimed });
-    }
-    let n = claimed as usize;
-
+    let n = read_header(&mut stream)?;
     let mut samples = RawSamples::default();
     for column in [
         &mut samples.t,
@@ -128,6 +105,38 @@ pub fn decode_samples(bytes: &[u8]) -> Result<RawSamples, SessionError> {
         [only] if only.compressed_size == bytes.len() as u64 => Ok(samples),
         _ => Err(SessionError::Corrupt("not a single zstd frame".to_owned())),
     }
+}
+
+/// `ContentChecksum::Verify` checks only a checksum that exists, so the one frame must carry
+/// the flag (bit 2 of the header descriptor, byte 4 after the 4-byte magic), and it must be
+/// the whole input: a skippable-frame prefix or a second frame would otherwise hide a
+/// checksumless data frame.
+fn check_frame_prefix(bytes: &[u8]) -> Result<(), SessionError> {
+    if bytes.len() >= 4 && bytes[..4] != ZSTD_MAGIC {
+        return Err(SessionError::Corrupt("not a single zstd frame".to_owned()));
+    }
+    if bytes.len() > 4 && bytes[4] & CHECKSUM_FLAG == 0 {
+        return Err(SessionError::MissingChecksum);
+    }
+    Ok(())
+}
+
+/// Reads the sample-file header and returns the sample count it claims.
+fn read_header(stream: &mut Frames<'_>) -> Result<usize, SessionError> {
+    let mut header = [0u8; HEADER_LEN];
+    stream.read_exact(&mut header).map_err(map_io)?;
+    if &header[..8] != MAGIC {
+        return Err(SessionError::BadMagic);
+    }
+    let version = u32::from_le_bytes(header[8..12].try_into().expect("4 bytes"));
+    if version != SAMPLE_FILE_VERSION {
+        return Err(SessionError::UnsupportedSampleVersion { found: version });
+    }
+    let claimed = u64::from_le_bytes(header[12..20].try_into().expect("8 bytes"));
+    if claimed > MAX_SAMPLES as u64 {
+        return Err(SessionError::TooManySamples { claimed });
+    }
+    Ok(claimed as usize)
 }
 
 /// A streaming decoder that remembers every frame it finishes, so the reader can require that
