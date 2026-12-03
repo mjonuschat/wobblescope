@@ -96,28 +96,30 @@ pub fn initial(
             .iter()
             .map(|p| ProbePoint { position: Some(*p) })
             .collect(),
-        chips: chips
-            .iter()
-            .map(|c| ChipMeta {
-                name: c.section.clone(),
-                chip_type: Some(type_name(c.chip_type).to_owned()),
-                nominal_rate_hz: c.nominal_rate_hz,
-                observed_rate_hz: Some(c.observed_rate_hz),
-                axes_map: c.axes_map.clone(),
-                mounting: axes_map.and_then(|a| {
-                    a.mountings
-                        .iter()
-                        .find(|(name, _)| *name == c.section)
-                        .map(|(_, mounting)| match mounting {
-                            wobblescope_core::axes_map::Mounting::Toolhead => "toolhead".to_owned(),
-                            wobblescope_core::axes_map::Mounting::Bed => "bed".to_owned(),
-                        })
-                }),
-                health: Health::Ok,
-                health_notes: Vec::new(),
-            })
-            .collect(),
+        chips: chips.iter().map(|chip| chip_metadata(chip, plan)).collect(),
         segments: Vec::new(),
+    }
+}
+
+fn chip_metadata(c: &ChipFacts, plan: &TestPlan) -> ChipMeta {
+    let axes_map = plan.axes_map.as_ref();
+    ChipMeta {
+        name: c.section.clone(),
+        chip_type: Some(type_name(c.chip_type).to_owned()),
+        nominal_rate_hz: c.nominal_rate_hz,
+        observed_rate_hz: Some(c.observed_rate_hz),
+        axes_map: c.axes_map.clone(),
+        mounting: axes_map.and_then(|a| {
+            a.mountings
+                .iter()
+                .find(|(name, _)| *name == c.section)
+                .map(|(_, mounting)| match mounting {
+                    wobblescope_core::axes_map::Mounting::Toolhead => "toolhead".to_owned(),
+                    wobblescope_core::axes_map::Mounting::Bed => "bed".to_owned(),
+                })
+        }),
+        health: Health::Ok,
+        health_notes: Vec::new(),
     }
 }
 
