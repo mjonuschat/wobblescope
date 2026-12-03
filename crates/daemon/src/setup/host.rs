@@ -138,24 +138,52 @@ pub fn write_atomic(
         .ok_or_else(|| io::Error::other("path has no file name"))?;
     let temp = dir.join(format!(".{}.wobblescope-tmp", name.to_string_lossy()));
     let _ = fs::remove_file(&temp);
-    let written = (|| {
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&temp)?;
-        file.write_all(contents)?;
-        if let Some((uid, gid)) = owner {
-            std::os::unix::fs::fchown(&file, Some(uid), Some(gid))?;
-        }
-        file.set_permissions(fs::Permissions::from_mode(mode))?;
-        file.sync_all()?;
-        fs::rename(&temp, &target)
-    })();
+    let written =
+        write_temp(&temp, contents, mode, owner).and_then(|()| fs::rename(&temp, &target));
     if written.is_err() {
         let _ = fs::remove_file(&temp);
     }
     written
+}
+
+/// Writes `contents` to a new file at `temp` with the given mode and owner, and syncs it.
+fn write_temp(
+    temp: &Path,
+    contents: &[u8],
+    mode: u32,
+    owner: Option<(u32, u32)>,
+) -> io::Result<()> {
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(temp)?;
+    file.write_all(contents)?;
+    if let Some((uid, gid)) = owner {
+        std::os::unix::fs::fchown(&file, Some(uid), Some(gid))?;
+    }
+    file.set_permissions(fs::Permissions::from_mode(mode))?;
+    file.sync_all()
+}
+
+/// The one who ran setup: the sudo user when there is one, else the current user.
+fn detect_invoker(passwd: &str, euid: u32, needs_root: bool) -> Result<Invoker, SetupError> {
+    let env = |key: &str| std::env::var(key).ok();
+    if needs_root && euid != 0 {
+        return Err(SetupError::new(
+            "setup must be run with sudo; run: sudo wobblescope setup",
+        ));
+    }
+    let sudo_user = env("SUDO_USER");
+    if needs_root || (sudo_user.is_some() && euid == 0) {
+        return Invoker::from_sudo(
+            passwd,
+            sudo_user.as_deref(),
+            env("SUDO_UID").as_deref(),
+            env("SUDO_GID").as_deref(),
+        );
+    }
+    Invoker::from_uid(passwd, euid)
 }
 
 /// What a finished command said.
@@ -220,30 +248,7 @@ impl Host {
         let passwd = fs::read_to_string("/etc/passwd")
             .map_err(|e| SetupError::new(format!("cannot read /etc/passwd: {e}")))?;
         let euid = rustix::process::geteuid().as_raw();
-        let env = |key: &str| std::env::var(key).ok();
-        let invoker = if needs_root {
-            if euid != 0 {
-                return Err(SetupError::new(
-                    "setup must be run with sudo; run: sudo wobblescope setup",
-                ));
-            }
-            Invoker::from_sudo(
-                &passwd,
-                env("SUDO_USER").as_deref(),
-                env("SUDO_UID").as_deref(),
-                env("SUDO_GID").as_deref(),
-            )?
-        } else {
-            match env("SUDO_USER") {
-                Some(name) if euid == 0 => Invoker::from_sudo(
-                    &passwd,
-                    Some(&name),
-                    env("SUDO_UID").as_deref(),
-                    env("SUDO_GID").as_deref(),
-                )?,
-                _ => Invoker::from_uid(&passwd, euid)?,
-            }
-        };
+        let invoker = detect_invoker(&passwd, euid, needs_root)?;
         let binary = std::env::current_exe()
             .and_then(|exe| exe.canonicalize())
             .map_err(|e| SetupError::new(format!("cannot resolve the wobblescope binary: {e}")))?;

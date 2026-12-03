@@ -248,21 +248,30 @@ pub async fn install(
 
     install_moonraker_service(&paths, &mut say)?;
 
+    ok &= restart_service(host, &paths, &mut say).await?;
+    Ok(ok)
+}
+
+/// Restarts the service and reports whether it stays running.
+async fn restart_service(
+    host: &Host,
+    paths: &Paths,
+    say: &mut Say<'_>,
+) -> Result<bool, SetupError> {
     // Restart rather than start: the installer may have replaced the binary under a running
     // service, and only a restart runs the new one.
     host.systemctl_ok(&["restart", SERVICE])?;
     if stays_active(host).await? {
         say.step("service", "restarted and running");
-    } else {
-        ok = false;
-        say.step("service", "FAILED to stay running");
-        say.note(&format!(
-            "see: journalctl -u {SERVICE} -n 50. Likely causes: the listen port 7140 is \
-             already in use, or {} is not valid.",
-            paths.config.display()
-        ));
+        return Ok(true);
     }
-    Ok(ok)
+    say.step("service", "FAILED to stay running");
+    say.note(&format!(
+        "see: journalctl -u {SERVICE} -n 50. Likely causes: the listen port 7140 is \
+         already in use, or {} is not valid.",
+        paths.config.display()
+    ));
+    Ok(false)
 }
 
 fn install_service(host: &Host, paths: &Paths, say: &mut Say<'_>) -> Result<(), SetupError> {
@@ -397,6 +406,36 @@ fn check_asvc(say: &mut Say, paths: &Paths) -> Result<bool, SetupError> {
     }
 }
 
+/// Stops, disables and deletes the unit when it is installed.
+fn remove_service(host: &Host, paths: &Paths, say: &mut Say<'_>) -> Result<(), SetupError> {
+    if paths.unit.exists() {
+        host.systemctl_ok(&["disable", "--now", SERVICE])?;
+        fs::remove_file(&paths.unit)
+            .map_err(io_err(format!("cannot remove {}", paths.unit.display())))?;
+        host.systemctl_ok(&["daemon-reload"])?;
+        say.step("service", "stopped, disabled and removed");
+    } else {
+        say.step("service", "not installed");
+    }
+    Ok(())
+}
+
+/// Drops the service from Moonraker's service list.
+fn remove_asvc_entry(paths: &Paths, say: &mut Say<'_>) -> Result<(), SetupError> {
+    match &paths.asvc {
+        Ok(asvc) => match read(asvc)?.and_then(|t| render::without_service(&t, SERVICE)) {
+            Some(updated) => {
+                edit_moonraker_file(asvc, &updated)?;
+                say.step("moonraker.asvc", "entry removed");
+                say.note("restart Moonraker to drop wobblescope from the service menu");
+            }
+            None => say.step("moonraker.asvc", "no entry"),
+        },
+        Err(note) => say.step("moonraker.asvc", &format!("skipped: {note}")),
+    }
+    Ok(())
+}
+
 /// Stops and removes the service, its service-list entry and the nginx link. The binary, `release_info.json`,
 /// the `update_manager` section, the config file and the recorded sessions stay.
 ///
@@ -412,27 +451,8 @@ pub async fn remove(
     let paths = Paths::new(host, &disc);
     let mut say = Say { out };
 
-    if paths.unit.exists() {
-        host.systemctl_ok(&["disable", "--now", SERVICE])?;
-        fs::remove_file(&paths.unit)
-            .map_err(io_err(format!("cannot remove {}", paths.unit.display())))?;
-        host.systemctl_ok(&["daemon-reload"])?;
-        say.step("service", "stopped, disabled and removed");
-    } else {
-        say.step("service", "not installed");
-    }
-
-    match &paths.asvc {
-        Ok(asvc) => match read(asvc)?.and_then(|t| render::without_service(&t, SERVICE)) {
-            Some(updated) => {
-                edit_moonraker_file(asvc, &updated)?;
-                say.step("moonraker.asvc", "entry removed");
-                say.note("restart Moonraker to drop wobblescope from the service menu");
-            }
-            None => say.step("moonraker.asvc", "no entry"),
-        },
-        Err(note) => say.step("moonraker.asvc", &format!("skipped: {note}")),
-    }
+    remove_service(host, &paths, &mut say)?;
+    remove_asvc_entry(&paths, &mut say)?;
     let mut ok = true;
     if opts.nginx {
         ok = nginx_link::remove(host, &mut say)?;

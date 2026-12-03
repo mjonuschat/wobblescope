@@ -431,35 +431,57 @@ fn remove_all(
             continue;
         }
         done.push(target.clone());
-        let Some(text) = read(&target)? else { continue };
-        let stripped = render::without_include_blocks(&text)
-            .map_err(|e| SetupError::new(format!("{}: {e}", target.display())))?;
-        if let Some(stripped) = stripped {
-            undo.files.push((target.clone(), text, None));
-            write_atomic(&target, stripped.as_bytes(), None, None)
-                .map_err(io_err(format!("cannot update {}", target.display())))?;
-            say.step(
-                "nginx site",
-                &format!("{}: include removed", file.display()),
-            );
-            changed = true;
-        }
+        changed |= remove_include(file, &target, say, undo)?;
     }
+    changed |= remove_snippet(host, say, undo)?;
+    Ok(changed)
+}
+
+/// Strips the include blocks from `target`, the file behind the site file `file`. Whether it
+/// changed anything.
+fn remove_include(
+    file: &Path,
+    target: &Path,
+    say: &mut Say,
+    undo: &mut Undo,
+) -> Result<bool, SetupError> {
+    let Some(text) = read(target)? else {
+        return Ok(false);
+    };
+    let stripped = render::without_include_blocks(&text)
+        .map_err(|e| SetupError::new(format!("{}: {e}", target.display())))?;
+    let Some(stripped) = stripped else {
+        return Ok(false);
+    };
+    undo.files.push((target.to_owned(), text, None));
+    write_atomic(target, stripped.as_bytes(), None, None)
+        .map_err(io_err(format!("cannot update {}", target.display())))?;
+    say.step(
+        "nginx site",
+        &format!("{}: include removed", file.display()),
+    );
+    Ok(true)
+}
+
+/// Deletes the snippet file when it carries the wobblescope header. Whether it did.
+fn remove_snippet(host: &Host, say: &mut Say, undo: &mut Undo) -> Result<bool, SetupError> {
     let path = snippet_path(host);
     match read(&path)? {
         Some(text) if text.starts_with(render::SNIPPET_HEADER) => {
             undo.snippet = Some((path.clone(), Some(text)));
             fs::remove_file(&path).map_err(io_err(format!("cannot remove {}", path.display())))?;
             say.step("nginx snippet", "removed");
-            changed = true;
+            Ok(true)
         }
-        Some(_) => say.note(&format!(
-            "nginx: kept {}: it does not carry the wobblescope header",
-            path.display()
-        )),
-        None => {}
+        Some(_) => {
+            say.note(&format!(
+                "nginx: kept {}: it does not carry the wobblescope header",
+                path.display()
+            ));
+            Ok(false)
+        }
+        None => Ok(false),
     }
-    Ok(changed)
 }
 
 /// Tests the new configuration and reloads nginx. A rejected configuration is put back with

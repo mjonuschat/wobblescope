@@ -131,6 +131,36 @@ pub fn data_path(config_root: &Path, logs_root: Option<&Path>) -> Result<PathBuf
     }
 }
 
+/// The path of the `logs` root among Moonraker's file roots.
+fn logs_root_of(roots: &Value) -> Option<PathBuf> {
+    roots
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|r| r.get("name").and_then(Value::as_str) == Some("logs"))
+        .and_then(|r| r.get("path").and_then(Value::as_str))
+        .map(PathBuf::from)
+}
+
+/// The config root must be a safe path to a directory owned by the invoking user.
+fn check_config_root(config_root: &Path, owner_uid: u32) -> Result<(), MoonrakerError> {
+    validate_path("config root", config_root).map_err(MoonrakerError::Failed)?;
+    let metadata = std::fs::metadata(config_root).map_err(|e| {
+        MoonrakerError::Failed(format!(
+            "cannot read Moonraker's config directory {}: {e}",
+            config_root.display()
+        ))
+    })?;
+    if metadata.uid() != owner_uid {
+        return Err(MoonrakerError::Failed(format!(
+            "Moonraker's config directory {} is not owned by the invoking user, so setup \
+             will not write there",
+            config_root.display()
+        )));
+    }
+    Ok(())
+}
+
 impl Moonraker {
     /// A client for the Moonraker at `url`, or the default when there is none.
     ///
@@ -227,27 +257,8 @@ impl Moonraker {
         let roots = self.call(&rpc, "server.files.roots").await?;
         let config_root =
             parse_config_root(&roots).map_err(|e| MoonrakerError::Failed(e.to_string()))?;
-        let logs_root = roots
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|r| r.get("name").and_then(Value::as_str) == Some("logs"))
-            .and_then(|r| r.get("path").and_then(Value::as_str))
-            .map(PathBuf::from);
-        validate_path("config root", &config_root).map_err(MoonrakerError::Failed)?;
-        let metadata = std::fs::metadata(&config_root).map_err(|e| {
-            MoonrakerError::Failed(format!(
-                "cannot read Moonraker's config directory {}: {e}",
-                config_root.display()
-            ))
-        })?;
-        if metadata.uid() != owner_uid {
-            return Err(MoonrakerError::Failed(format!(
-                "Moonraker's config directory {} is not owned by the invoking user, so setup \
-                 will not write there",
-                config_root.display()
-            )));
-        }
+        let logs_root = logs_root_of(&roots);
+        check_config_root(&config_root, owner_uid)?;
         if let Some(logs) = &logs_root {
             validate_path("logs root", logs).map_err(MoonrakerError::Failed)?;
         }
