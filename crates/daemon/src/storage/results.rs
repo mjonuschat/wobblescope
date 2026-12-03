@@ -89,6 +89,28 @@ fn validate_save(
     Ok(())
 }
 
+fn result_record(
+    id: &str,
+    session_id: &str,
+    request: &SaveRequest,
+    now: OffsetDateTime,
+) -> ResultRecord {
+    ResultRecord {
+        version: RESULT_VERSION,
+        id: id.to_owned(),
+        created_at: iso_utc(now),
+        label: request.label.clone(),
+        session_id: session_id.to_owned(),
+        core_version: request.core_version.clone(),
+        daemon_version: env!("CARGO_PKG_VERSION").to_owned(),
+        fit_params: request.fit_params.clone(),
+        overrides: request.overrides.clone(),
+        axes: request.axes.clone(),
+        selection: request.selection.clone(),
+        manifest: Default::default(),
+    }
+}
+
 fn id_of_file(name: &str) -> Option<&str> {
     let id = name.strip_suffix(".zip")?;
     validate_session_id(id).ok()?;
@@ -308,20 +330,7 @@ impl Storage {
         let meta_bytes = fs::read(&meta_path)?;
 
         let reservation = self.reserve_result(now, |id| {
-            let record = ResultRecord {
-                version: RESULT_VERSION,
-                id: id.to_owned(),
-                created_at: iso_utc(now),
-                label: request.label.clone(),
-                session_id: session_id.to_owned(),
-                core_version: request.core_version.clone(),
-                daemon_version: env!("CARGO_PKG_VERSION").to_owned(),
-                fit_params: request.fit_params.clone(),
-                overrides: request.overrides.clone(),
-                axes: request.axes.clone(),
-                selection: request.selection.clone(),
-                manifest: Default::default(),
-            };
+            let record = result_record(id, session_id, &request, now);
             let json_len = serde_json::to_vec(&record)
                 .map_err(|e| StorageError::BadRequest(e.to_string()))?
                 .len();
