@@ -80,6 +80,32 @@ fn log_access(settings: &config::Settings) {
     );
 }
 
+fn build_app(
+    cell: &startup::StorageCell,
+    moonraker: &moonraker::Moonraker,
+    capture: &api::CaptureState,
+    settings: &config::Settings,
+) -> axum::Router {
+    let app = api::mount_configured(
+        cell.clone(),
+        moonraker.clone(),
+        api::ImportGate::default(),
+        capture.clone(),
+        settings.clone(),
+    )
+    .fallback(web::static_handler);
+    let app = api::guarded(
+        app,
+        api::AccessGuard::new(
+            moonraker.clone(),
+            settings.trusted_proxies.clone(),
+            settings.allowed_hosts.clone(),
+        )
+        .with_host_check(settings.check_host_header),
+    );
+    app
+}
+
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let config_path = std::env::var_os(CONFIG_ENV).map(PathBuf::from);
     let settings = config::load(config_path.as_deref())?;
@@ -103,23 +129,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         tls,
     );
 
-    let app = api::mount_configured(
-        cell.clone(),
-        moonraker.clone(),
-        api::ImportGate::default(),
-        capture.clone(),
-        settings.clone(),
-    )
-    .fallback(web::static_handler);
-    let app = api::guarded(
-        app,
-        api::AccessGuard::new(
-            moonraker.clone(),
-            settings.trusted_proxies.clone(),
-            settings.allowed_hosts.clone(),
-        )
-        .with_host_check(settings.check_host_header),
-    );
+    let app = build_app(&cell, &moonraker, &capture, &settings);
     log_access(&settings);
     let listener = tokio::net::TcpListener::bind(settings.listen).await?;
     let serve = std::future::IntoFuture::into_future(axum::serve(
