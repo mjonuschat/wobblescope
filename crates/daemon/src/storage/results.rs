@@ -25,6 +25,7 @@ use crate::results::record::{
     AxisSnapshot, CopyRequest, RESULT_VERSION, ResultDetail, ResultRecord, ResultSummary,
     SaveRequest,
 };
+use wobblescope_session::fs::Session;
 
 /// Bytes counted for the headers of one entry in a session archive.
 const ZIP_ENTRY_OVERHEAD: u64 = 512;
@@ -239,6 +240,32 @@ fn file_key(path: &Path) -> Result<Option<FileKey>, ResultError> {
     }))
 }
 
+/// Writes `meta.json` and the sample files into a stored zip on `temp`, returned rewound.
+fn write_session_zip(
+    temp: fs::File,
+    session: &Session,
+    meta_bytes: &[u8],
+) -> Result<fs::File, StorageError> {
+    use std::io::{Seek, SeekFrom, Write};
+    use zip::write::SimpleFileOptions;
+    use zip::{CompressionMethod, ZipWriter};
+
+    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    let mut zip = ZipWriter::new(temp);
+    let zip_error = |e: zip::result::ZipError| io::Error::other(e.to_string());
+    zip.start_file("meta.json", options).map_err(zip_error)?;
+    zip.write_all(meta_bytes)?;
+    for file in session.meta().segments.iter().flat_map(|s| &s.files) {
+        let mut input = session.open_sample(file)?;
+        zip.start_file(format!("samples/{}", file.sample_file), options)
+            .map_err(zip_error)?;
+        io::copy(&mut input, &mut zip)?;
+    }
+    let mut finished = zip.finish().map_err(zip_error)?;
+    finished.seek(SeekFrom::Start(0))?;
+    Ok(finished)
+}
+
 impl Storage {
     #[doc(hidden)]
     pub fn verification_count(&self) -> u64 {
@@ -379,10 +406,6 @@ impl Storage {
     /// another archive exists, [`StorageError::InsufficientDisk`] when the archive and the
     /// headroom do not fit in the free space, or an I/O error.
     pub fn session_zip(&self, session_id: &str) -> Result<(fs::File, DownloadGuard), StorageError> {
-        use std::io::{Seek, SeekFrom, Write};
-        use zip::write::SimpleFileOptions;
-        use zip::{CompressionMethod, ZipWriter};
-
         let inner = &self.inner;
         if inner.downloading.swap(true, Ordering::AcqRel) {
             return Err(StorageError::DownloadBusy);
@@ -399,23 +422,35 @@ impl Storage {
         }
         let meta_bytes = fs::read(&meta_path)?;
 
-        let mut bound = meta_bytes.len() as u64;
+        self.check_zip_space(&session, meta_bytes.len() as u64)?;
+        let n = RESULT_COUNTER.fetch_add(1, Ordering::Relaxed);
+
+        let temp = self.unlinked_temp(n)?;
+        let finished = write_session_zip(temp, &session, &meta_bytes)?;
+        Ok((finished, guard))
+    }
+
+    /// Refuses a download whose archive and headroom would not fit in the free space.
+    fn check_zip_space(&self, session: &Session, meta_len: u64) -> Result<(), StorageError> {
+        let inner = &self.inner;
+        let mut bound = meta_len;
         for file in session.meta().segments.iter().flat_map(|s| &s.files) {
             bound += session.open_sample(file)?.metadata()?.len() + ZIP_ENTRY_OVERHEAD;
         }
         let need = bound.saturating_add(inner.headroom_bytes);
-        let n = RESULT_COUNTER.fetch_add(1, Ordering::Relaxed);
-        {
-            let st = inner.lock();
-            let available = (inner.probe)(&inner.results_dir)?
-                .saturating_sub(reserved_total(&st))
-                .saturating_sub(result_reserved_total(&st));
-            if available < need {
-                return Err(StorageError::InsufficientDisk { need, available });
-            }
+        let st = inner.lock();
+        let available = (inner.probe)(&inner.results_dir)?
+            .saturating_sub(reserved_total(&st))
+            .saturating_sub(result_reserved_total(&st));
+        if available < need {
+            return Err(StorageError::InsufficientDisk { need, available });
         }
+        Ok(())
+    }
 
-        let temp_path = inner
+    fn unlinked_temp(&self, n: u64) -> io::Result<fs::File> {
+        let temp_path = self
+            .inner
             .results_dir
             .join(format!(".download-{}-{n}.zip.tmp", std::process::id()));
         let temp = fs::OpenOptions::new()
@@ -425,21 +460,7 @@ impl Storage {
             .open(&temp_path)?;
         // The name is only needed to create the file; the open handle keeps the data.
         fs::remove_file(&temp_path)?;
-
-        let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
-        let mut zip = ZipWriter::new(temp);
-        let zip_error = |e: zip::result::ZipError| io::Error::other(e.to_string());
-        zip.start_file("meta.json", options).map_err(zip_error)?;
-        zip.write_all(&meta_bytes)?;
-        for file in session.meta().segments.iter().flat_map(|s| &s.files) {
-            let mut input = session.open_sample(file)?;
-            zip.start_file(format!("samples/{}", file.sample_file), options)
-                .map_err(zip_error)?;
-            io::copy(&mut input, &mut zip)?;
-        }
-        let mut finished = zip.finish().map_err(zip_error)?;
-        finished.seek(SeekFrom::Start(0))?;
-        Ok((finished, guard))
+        Ok(temp)
     }
 
     fn reserve_result(
