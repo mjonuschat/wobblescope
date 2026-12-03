@@ -288,37 +288,33 @@ pub(super) async fn home(
     Ok(Json(Homed { homed: true }))
 }
 
-/// Levels the gantry or bed with the printer's own procedure, or with `level_command`. Refused
-/// and guarded like homing, with a longer timeout.
-pub(super) async fn level(State(state): State<ApiState>) -> Result<Json<Levelled>, ApiError> {
-    let control = control(&state)?;
-    let levelling = tokio::time::timeout(QUERY_TIMEOUT, detect_levelling(&control))
+/// The printer's levelling procedure, or the refusal that says why there is none.
+async fn required_levelling(control: &Rpc) -> Result<Levelling, ApiError> {
+    tokio::time::timeout(QUERY_TIMEOUT, detect_levelling(control))
         .await
         .map_err(|_| unavailable("Moonraker did not answer the object list query"))?
         .map_err(|e| unavailable(format!("cannot read the printer's objects: {e}")))?
         .ok_or_else(|| {
             ApiError::invalid("this printer has no z_tilt, z_tilt_ng or quad_gantry_level")
-        })?;
+        })
+}
+
+/// Levels the gantry or bed with the printer's own procedure, or with `level_command`. Refused
+/// and guarded like homing, with a longer timeout.
+pub(super) async fn level(State(state): State<ApiState>) -> Result<Json<Levelled>, ApiError> {
+    let control = control(&state)?;
+    let levelling = required_levelling(&control).await?;
     let command = level_command(&state, levelling.kind);
     move_printer(&state, LEVELLING_ID, &command, LEVEL_TIMEOUT, "levelling").await?;
     Ok(Json(Levelled { levelled: true }))
 }
 
-/// Homes all axes, levels, then homes Z again, because levelling moves the Z motors on their
-/// own and so shifts Z=0. It holds the test slot for the whole sequence and stops at the first
-/// step that fails, without retrying: the error says which step failed and what was done before.
-pub(super) async fn prepare(State(state): State<ApiState>) -> Result<Json<Prepared>, ApiError> {
-    let control = control(&state)?;
-    let levelling = tokio::time::timeout(QUERY_TIMEOUT, detect_levelling(&control))
-        .await
-        .map_err(|_| unavailable("Moonraker did not answer the object list query"))?
-        .map_err(|e| unavailable(format!("cannot read the printer's objects: {e}")))?
-        .ok_or_else(|| {
-            ApiError::invalid("this printer has no z_tilt, z_tilt_ng or quad_gantry_level")
-        })?;
-    let level = level_command(&state, levelling.kind);
-    let (permit, control) = begin_motion(&state, HOMING_ID).await?;
-    let steps: [(&'static str, &str, Duration, &str, &str); 3] = [
+/// One step of [`prepare`]: the slot id, the script, its timeout, what it does and what the
+/// error says was left undone.
+type PrepareStep<'a> = (&'static str, &'a str, Duration, &'static str, &'static str);
+
+fn prepare_steps(level: &str) -> [PrepareStep<'_>; 3] {
+    [
         (
             HOMING_ID,
             HomeAxes::All.gcode(),
@@ -328,7 +324,7 @@ pub(super) async fn prepare(State(state): State<ApiState>) -> Result<Json<Prepar
         ),
         (
             LEVELLING_ID,
-            &level,
+            level,
             LEVEL_TIMEOUT,
             "levelling",
             "Homing finished; the Z home was not run.",
@@ -340,7 +336,18 @@ pub(super) async fn prepare(State(state): State<ApiState>) -> Result<Json<Prepar
             "re-homing Z",
             "Homing and levelling finished; Z needs to be homed again.",
         ),
-    ];
+    ]
+}
+
+/// Homes all axes, levels, then homes Z again, because levelling moves the Z motors on their
+/// own and so shifts Z=0. It holds the test slot for the whole sequence and stops at the first
+/// step that fails, without retrying: the error says which step failed and what was done before.
+pub(super) async fn prepare(State(state): State<ApiState>) -> Result<Json<Prepared>, ApiError> {
+    let control = control(&state)?;
+    let levelling = required_levelling(&control).await?;
+    let level = level_command(&state, levelling.kind);
+    let (permit, control) = begin_motion(&state, HOMING_ID).await?;
+    let steps = prepare_steps(&level);
     for (id, script, timeout, what, done) in steps {
         permit.begin(id);
         run_script(&state, &control, id, script, timeout, what)
