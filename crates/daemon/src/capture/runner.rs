@@ -724,15 +724,8 @@ impl Run {
     }
 
     /// Sends `script` and waits for it as `sweep` does, showing `phase` while it runs.
-    async fn run_script(
-        &mut self,
-        script: String,
-        segment: &Segment,
-        phase: Phase,
-    ) -> Result<(), Failure> {
-        let control = self.control()?;
-        let timeout = self
-            .r
+    fn script_timeout(&self) -> Duration {
+        self.r
             .timings
             .sweep_timeout
             .unwrap_or_else(|| match &self.plan.vibrations {
@@ -743,7 +736,72 @@ impl Run {
                 None => Duration::from_secs(
                     u64::from(self.r.max_segment_seconds) + SWEEP_TIMEOUT_MARGIN_SECONDS,
                 ),
-            });
+            })
+    }
+
+    fn script_result(
+        &self,
+        result: Result<serde_json::Value, RpcError>,
+        recorded: Option<String>,
+        segment: &Segment,
+    ) -> Result<(), Failure> {
+        match result {
+            Ok(_) => recorded.map_or(Ok(()), |r| Err(Failure::certain(r))),
+            Err(RpcError::Moonraker { message, .. }) => {
+                // Klipper's own message beats the generic error of the call.
+                Err(match recorded {
+                    Some(reason) => Failure::certain(reason),
+                    None => self
+                        .klipper_down()
+                        .unwrap_or_else(|| refusal_failure(segment, message)),
+                })
+            }
+            Err(e) => Err(Failure::unknown(format!(
+                "the sweep's outcome is unknown: {e}"
+            ))),
+        }
+    }
+
+    fn observe_script(
+        &mut self,
+        halted: &mut Option<(Instant, Failure)>,
+        recorded: &mut Option<String>,
+        phase: Phase,
+    ) -> Result<(), Failure> {
+        if halted.is_none() {
+            if self.permit.stop_requested() {
+                *halted = Some((Instant::now(), Failure::certain("emergency stop")));
+            } else if let Some(failure) = self.klipper_down() {
+                *halted = Some((Instant::now(), failure));
+            }
+        }
+        if let Some((since, failure)) = &*halted
+            && since.elapsed() >= self.r.timings.shutdown_grace
+        {
+            // Whether anything still moves depends on Klipper: `finish` decides.
+            return Err(failure.clone().left_in_flight());
+        }
+        if recorded.is_none()
+            && let Err(failure) = self.check_chips_alive()
+        {
+            *recorded = Some(failure.reason);
+        }
+        self.publish(if recorded.is_some() {
+            Phase::WaitingForSweep
+        } else {
+            phase
+        });
+        Ok(())
+    }
+
+    async fn run_script(
+        &mut self,
+        script: String,
+        segment: &Segment,
+        phase: Phase,
+    ) -> Result<(), Failure> {
+        let control = self.control()?;
+        let timeout = self.script_timeout();
         let call = control.call(
             "printer.gcode.script",
             Some(json!({"script": script})),
@@ -756,48 +814,12 @@ impl Run {
         loop {
             tokio::select! {
                 result = &mut call => {
-                    return match result {
-                        Ok(_) => recorded.map_or(Ok(()), |r| Err(Failure::certain(r))),
-                        Err(RpcError::Moonraker { message, .. }) => {
-                            // Klipper's own message beats the generic error of the call.
-                            Err(match recorded {
-                                Some(reason) => Failure::certain(reason),
-                                None => self
-                                    .klipper_down()
-                                    .unwrap_or_else(|| refusal_failure(segment, message)),
-                            })
-                        }
-                        Err(e) => Err(Failure::unknown(format!(
-                            "the sweep's outcome is unknown: {e}"
-                        ))),
-                    };
+                    return self.script_result(result, recorded, segment);
                 }
                 _ = tick.tick() => {}
                 _ = self.status.changed() => {}
             }
-            if halted.is_none() {
-                if self.permit.stop_requested() {
-                    halted = Some((Instant::now(), Failure::certain("emergency stop")));
-                } else if let Some(failure) = self.klipper_down() {
-                    halted = Some((Instant::now(), failure));
-                }
-            }
-            if let Some((since, failure)) = &halted
-                && since.elapsed() >= self.r.timings.shutdown_grace
-            {
-                // Whether anything still moves depends on Klipper: `finish` decides.
-                return Err(failure.clone().left_in_flight());
-            }
-            if recorded.is_none()
-                && let Err(failure) = self.check_chips_alive()
-            {
-                recorded = Some(failure.reason);
-            }
-            self.publish(if recorded.is_some() {
-                Phase::WaitingForSweep
-            } else {
-                phase
-            });
+            self.observe_script(&mut halted, &mut recorded, phase)?;
         }
     }
 
