@@ -292,25 +292,7 @@ pub fn plan(
             return refuse("sweeping_period", "applies only in sweep mode");
         }
     }
-    let points = match &request.points {
-        Some(points) => points.clone(),
-        None => match printer.default_point {
-            Some(point) => vec![point],
-            None => {
-                return refuse(
-                    "points",
-                    "no test point was given and the printer's default cannot be worked out",
-                );
-            }
-        },
-    };
-    if points.is_empty() {
-        return refuse("points", "give at least one test point");
-    }
-    if request.kind == TestKind::Belts && points.len() > 1 {
-        return refuse("points", "a belt test runs at one point");
-    }
-    check_points(&points, printer)?;
+    let points = test_points(request, printer)?;
 
     let segment_seconds = (freq_end - freq_start) / hz_per_sec + SEGMENT_OVERHEAD_SECONDS;
     if segment_seconds > f64::from(max_segment_seconds) {
@@ -362,6 +344,33 @@ pub fn plan(
         axes_map: None,
         vibrations: None,
     })
+}
+
+fn test_points(
+    request: &TestRequest,
+    printer: &PrinterSettings,
+) -> Result<Vec<[f64; 3]>, RequestError> {
+    let points = match &request.points {
+        Some(points) => points.clone(),
+        None => match printer.default_point {
+            Some(point) => vec![point],
+            None => {
+                return refuse(
+                    "points",
+                    "no test point was given and the printer's default cannot be worked out",
+                );
+            }
+        },
+    };
+    if points.is_empty() {
+        return refuse("points", "give at least one test point");
+    }
+    if request.kind == TestKind::Belts && points.len() > 1 {
+        return refuse("points", "a belt test runs at one point");
+    }
+    check_points(&points, printer)?;
+
+    Ok(points)
 }
 
 pub(super) fn check_chips(chips: &[String]) -> Result<(), RequestError> {

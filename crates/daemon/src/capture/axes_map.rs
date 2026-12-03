@@ -8,7 +8,7 @@ use wobblescope_session::meta::{AXES_MAP_DIRECTIONS, AxesMapRun, Mode};
 use super::request::{
     Effective, Overrides, RequestError, Segment, TestKind, TestPlan, check_chips, refuse,
 };
-use crate::moonraker::settings::PrinterSettings;
+use crate::moonraker::settings::{AxisLimits, PrinterSettings};
 
 /// Z height of the moves when the request gives none, in mm.
 pub const DEFAULT_Z_HEIGHT: f64 = 20.0;
@@ -84,6 +84,36 @@ fn setting(field: &str, value: Option<f64>, default: f64, min: f64) -> Result<f6
     Ok(value)
 }
 
+fn movement_points(limits: AxisLimits, z_height: f64) -> Result<[[f64; 3]; 4], RequestError> {
+    let mx = f64::midpoint(limits.x.min, limits.x.max);
+    let my = f64::midpoint(limits.y.min, limits.y.max);
+    let points = [
+        [mx - HALF_SPAN, my - HALF_SPAN, z_height],
+        [mx + HALF_SPAN, my - HALF_SPAN, z_height],
+        [mx + HALF_SPAN, my + HALF_SPAN, z_height],
+        [mx + HALF_SPAN, my + HALF_SPAN, z_height + Z_RISE],
+    ];
+    for point in &points {
+        for (value, name, field, range) in [
+            (point[0], "X", "axis_limits", limits.x),
+            (point[1], "Y", "axis_limits", limits.y),
+            (point[2], "Z", "z_height", limits.z),
+        ] {
+            if value < range.min || value > range.max {
+                return refuse(
+                    field,
+                    format!(
+                        "a move reaches {name} {value}, outside the toolhead's {name} travel of \
+                         {} to {}",
+                        range.min, range.max
+                    ),
+                );
+            }
+        }
+    }
+    Ok(points)
+}
+
 /// Checks `request` against what the printer reports and builds the plan.
 ///
 /// # Errors
@@ -119,32 +149,7 @@ pub fn plan_axes_map(
             format!("a move takes about {SEGMENT_SECONDS} s, over the limit"),
         );
     }
-    let mx = f64::midpoint(limits.x.min, limits.x.max);
-    let my = f64::midpoint(limits.y.min, limits.y.max);
-    let points = [
-        [mx - HALF_SPAN, my - HALF_SPAN, z_height],
-        [mx + HALF_SPAN, my - HALF_SPAN, z_height],
-        [mx + HALF_SPAN, my + HALF_SPAN, z_height],
-        [mx + HALF_SPAN, my + HALF_SPAN, z_height + Z_RISE],
-    ];
-    for point in &points {
-        for (value, name, field, range) in [
-            (point[0], "X", "axis_limits", limits.x),
-            (point[1], "Y", "axis_limits", limits.y),
-            (point[2], "Z", "z_height", limits.z),
-        ] {
-            if value < range.min || value > range.max {
-                return refuse(
-                    field,
-                    format!(
-                        "a move reaches {name} {value}, outside the toolhead's {name} travel of \
-                         {} to {}",
-                        range.min, range.max
-                    ),
-                );
-            }
-        }
-    }
+    let points = movement_points(limits, z_height)?;
     let segments = AXES_MAP_DIRECTIONS
         .iter()
         .enumerate()
