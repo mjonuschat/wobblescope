@@ -1,5 +1,5 @@
 #!/bin/bash
-# --- kpi.sh v0.2.0 ---
+# --- kpi.sh v0.3.0 ---
 # Klipper Plugin Installer library
 # https://github.com/mjonuschat/kpi-sh
 
@@ -961,7 +961,13 @@ is_first_install() {
 
 moonraker_query() {
     local endpoint="$1"
-    curl -fsS --max-time 8 --max-filesize 1048576 "${MOONRAKER_HOST:-http://localhost:7125}${endpoint}"
+    if [ -n "${MOONRAKER_API_KEY:-}" ]; then
+        # The key goes through curl's stdin, so it stays out of the process list.
+        printf 'header = "X-Api-Key: %s"\n' "$MOONRAKER_API_KEY" |
+            curl -fsS --max-time 8 --max-filesize 1048576 -K - "${MOONRAKER_HOST:-http://localhost:7125}${endpoint}"
+    else
+        curl -fsS --max-time 8 --max-filesize 1048576 "${MOONRAKER_HOST:-http://localhost:7125}${endpoint}"
+    fi
 }
 
 _kpi_klipper_home() {

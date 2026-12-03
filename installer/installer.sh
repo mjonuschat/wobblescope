@@ -69,6 +69,11 @@ and registers wobblescope with Moonraker's update manager. Run as the normal use
 Options:
   --no-nginx  Do not publish wobblescope at http://<printer>/wobblescope/ through nginx and
               do not add the Mainsail sidebar entry. Passed on to `wobblescope setup`.
+
+Environment:
+  MOONRAKER_API_KEY            Moonraker's API key, for installs where Moonraker does not
+                               trust localhost.
+  WOBBLESCOPE_SKIP_PRINT_CHECK Set to 1 to skip the check for an active print.
 USAGE
 }
 
@@ -84,7 +89,11 @@ _wobblescope_unmanaged_section() {
 }
 
 _wobblescope_require_idle() {
-  local rc=0
+  local rc=0 probe
+  if [ "${WOBBLESCOPE_SKIP_PRINT_CHECK:-}" = "1" ]; then
+    log "WOBBLESCOPE_SKIP_PRINT_CHECK=1: not checking for an active print." >&2
+    return 0
+  fi
   check_no_active_print || rc=$?
   case "$rc" in
     0) return 0 ;;
@@ -93,6 +102,15 @@ _wobblescope_require_idle() {
       return 0
       ;;
     *)
+      probe="$(moonraker_query /server/info 2>&1)" || true
+      case "$probe" in
+        *401*)
+          log "Moonraker requires authentication, so the print state cannot be read." >&2
+          log "Re-run with MOONRAKER_API_KEY=<key> (Moonraker's API key), add 127.0.0.1 to" >&2
+          log "[authorization] trusted_clients, or set WOBBLESCOPE_SKIP_PRINT_CHECK=1 when idle." >&2
+          return 1
+          ;;
+      esac
       log "A print is active or the printer state could not be determined; re-run when idle." >&2
       return 1
       ;;
@@ -160,7 +178,15 @@ wobblescope_main() {
 
   _wobblescope_require_idle || return 1
 
-  if ! sudo "$dir/wobblescope" setup ${setup_args[@]+"${setup_args[@]}"}; then
+  # The key goes to setup on stdin, so it stays out of the process list.
+  local setup_rc=0
+  if [ -n "${MOONRAKER_API_KEY:-}" ]; then
+    printf '%s\n' "$MOONRAKER_API_KEY" |
+      sudo "$dir/wobblescope" setup ${setup_args[@]+"${setup_args[@]}"} --api-key - || setup_rc=$?
+  else
+    sudo "$dir/wobblescope" setup ${setup_args[@]+"${setup_args[@]}"} || setup_rc=$?
+  fi
+  if [ "$setup_rc" -ne 0 ]; then
     log "wobblescope setup failed. The files are in place; retry with:" >&2
     log "  sudo $dir/wobblescope setup${setup_args[*]:+ ${setup_args[*]}}" >&2
     log "If Moonraker refused as unauthorized, add --api-key <key> (or --api-key - to read it from stdin)." >&2

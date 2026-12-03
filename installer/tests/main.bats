@@ -42,6 +42,7 @@ setup() {
       "$WOBBLESCOPE_RELEASE_API") echo release_api >>"$TEST_ROOT/calls.log"; echo '{"tag_name": "v1.2.3"}' ;;
       "$WOBBLESCOPE_DOWNLOAD_BASE/v1.2.3/SHA256SUMS") echo download >>"$TEST_ROOT/calls.log"; cp "$TEST_ROOT/fixture/SHA256SUMS" "$out" ;;
       "$WOBBLESCOPE_DOWNLOAD_BASE/v1.2.3/wobblescope-armv7") echo download >>"$TEST_ROOT/calls.log"; cp "$TEST_ROOT/fixture/wobblescope-armv7" "$out" ;;
+      */server/info) return 22 ;;
       *) echo "unexpected:$url" >>"$TEST_ROOT/calls.log"; return 22 ;;
     esac
   }
@@ -261,4 +262,39 @@ managed_services: wobblescope" ]
   run wobblescope_main --no-nginx --bogus
   [ "$status" -ne 0 ]
   [ -z "$(calls)" ]
+}
+
+@test "a_401_from_moonraker_gets_an_authentication_hint" {
+  check_no_active_print() { return 1; }
+  curl() { echo "curl: (22) The requested URL returned error: 401"; return 22; }
+  run wobblescope_main
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"requires authentication"* ]]
+  [[ "$output" == *"MOONRAKER_API_KEY"* ]]
+}
+
+@test "skipping_the_print_check_lets_the_install_continue" {
+  export WOBBLESCOPE_SKIP_PRINT_CHECK=1
+  check_no_active_print() { return 1; }
+  run wobblescope_main
+  [ "$status" -eq 0 ]
+}
+
+@test "the_api_key_is_sent_as_a_header_on_stdin_not_in_argv" {
+  export MOONRAKER_API_KEY=sekrit
+  curl() { echo "args:$*" >"$TEST_ROOT/args"; cat >"$TEST_ROOT/stdin"; }
+  run moonraker_query /server/info
+  [ "$status" -eq 0 ]
+  ! grep -q sekrit "$TEST_ROOT/args"
+  grep -q 'X-Api-Key: sekrit' "$TEST_ROOT/stdin"
+}
+
+@test "the_api_key_reaches_setup_on_stdin_not_in_argv" {
+  export MOONRAKER_API_KEY=sekrit
+  sudo() { echo "sudo:$*" >>"$TEST_ROOT/calls.log"; cat >"$TEST_ROOT/setup_stdin"; }
+  run wobblescope_main
+  [ "$status" -eq 0 ]
+  grep -qx "sudo:$HOME/wobblescope/wobblescope setup --api-key -" "$TEST_ROOT/calls.log"
+  ! grep -q sekrit "$TEST_ROOT/calls.log"
+  [ "$(cat "$TEST_ROOT/setup_stdin")" = "sekrit" ]
 }
