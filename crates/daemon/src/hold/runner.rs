@@ -230,20 +230,7 @@ fn failure(check: CheckId, message: impl Into<String>) -> Refusal {
 /// [`Refusal::Checks`] with every failed check, or [`Refusal::Invalid`] for a request the printer
 /// cannot take.
 pub async fn begin(deps: &HoldDeps<'_>, request: HoldRequest) -> Result<Hold, Refusal> {
-    let quarantine = deps.slot.quarantine_remaining();
-    let mut failures = check_printer(deps.moonraker, quarantine.is_some()).await;
-    let permit = deps.slot.try_acquire();
-    if permit.is_none() {
-        let busy = busy_failure(deps.slot, &mut failures);
-        failures.push(busy);
-    }
-    if let Some(left) = quarantine {
-        failures.push(quarantine_failure(left));
-    }
-    let permit = match permit {
-        Some(permit) if failures.is_empty() => permit,
-        _ => return Err(Refusal::Checks(failures)),
-    };
+    let permit = acquire_permit(deps).await?;
     let control = deps.moonraker.control().ok_or_else(|| {
         failure(
             CheckId::MoonrakerConnected,
@@ -269,6 +256,24 @@ pub async fn begin(deps: &HoldDeps<'_>, request: HoldRequest) -> Result<Hold, Re
         timings: deps.timings.clone(),
         plan,
     })
+}
+
+/// Takes the slot when the printer is ready and nothing else holds it.
+async fn acquire_permit(deps: &HoldDeps<'_>) -> Result<SlotPermit, Refusal> {
+    let quarantine = deps.slot.quarantine_remaining();
+    let mut failures = check_printer(deps.moonraker, quarantine.is_some()).await;
+    let permit = deps.slot.try_acquire();
+    if permit.is_none() {
+        let busy = busy_failure(deps.slot, &mut failures);
+        failures.push(busy);
+    }
+    if let Some(left) = quarantine {
+        failures.push(quarantine_failure(left));
+    }
+    match permit {
+        Some(permit) if failures.is_empty() => Ok(permit),
+        _ => Err(Refusal::Checks(failures)),
+    }
 }
 
 fn unreadable(message: String) -> Refusal {
@@ -424,6 +429,34 @@ fn stopping_state(live: &Live, start: Instant) -> HoldState {
         }
         .acceleration(),
     }
+}
+
+fn travelling_state(live: &Live, start: Instant) -> HoldState {
+    HoldState {
+        phase: HoldPhase::Travelling,
+        elapsed_seconds: start.elapsed().as_secs_f64(),
+        frequency: live.working,
+        axis: live.target.axis,
+        acceleration: live.target.acceleration(),
+        accel_limit: live.target.acceleration(),
+    }
+}
+
+fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
+    ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2) + (b[2] - a[2]).powi(2)).sqrt()
+}
+
+/// The point as far past `point` as `got` is short of it, to correct an undershoot.
+fn mirrored(got: [f64; 3], point: [f64; 3]) -> [f64; 3] {
+    [
+        point[0] - (got[0] - point[0]),
+        point[1] - (got[1] - point[1]),
+        point[2] - (got[2] - point[2]),
+    ]
+}
+
+fn goto_script([x, y, z]: [f64; 3], speed: f64) -> String {
+    format!("G90\nG1 X{x:.4} Y{y:.4} Z{z:.4} F{:.0}", speed * 60.0)
 }
 
 enum Sent {
@@ -693,19 +726,9 @@ impl Hold {
             .await
             .map_err(read)?;
         if !near(got) {
-            let target = [
-                plan.point[0] - (got[0] - plan.point[0]),
-                plan.point[1] - (got[1] - plan.point[1]),
-                plan.point[2] - (got[2] - plan.point[2]),
-            ];
-            let [x, y, z] = target;
-            self.send_checked(
-                format!("G90\nG1 X{x:.4} Y{y:.4} Z{z:.4} F{:.0}", plan.speed * 60.0),
-                commands,
-                live,
-                events,
-            )
-            .await?;
+            let target = mirrored(got, plan.point);
+            self.send_checked(goto_script(target, plan.speed), commands, live, events)
+                .await?;
             self.settle(commands, live, events, start).await?;
             got = position(&self.control, self.timings.timeouts.query)
                 .await
@@ -735,11 +758,7 @@ impl Hold {
         let mut pacer = Pacer::new(TRAVEL_BUFFER);
         let mut last = here;
         for target in segments(here, plan.point, plan.speed, self.timings.piece_seconds) {
-            let distance = ((target[0] - last[0]).powi(2)
-                + (target[1] - last[1]).powi(2)
-                + (target[2] - last[2]).powi(2))
-            .sqrt();
-            let duration = distance / plan.speed;
+            let duration = distance(last, target) / plan.speed;
             loop {
                 let now = start.elapsed().as_secs_f64();
                 let due = pacer.next_send_time(now, duration);
@@ -752,22 +771,9 @@ impl Hold {
                     return Err(reason);
                 }
             }
-            let _ = events.send(HoldEvent::State(HoldState {
-                phase: HoldPhase::Travelling,
-                elapsed_seconds: start.elapsed().as_secs_f64(),
-                frequency: live.working,
-                axis: live.target.axis,
-                acceleration: live.target.acceleration(),
-                accel_limit: live.target.acceleration(),
-            }));
-            let [x, y, z] = target;
-            self.send_checked(
-                format!("G90\nG1 X{x:.4} Y{y:.4} Z{z:.4} F{:.0}", plan.speed * 60.0),
-                commands,
-                live,
-                events,
-            )
-            .await?;
+            let _ = events.send(HoldEvent::State(travelling_state(live, start)));
+            self.send_checked(goto_script(target, plan.speed), commands, live, events)
+                .await?;
             last = target;
         }
         Ok(())
@@ -842,34 +848,22 @@ impl Hold {
         live: &mut Live,
     ) -> Result<f64, EndReason> {
         let plan = &self.plan;
-        macro_rules! try_send {
-            ($script:expr) => {
-                match self.send($script, commands, live, events).await {
-                    Sent::Done(Ok(())) => {}
-                    Sent::Done(Err(message)) => return Err(EndReason::Failed { message }),
-                    Sent::Interrupted(reason) => return Err(reason),
-                }
-            };
-        }
+        let failed = |message| EndReason::Failed { message };
         // Klipper starts motion on an idle toolhead after its own buffer. Measure it with a
         // move of 0.01 mm that returns to its start, then read Klipper's print time after the
         // lookahead queue has flushed.
-        let (_, estimated0, mid0) = match self.print_times(start).await {
-            Ok(v) => v,
-            Err(message) => return Err(EndReason::Failed { message }),
-        };
+        let (_, estimated0, mid0) = self.print_times(start).await.map_err(failed)?;
         let off = estimated0 - mid0;
         let t_cal = start.elapsed().as_secs_f64();
-        try_send!(format!(
+        let calibration = format!(
             "; start buffer\nG91\nG1 X{CALIBRATION_MM:.4} F600\nG1 X-{CALIBRATION_MM:.4} F600"
-        ));
+        );
+        self.send_checked(calibration, commands, live, events)
+            .await?;
         if let Some(reason) = self.pause(CALIBRATION_WAIT, commands, live, events).await {
             return Err(reason);
         }
-        let (print_time, ..) = match self.print_times(start).await {
-            Ok(v) => v,
-            Err(message) => return Err(EndReason::Failed { message }),
-        };
+        let (print_time, ..) = self.print_times(start).await.map_err(failed)?;
         let cal_duration = 4.0 * (CALIBRATION_MM / plan.drive.acceleration()).sqrt();
         let buffer = (print_time - (t_cal + off) - cal_duration).clamp(0.0, 2.0);
 
@@ -918,25 +912,12 @@ impl Hold {
         live: &mut Live,
         buffer: f64,
     ) -> EndReason {
-        let plan = &self.plan;
-        macro_rules! try_send {
-            ($script:expr) => {
-                match self.send($script, commands, live, events).await {
-                    Sent::Done(Ok(())) => {}
-                    Sent::Done(Err(message)) => return EndReason::Failed { message },
-                    Sent::Interrupted(reason) => return reason,
-                }
-            };
-        }
         let mut pacer = Pacer::new(buffer);
         let mut first: Option<f64> = None;
         loop {
             let now = start.elapsed().as_secs_f64();
-            if first.is_some_and(|f| now - f >= plan.duration) {
-                return EndReason::TimeLimit;
-            }
-            if self.permit.stop_requested() {
-                return EndReason::EmergencyStop;
+            if let Some(reason) = self.finished(first, now) {
+                return reason;
             }
             let drive = live.ramped(now);
             Self::publish_hold_state(events, live, drive, now);
@@ -953,7 +934,19 @@ impl Hold {
             let script = Self::hold_piece(live, &drive, pairs);
             pacer.sent(now, duration);
             first.get_or_insert(now);
-            try_send!(script);
+            if let Err(reason) = self.send_checked(script, commands, live, events).await {
+                return reason;
+            }
         }
+    }
+
+    /// Why the hold is over at `now`, when it is. `first` is when the first piece went out.
+    fn finished(&self, first: Option<f64>, now: f64) -> Option<EndReason> {
+        if first.is_some_and(|f| now - f >= self.plan.duration) {
+            return Some(EndReason::TimeLimit);
+        }
+        self.permit
+            .stop_requested()
+            .then_some(EndReason::EmergencyStop)
     }
 }
