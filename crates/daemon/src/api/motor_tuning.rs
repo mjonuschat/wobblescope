@@ -175,49 +175,51 @@ fn parse(status: &Value) -> Vec<MotorTuning> {
     steppers.dedup();
     steppers
         .into_iter()
-        .map(|stepper| {
-            let autotune = settings.get(&format!("{SECTION_PREFIX}{stepper}"));
-            let text = |key: &str| {
-                autotune
-                    .and_then(|o| o.get(key))
-                    .and_then(Value::as_str)
-                    .map(str::to_owned)
-            };
-            let number = |key: &str| autotune.and_then(|o| o.get(key)).and_then(Value::as_f64);
-            let driver = DRIVERS
-                .iter()
-                .find(|driver| settings.contains_key(&format!("{driver} {stepper}")));
-            MotorTuning {
-                stepper: stepper.to_owned(),
-                driver: driver.map(|d| (*d).to_owned()),
-                run_current: None,
-                hold_current: None,
-                microsteps: settings
-                    .get(stepper)
-                    .and_then(|o| o.get("microsteps"))
-                    .and_then(Value::as_u64)
-                    .and_then(|m| u32::try_from(m).ok()),
-                motor: text("motor"),
-                tuning_goal: text("tuning_goal"),
-                extra_hysteresis: number("extra_hysteresis"),
-                tbl: number("tbl"),
-                toff: number("toff"),
-                tpfd: number("tpfd"),
-                sgt: number("sgt"),
-                sg4_thrs: number("sg4_thrs"),
-                semin: number("semin"),
-                semax: number("semax"),
-                seup: number("seup"),
-                sedn: number("sedn"),
-                seimin: number("seimin"),
-                voltage: number("voltage"),
-                overvoltage_vth: number("overvoltage_vth"),
-                pwm_freq_target: number("pwm_freq_target"),
-                differs_from: None,
-                differs: Vec::new(),
-            }
-        })
+        .map(|stepper| parse_stepper(settings, stepper))
         .collect()
+}
+
+fn parse_stepper(settings: &serde_json::Map<String, Value>, stepper: &str) -> MotorTuning {
+    let autotune = settings.get(&format!("{SECTION_PREFIX}{stepper}"));
+    let text = |key: &str| {
+        autotune
+            .and_then(|o| o.get(key))
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    };
+    let number = |key: &str| autotune.and_then(|o| o.get(key)).and_then(Value::as_f64);
+    let driver = DRIVERS
+        .iter()
+        .find(|driver| settings.contains_key(&format!("{driver} {stepper}")));
+    MotorTuning {
+        stepper: stepper.to_owned(),
+        driver: driver.map(|d| (*d).to_owned()),
+        run_current: None,
+        hold_current: None,
+        microsteps: settings
+            .get(stepper)
+            .and_then(|o| o.get("microsteps"))
+            .and_then(Value::as_u64)
+            .and_then(|m| u32::try_from(m).ok()),
+        motor: text("motor"),
+        tuning_goal: text("tuning_goal"),
+        extra_hysteresis: number("extra_hysteresis"),
+        tbl: number("tbl"),
+        toff: number("toff"),
+        tpfd: number("tpfd"),
+        sgt: number("sgt"),
+        sg4_thrs: number("sg4_thrs"),
+        semin: number("semin"),
+        semax: number("semax"),
+        seup: number("seup"),
+        sedn: number("sedn"),
+        seimin: number("seimin"),
+        voltage: number("voltage"),
+        overvoltage_vth: number("overvoltage_vth"),
+        pwm_freq_target: number("pwm_freq_target"),
+        differs_from: None,
+        differs: Vec::new(),
+    }
 }
 
 fn apply_currents(list: &mut [MotorTuning], status: &Value) {
