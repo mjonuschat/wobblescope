@@ -150,6 +150,24 @@ pub fn plan_axes_map(
         );
     }
     let points = movement_points(limits, z_height)?;
+    let run = AxesMapRun {
+        speed,
+        max_velocity: None,
+        accel,
+        z_height,
+        travel_speed,
+        max_z_velocity: printer.machine.max_z_velocity,
+        max_z_accel: printer.machine.max_z_accel,
+    };
+    Ok(build_axes_map_plan(request, chips, run, points))
+}
+
+fn build_axes_map_plan(
+    request: &AxesMapRequest,
+    chips: Vec<String>,
+    run: AxesMapRun,
+    points: [[f64; 3]; 4],
+) -> TestPlan {
     let segments = AXES_MAP_DIRECTIONS
         .iter()
         .enumerate()
@@ -160,21 +178,12 @@ pub fn plan_axes_map(
             target: Some(points[i + 1]),
         })
         .collect();
-    let run = AxesMapRun {
-        speed,
-        max_velocity: None,
-        accel,
-        z_height,
-        travel_speed,
-        max_z_velocity: printer.machine.max_z_velocity,
-        max_z_accel: printer.machine.max_z_accel,
-    };
     let mountings = request
         .chips
         .iter()
         .map(|c| (c.chip.clone(), c.mounting))
         .collect();
-    Ok(TestPlan {
+    TestPlan {
         kind: TestKind::AxesMap,
         chips,
         mode: Mode::Pulse,
@@ -186,7 +195,7 @@ pub fn plan_axes_map(
             accel_per_hz: 0.0,
             sweeping_accel: None,
             sweeping_period: None,
-            move_speed: travel_speed,
+            move_speed: run.travel_speed,
         },
         overrides: Overrides::default(),
         segments,
@@ -198,7 +207,7 @@ pub fn plan_axes_map(
             points,
         }),
         vibrations: None,
-    })
+    }
 }
 
 impl TestPlan {
