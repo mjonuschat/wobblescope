@@ -444,26 +444,13 @@ fn complete_outcome(
     params: &AxesMapParams,
     method: segment::Method,
 ) -> Outcome {
-    let sign = mounting_sign(mounting);
-    let mut directions = segments
-        .each_ref()
-        .map(|s| s.direction_vector.map(|c| c * sign));
-    let mut actual = segments
-        .each_ref()
-        .map(|s| s.actual_direction.map(|c| c * sign));
-    let mut confidences = segments.each_ref().map(|s| s.confidence);
-    let mut angle_errors = segments.each_ref().map(|s| s.angle_error);
-
-    let mut degenerate = false;
-    if let Some(missing) = virtual_axis {
-        if orientation::complete_axis(&mut directions, missing) {
-            actual[missing] = directions[missing];
-        } else {
-            degenerate = true;
-        }
-        confidences[missing] = 0.0;
-        angle_errors[missing] = 0.0;
-    }
+    let SegmentDirections {
+        directions,
+        actual,
+        confidences,
+        angle_errors,
+        degenerate,
+    } = segment_directions(segments, virtual_axis, mounting);
 
     let chip_axes: [usize; 3] = directions.map(|d| quality::dominant_index(&d));
     let distinct = chip_axes[0] != chip_axes[1]
@@ -490,6 +477,77 @@ fn complete_outcome(
             mirrored,
         },
     );
+    let (state, map) = outcome_map(directions, chip_axes, degenerate);
+
+    let (rotation, euler_deg) = outcome_rotation(state, actual, method);
+
+    let axes = axis_matches(
+        segments,
+        virtual_axis,
+        directions,
+        confidences,
+        angle_errors,
+        chip_axes,
+    );
+
+    Outcome {
+        state,
+        map,
+        axes,
+        euler_deg,
+        rotation,
+        quality,
+    }
+}
+
+struct SegmentDirections {
+    directions: [[f64; 3]; 3],
+    actual: [[f64; 3]; 3],
+    confidences: [f64; 3],
+    angle_errors: [f64; 3],
+    degenerate: bool,
+}
+
+fn segment_directions(
+    segments: &[segment::SegmentResult; 3],
+    virtual_axis: Option<usize>,
+    mounting: Mounting,
+) -> SegmentDirections {
+    let sign = mounting_sign(mounting);
+    let mut directions = segments
+        .each_ref()
+        .map(|s| s.direction_vector.map(|c| c * sign));
+    let mut actual = segments
+        .each_ref()
+        .map(|s| s.actual_direction.map(|c| c * sign));
+    let mut confidences = segments.each_ref().map(|s| s.confidence);
+    let mut angle_errors = segments.each_ref().map(|s| s.angle_error);
+
+    let mut degenerate = false;
+    if let Some(missing) = virtual_axis {
+        if orientation::complete_axis(&mut directions, missing) {
+            actual[missing] = directions[missing];
+        } else {
+            degenerate = true;
+        }
+        confidences[missing] = 0.0;
+        angle_errors[missing] = 0.0;
+    }
+
+    SegmentDirections {
+        directions,
+        actual,
+        confidences,
+        angle_errors,
+        degenerate,
+    }
+}
+
+fn outcome_map(
+    directions: [[f64; 3]; 3],
+    chip_axes: [usize; 3],
+    degenerate: bool,
+) -> (MapState, Option<String>) {
     let map = map::format_map(&std::array::from_fn(|i| {
         let k = chip_axes[i];
         (chip_axis_from_index(k), directions[i][k] <= 0.0)
@@ -505,7 +563,15 @@ fn complete_outcome(
         map
     };
 
-    let (rotation, euler_deg) = if state == MapState::Ambiguous {
+    (state, map)
+}
+
+fn outcome_rotation(
+    state: MapState,
+    actual: [[f64; 3]; 3],
+    method: segment::Method,
+) -> (Option<[[f64; 3]; 3]>, Option<[f64; 3]>) {
+    if state == MapState::Ambiguous {
         (None, None)
     } else {
         let rotation = orientation::nearest_rotation(actual);
@@ -514,9 +580,18 @@ fn complete_outcome(
             segment::Method::Reference => orientation::euler_degrees(&rotation),
         };
         (Some(rotation), Some(euler))
-    };
+    }
+}
 
-    let axes: [AxisMatch; 3] = std::array::from_fn(|i| {
+fn axis_matches(
+    segments: &[segment::SegmentResult; 3],
+    virtual_axis: Option<usize>,
+    directions: [[f64; 3]; 3],
+    confidences: [f64; 3],
+    angle_errors: [f64; 3],
+    chip_axes: [usize; 3],
+) -> [AxisMatch; 3] {
+    std::array::from_fn(|i| {
         let k = chip_axes[i];
         let is_virtual = virtual_axis == Some(i);
         AxisMatch {
@@ -545,16 +620,7 @@ fn complete_outcome(
                 segments[i].peak_time_s
             },
         }
-    });
-
-    Outcome {
-        state,
-        map,
-        axes,
-        euler_deg,
-        rotation,
-        quality,
-    }
+    })
 }
 
 fn chip_axis_from_index(index: usize) -> ChipAxis {
