@@ -298,30 +298,35 @@ pub(crate) fn holds_recoverable_capture(dir: &Path) -> bool {
 }
 
 fn recover_one(root: &Path, id: &str, dir: &Path) -> Option<Recovery> {
-    let kept = |reason: String| {
-        Some(Recovery::Kept {
-            id: id.to_owned(),
-            reason,
-        })
-    };
     let final_dir = root.join(id);
     if fs::symlink_metadata(&final_dir).is_ok() {
-        return holds_recoverable_capture(dir).then(|| Recovery::Kept {
-            id: id.to_owned(),
-            reason: "a session with this id already exists".to_owned(),
-        });
+        return holds_recoverable_capture(dir)
+            .then(|| kept(id, "a session with this id already exists"));
     }
     if let Some(meta) = read_meta(dir, META_FILE)
         && meta.segments.iter().all(|s| files_exist(dir, &s.files))
     {
         clean(dir, &meta);
         if let Err(e) = fs::rename(dir, &final_dir) {
-            return kept(e.to_string());
+            return Some(kept(id, e));
         }
         let _ = fs::remove_file(final_dir.join(JOURNAL_FILE));
         sync_dir(root);
         return Some(Recovery::Finished { id: id.to_owned() });
     }
+    recover_journal(root, id, dir, &final_dir)
+}
+
+fn kept(id: &str, reason: impl ToString) -> Recovery {
+    Recovery::Kept {
+        id: id.to_owned(),
+        reason: reason.to_string(),
+    }
+}
+
+/// Seals what the journal lists as a failed session, keeping the unbroken prefix of segments
+/// whose files exist.
+fn recover_journal(root: &Path, id: &str, dir: &Path, final_dir: &Path) -> Option<Recovery> {
     let mut meta = read_meta(dir, JOURNAL_FILE)?;
     // A segment's files are named by its position, so only an unbroken prefix can be kept.
     let keep = meta
@@ -339,14 +344,14 @@ fn recover_one(root: &Path, id: &str, dir: &Path) -> Option<Recovery> {
     };
     let json = match meta.to_json() {
         Ok(json) => json,
-        Err(e) => return kept(e.to_string()),
+        Err(e) => return Some(kept(id, e)),
     };
     clean(dir, &meta);
     let sealed = publish(dir, META_FILE, &json)
         .and_then(|()| sync_temp_dir(dir))
-        .and_then(|()| fs::rename(dir, &final_dir).map_err(SessionError::from));
+        .and_then(|()| fs::rename(dir, final_dir).map_err(SessionError::from));
     if let Err(e) = sealed {
-        return kept(e.to_string());
+        return Some(kept(id, e));
     }
     let _ = fs::remove_file(final_dir.join(JOURNAL_FILE));
     sync_dir(root);
