@@ -653,6 +653,21 @@ impl Hold {
         }
         self.travel_segments(here, commands, live, events, start)
             .await?;
+        self.finish_travel(commands, live, events, start).await
+    }
+
+    async fn finish_travel(
+        &self,
+        commands: &mut UnboundedReceiver<Command>,
+        live: &mut Live,
+        events: &UnboundedSender<HoldEvent>,
+        start: Instant,
+    ) -> Result<(), EndReason> {
+        let plan = &self.plan;
+        let read = |e: crate::capture::position::PositionError| EndReason::Failed {
+            message: e.to_string(),
+        };
+        let near = |a: [f64; 3]| (0..3).all(|i| (a[i] - plan.point[i]).abs() <= TOLERANCE_MM);
         self.settle(commands, live, events, start).await?;
         let mut got = position(&self.control, self.timings.timeouts.query)
             .await
@@ -864,6 +879,17 @@ impl Hold {
         }
     }
 
+    fn hold_piece(live: &mut Live, drive: &Drive, pairs: u32) -> String {
+        let mut script = String::new();
+        if (drive.frequency - live.accel_for).abs() > 1e-9 {
+            script.push_str(&accel_line(drive));
+            script.push('\n');
+            live.accel_for = drive.frequency;
+        }
+        script.push_str(&piece_script(&drive, pairs));
+        script
+    }
+
     async fn run_hold(
         &self,
         commands: &mut UnboundedReceiver<Command>,
@@ -909,13 +935,7 @@ impl Hold {
                 }
                 continue;
             }
-            let mut script = String::new();
-            if (drive.frequency - live.accel_for).abs() > 1e-9 {
-                script.push_str(&accel_line(&drive));
-                script.push('\n');
-                live.accel_for = drive.frequency;
-            }
-            script.push_str(&piece_script(&drive, pairs));
+            let script = Self::hold_piece(live, &drive, pairs);
             pacer.sent(now, duration);
             first.get_or_insert(now);
             try_send!(script);
