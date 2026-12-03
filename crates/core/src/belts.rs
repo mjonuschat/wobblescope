@@ -208,17 +208,12 @@ pub fn compare_psds_in_band(
     let bin = bin_spacing(freqs_a).max(bin_spacing(freqs_b));
     let (psd_a, found_a) = resample_and_find_peaks(&grid, freqs_a, psd_a, max_freq, bin, sweep);
     let (psd_b, found_b) = resample_and_find_peaks(&grid, freqs_b, psd_b, max_freq, bin, sweep);
-    let peaks_a: Vec<usize> = found_a.iter().map(|p| p.0).collect();
-    let peaks_b: Vec<usize> = found_b.iter().map(|p| p.0).collect();
 
     let (mut index_pairs, unpaired_a, unpaired_b) = pair_peaks(&found_a, &found_b);
     // Shake&Tune numbers the pairs in the order the greedy match found them (closest
     // first), so the first label is not the lowest peak. Grid indices rise with frequency.
     index_pairs.sort_unstable();
-    let highest = nan_max(
-        band_max(&grid, &psd_a, sweep),
-        &[band_max(&grid, &psd_b, sweep)],
-    );
+    let highest = highest_in_band(&grid, &psd_a, &psd_b, sweep);
 
     let (pairs, offsets) = paired_peak_details(
         &grid,
@@ -229,18 +224,9 @@ pub fn compare_psds_in_band(
         &psd_b,
         highest,
     );
-
     let similarity = band_similarity(&grid, &psd_a, &psd_b, sweep);
-    let a = BeltCurve {
-        psd: psd_a,
-        peaks: peaks_a,
-        unpaired: unpaired_a,
-    };
-    let b = BeltCurve {
-        psd: psd_b,
-        peaks: peaks_b,
-        unpaired: unpaired_b,
-    };
+    let a = belt_curve(psd_a, &found_a, unpaired_a);
+    let b = belt_curve(psd_b, &found_b, unpaired_b);
     let imbalance = window_imbalance(&grid, &a.psd, &b.psd, sweep);
     let health = mechanical_health(similarity, imbalance.figure, &a, &b, pairs.len(), highest);
     BeltsResult {
@@ -253,6 +239,21 @@ pub fn compare_psds_in_band(
         imbalance,
         health,
         max_freq,
+    }
+}
+
+fn highest_in_band(grid: &[f64], psd_a: &[f64], psd_b: &[f64], sweep: Option<(f64, f64)>) -> f64 {
+    nan_max(
+        band_max(grid, psd_a, sweep),
+        &[band_max(grid, psd_b, sweep)],
+    )
+}
+
+fn belt_curve(psd: Vec<f64>, found: &[(usize, f64)], unpaired: Vec<usize>) -> BeltCurve {
+    BeltCurve {
+        psd,
+        peaks: found.iter().map(|p| p.0).collect(),
+        unpaired,
     }
 }
 
@@ -348,6 +349,24 @@ fn resample_and_find_peaks(
     (resampled, peaks)
 }
 
+fn band_peak_max(cut_freqs: &[f64], cut_psd: &[f64], in_band: impl Fn(f64) -> bool) -> f64 {
+    let band: Vec<f64> = cut_freqs
+        .iter()
+        .zip(cut_psd)
+        .filter(|(f, _)| in_band(**f))
+        .map(|(_, v)| *v)
+        .collect();
+    nan_max(f64::NEG_INFINITY, &band)
+}
+
+fn peak_points(bins: f64, bin: f64, own: f64) -> usize {
+    if own > 0.0 {
+        ((bins * bin / own).round() as usize).max(1)
+    } else {
+        1
+    }
+}
+
 fn find_belt_peaks(
     grid: &[f64],
     freqs: &[f64],
@@ -360,25 +379,12 @@ fn find_belt_peaks(
     // that the similarity, read over the band, never sees. Its height must not set the
     // threshold either, or a tall one hides the real peaks inside the band.
     let in_band = |f: f64| sweep.is_none_or(|(lo, hi)| f >= lo && f <= hi);
-    let band: Vec<f64> = cut_freqs
-        .iter()
-        .zip(cut_psd)
-        .filter(|(f, _)| in_band(**f))
-        .map(|(_, v)| *v)
-        .collect();
-    let band_max = nan_max(f64::NEG_INFINITY, &band);
-    let threshold = PEAK_THRESHOLD * band_max;
+    let threshold = PEAK_THRESHOLD * band_peak_max(cut_freqs, cut_psd, in_band);
     // Peaks are found on the PSD's own bins, so the grid, whose spacing follows `max_freq`,
     // cannot change which of them there are. Each is kept with its own frequency, which the band
     // and the pairing use, and with the nearest grid point, which the charts use.
     let own = bin_spacing(freqs);
-    let points = |bins: f64| {
-        if own > 0.0 {
-            ((bins * bin / own).round() as usize).max(1)
-        } else {
-            1
-        }
-    };
+    let points = |bins: f64| peak_points(bins, bin, own);
     let step = (grid[grid.len() - 1] - grid[0]) / (grid.len() - 1) as f64;
     let mut peaks: Vec<(usize, f64)> = detect_peaks_whole_prominent(
         cut_psd,
@@ -498,25 +504,12 @@ fn window_imbalance(
         hi_hz: 0.0,
         stronger: None,
     };
-    let Some(&grid_end) = grid.last() else {
+    let Some((start, span)) = imbalance_span(grid, band) else {
         return unscaled(ImbalanceState::Unavailable);
     };
-    let (start, end) = match band {
-        Some((lo, hi)) => (lo.max(grid[0]), hi.min(grid_end)),
-        None => (grid[0], grid_end),
-    };
-    let span = end - start;
-    if span.is_nan() || span < IMBALANCE_RUN as f64 * IMBALANCE_WINDOW_HZ {
-        return unscaled(ImbalanceState::Unavailable);
-    }
 
     let mut windows = imbalance_windows(grid, psd_a, psd_b, start, span);
-    let mut sorted: Vec<f64> = windows.iter().map(|w| w.strong).collect();
-    sorted.sort_by(f64::total_cmp);
-    let floor = IMBALANCE_FLOOR * median(&sorted);
-    for w in &mut windows {
-        w.eligible = w.strong > floor;
-    }
+    mark_eligible(&mut windows);
     if windows.iter().filter(|w| w.eligible).count() < IMBALANCE_RUN {
         return unscaled(ImbalanceState::Unavailable);
     }
@@ -531,6 +524,29 @@ fn window_imbalance(
             stronger: windows[k].stronger,
         },
         None => unscaled(ImbalanceState::NoneFound),
+    }
+}
+
+/// The start and length of the band to read, or `None` when it is too short for a run.
+fn imbalance_span(grid: &[f64], band: Option<(f64, f64)>) -> Option<(f64, f64)> {
+    let &grid_end = grid.last()?;
+    let (start, end) = match band {
+        Some((lo, hi)) => (lo.max(grid[0]), hi.min(grid_end)),
+        None => (grid[0], grid_end),
+    };
+    let span = end - start;
+    if span.is_nan() || span < IMBALANCE_RUN as f64 * IMBALANCE_WINDOW_HZ {
+        return None;
+    }
+    Some((start, span))
+}
+
+fn mark_eligible(windows: &mut [ImbalanceWindow]) {
+    let mut sorted: Vec<f64> = windows.iter().map(|w| w.strong).collect();
+    sorted.sort_by(f64::total_cmp);
+    let floor = IMBALANCE_FLOOR * median(&sorted);
+    for w in windows {
+        w.eligible = w.strong > floor;
     }
 }
 

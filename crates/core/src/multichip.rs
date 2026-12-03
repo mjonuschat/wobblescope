@@ -326,19 +326,36 @@ fn analyze_chips(
         .collect()
 }
 
+fn chip_recommendation(
+    idx: &[usize],
+    params: &FitParams,
+    prepared: &PreparedDatasets,
+) -> Result<Option<Recommendation>, CoreError> {
+    let PreparedDatasets {
+        psds,
+        damping_psds,
+        usable,
+        ..
+    } = prepared;
+    let chosen: Vec<CalibrationData> = idx
+        .iter()
+        .filter(|i| usable.contains(i))
+        .filter_map(|&i| psds[i].clone())
+        .collect();
+    if chosen.is_empty() {
+        return Ok(None);
+    }
+    let spectrum = damping_spectrum_of(damping_psds, idx.iter().filter(|i| usable.contains(i)));
+    Ok(Some(find_best_shaper_with(&chosen, params, spectrum)?))
+}
+
 fn analyze_one_chip(
     chip: &str,
     inputs: &[DatasetInput],
     params: &FitParams,
     prepared: &PreparedDatasets,
 ) -> Result<ChipAnalysis, CoreError> {
-    let PreparedDatasets {
-        psds,
-        damping_psds,
-        windows,
-        usable,
-        ..
-    } = prepared;
+    let PreparedDatasets { psds, windows, .. } = prepared;
     let peaks_max_freq = params.max_freq.filter(|f| *f != 0.0).unwrap_or(MAX_FREQ);
     let idx: Vec<usize> = (0..inputs.len())
         .filter(|&i| inputs[i].chip == chip)
@@ -346,17 +363,7 @@ fn analyze_one_chip(
     let health = idx
         .iter()
         .fold(Health::Ok, |h, &i| h.worse(inputs[i].health));
-    let chosen: Vec<CalibrationData> = idx
-        .iter()
-        .filter(|i| usable.contains(i))
-        .filter_map(|&i| psds[i].clone())
-        .collect();
-    let recommendation = if chosen.is_empty() {
-        None
-    } else {
-        let spectrum = damping_spectrum_of(damping_psds, idx.iter().filter(|i| usable.contains(i)));
-        Some(find_best_shaper_with(&chosen, params, spectrum)?)
-    };
+    let recommendation = chip_recommendation(&idx, params, prepared)?;
     Ok(ChipAnalysis {
         chip: chip.to_owned(),
         health,

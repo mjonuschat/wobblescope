@@ -189,13 +189,29 @@ struct DirectionMetrics {
     primary: usize,
 }
 
-fn direction_metrics(velocity: &[Vec<f64>; 3]) -> DirectionMetrics {
+fn signed_peaks(velocity: &[Vec<f64>; 3]) -> [f64; 3] {
     let mut peaks = [0.0; 3];
     for (p, v) in peaks.iter_mut().zip(velocity) {
         let max = v.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         let min = v.iter().copied().fold(f64::INFINITY, f64::min);
         *p = if max.abs() >= min.abs() { max } else { min };
     }
+    peaks
+}
+
+fn dominance_confidence(peaks: &[f64; 3]) -> f64 {
+    let mut sorted: Vec<f64> = peaks.iter().map(|p| p.abs()).collect();
+    sorted.sort_by(|a, b| b.total_cmp(a));
+    let dominance = if sorted[1] > 0.0 {
+        sorted[0] / sorted[1]
+    } else {
+        f64::INFINITY
+    };
+    ((dominance - 1.0) / 4.0).clamp(0.0, 1.0)
+}
+
+fn direction_metrics(velocity: &[Vec<f64>; 3]) -> DirectionMetrics {
+    let peaks = signed_peaks(velocity);
 
     let norm = peaks.iter().map(|p| p * p).sum::<f64>().sqrt();
     let actual_direction = if norm > 0.0 {
@@ -217,15 +233,7 @@ fn direction_metrics(velocity: &[Vec<f64>; 3]) -> DirectionMetrics {
 
     let dot = actual_direction[primary] * sign;
     let angle_error = dot.clamp(-1.0, 1.0).acos().to_degrees();
-
-    let mut sorted: Vec<f64> = peaks.iter().map(|p| p.abs()).collect();
-    sorted.sort_by(|a, b| b.total_cmp(a));
-    let dominance = if sorted[1] > 0.0 {
-        sorted[0] / sorted[1]
-    } else {
-        f64::INFINITY
-    };
-    let confidence = ((dominance - 1.0) / 4.0).clamp(0.0, 1.0);
+    let confidence = dominance_confidence(&peaks);
 
     DirectionMetrics {
         peaks,

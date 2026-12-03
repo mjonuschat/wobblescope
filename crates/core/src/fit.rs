@@ -602,16 +602,21 @@ pub fn fit_shaper(
     params: &FitParams,
 ) -> Result<ShaperFit, CoreError> {
     validate_params(params)?;
-    if data.is_empty() {
-        return Err(CoreError::TooFewSamples { have: 0, need: 1 });
-    }
-    let data = &*normalised(data);
-    for d in data {
-        validate_dataset(d)?;
-    }
+    let data = &*checked_data(data)?;
     let params = &with_ceiling_in_range(params, data);
     let damping = resolve_damping(data, params, None);
     fit_with_damping(shaper, data, params, damping.ratio)
+}
+
+fn checked_data(data: &[CalibrationData]) -> Result<Cow<'_, [CalibrationData]>, CoreError> {
+    if data.is_empty() {
+        return Err(CoreError::TooFewSamples { have: 0, need: 1 });
+    }
+    let data = normalised(data);
+    for d in data.iter() {
+        validate_dataset(d)?;
+    }
+    Ok(data)
 }
 
 /// [`fit_shaper`] for normalised, well formed `data` and a resolved damping ratio.
@@ -634,12 +639,7 @@ fn fit_with_damping(
             && smoothing > limit
             && let Some(b) = best
         {
-            let mut out = vec![results[b].clone()];
-            out.extend(results);
-            return Ok(ShaperFit {
-                freq_bins: grid,
-                results: out,
-            });
+            return Ok(stopped_fit(grid, results, b));
         }
         results.push(evaluate_candidate(
             shaper,
@@ -662,6 +662,16 @@ fn fit_with_damping(
     }
 
     select_fit(grid, results, best, params)
+}
+
+/// The fit cut short by the smoothing limit: the best result so far first, then every result.
+fn stopped_fit(grid: Vec<f64>, results: Vec<CalibrationResult>, best: usize) -> ShaperFit {
+    let mut out = vec![results[best].clone()];
+    out.extend(results);
+    ShaperFit {
+        freq_bins: grid,
+        results: out,
+    }
 }
 
 struct CandidateInputs<'a> {
@@ -862,13 +872,7 @@ pub(crate) fn find_best_shaper_with(
 ) -> Result<Recommendation, CoreError> {
     validate_params(params)?;
     validate_shapers(params)?;
-    if data.is_empty() {
-        return Err(CoreError::TooFewSamples { have: 0, need: 1 });
-    }
-    let data = &*normalised(data);
-    for d in data {
-        validate_dataset(d)?;
-    }
+    let data = &*checked_data(data)?;
     let params = &with_ceiling_in_range(params, data);
     let damping = resolve_damping(data, params, damping_spectrum);
     let (names, unfitted) = shapers_for(shaper_names(params), &damping)?;
@@ -879,9 +883,7 @@ pub(crate) fn find_best_shaper_with(
         freq_bins,
     } = fit_shapers(&names, data, params, damping.ratio)?;
 
-    let best_at_search_limit = builtin(&best.name)
-        .and_then(|shaper| test_freqs_of(shaper, params).last().copied())
-        .is_some_and(|top| (best.freq - top).abs() < FREQ_STEP / 2.0);
+    let best_at_search_limit = at_search_limit(&best, params);
     Ok(Recommendation {
         freq_bins,
         for_performance: performance_pick(&best, &all),
@@ -903,6 +905,12 @@ pub(crate) fn find_best_shaper_with(
         unfitted,
         core_version: CORE_VERSION.to_owned(),
     })
+}
+
+fn at_search_limit(best: &CalibrationResult, params: &FitParams) -> bool {
+    builtin(&best.name)
+        .and_then(|shaper| test_freqs_of(shaper, params).last().copied())
+        .is_some_and(|top| (best.freq - top).abs() < FREQ_STEP / 2.0)
 }
 
 struct ShaperSearch {
