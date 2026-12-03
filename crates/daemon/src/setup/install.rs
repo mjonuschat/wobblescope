@@ -232,6 +232,40 @@ pub async fn install(
     let mut ok = true;
     warn_logins(&mut say, &disc);
 
+    install_service(host, &paths, &mut say)?;
+
+    install_config(&paths, opts, owner, &mut say)?;
+
+    if opts.nginx {
+        let (good, mainsail) = nginx_step(host, &mut say, &paths.config)?;
+        ok &= good;
+        if good && mainsail {
+            navi::install(host, &mut say, &paths.config_root)?;
+        }
+    } else {
+        say.step("nginx", "skipped (--no-nginx)");
+    }
+
+    install_moonraker_service(&paths, &mut say)?;
+
+    // Restart rather than start: the installer may have replaced the binary under a running
+    // service, and only a restart runs the new one.
+    host.systemctl_ok(&["restart", SERVICE])?;
+    if stays_active(host).await? {
+        say.step("service", "restarted and running");
+    } else {
+        ok = false;
+        say.step("service", "FAILED to stay running");
+        say.note(&format!(
+            "see: journalctl -u {SERVICE} -n 50. Likely causes: the listen port 7140 is \
+             already in use, or {} is not valid.",
+            paths.config.display()
+        ));
+    }
+    Ok(ok)
+}
+
+fn install_service(host: &Host, paths: &Paths, say: &mut Say<'_>) -> Result<(), SetupError> {
     // The unit, then the file it points at.
     let unit_text = render::unit(&host.invoker.name, &paths.binary, &paths.config);
     let step = put(&paths.unit, &unit_text, 0o644, None)?;
@@ -247,6 +281,15 @@ pub async fn install(
         say.step("service enabled", "installed");
     }
 
+    Ok(())
+}
+
+fn install_config(
+    paths: &Paths,
+    opts: &Options,
+    owner: Option<(u32, u32)>,
+    say: &mut Say<'_>,
+) -> Result<(), SetupError> {
     match read(&paths.config)? {
         None => {
             let (text, mode) = render::config_file(wanted_url(opts), opts.api_key.as_deref());
@@ -271,16 +314,10 @@ pub async fn install(
         }
     }
 
-    if opts.nginx {
-        let (good, mainsail) = nginx_step(host, &mut say, &paths.config)?;
-        ok &= good;
-        if good && mainsail {
-            navi::install(host, &mut say, &paths.config_root)?;
-        }
-    } else {
-        say.step("nginx", "skipped (--no-nginx)");
-    }
+    Ok(())
+}
 
+fn install_moonraker_service(paths: &Paths, say: &mut Say<'_>) -> Result<(), SetupError> {
     match &paths.asvc {
         Ok(asvc) => {
             let text = read(asvc)?.unwrap_or_default();
@@ -296,21 +333,7 @@ pub async fn install(
         Err(note) => say.step("moonraker.asvc", &format!("skipped: {note}")),
     }
 
-    // Restart rather than start: the installer may have replaced the binary under a running
-    // service, and only a restart runs the new one.
-    host.systemctl_ok(&["restart", SERVICE])?;
-    if stays_active(host).await? {
-        say.step("service", "restarted and running");
-    } else {
-        ok = false;
-        say.step("service", "FAILED to stay running");
-        say.note(&format!(
-            "see: journalctl -u {SERVICE} -n 50. Likely causes: the listen port 7140 is \
-             already in use, or {} is not valid.",
-            paths.config.display()
-        ));
-    }
-    Ok(ok)
+    Ok(())
 }
 
 /// Reports the state of each piece and changes nothing.
