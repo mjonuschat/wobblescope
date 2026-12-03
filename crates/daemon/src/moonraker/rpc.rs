@@ -284,6 +284,30 @@ async fn run(
     }
 }
 
+fn route_response(
+    frame: &serde_json::Map<String, Value>,
+    id: u64,
+    pending: &mut HashMap<u64, Reply>,
+) -> Result<(), RpcError> {
+    let protocol = |what: &str| RpcError::Protocol(what.to_owned());
+    let outcome = match (frame.get("result"), frame.get("error")) {
+        (_, Some(error)) => Err(RpcError::Moonraker {
+            code: error.get("code").and_then(Value::as_i64).unwrap_or(0),
+            message: error
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+        }),
+        (Some(result), None) => Ok(result.clone()),
+        (None, None) => return Err(protocol("a response with neither result nor error")),
+    };
+    if let Some(reply) = pending.remove(&id) {
+        let _ = reply.send(outcome);
+    }
+    Ok(())
+}
+
 /// Delivers one text frame to its call or to the notification stream.
 fn route(
     text: &str,
@@ -301,21 +325,7 @@ fn route(
         return Err(protocol("a frame without jsonrpc 2.0"));
     };
     if let Some(id) = frame.get("id").and_then(Value::as_u64) {
-        let outcome = match (frame.get("result"), frame.get("error")) {
-            (_, Some(error)) => Err(RpcError::Moonraker {
-                code: error.get("code").and_then(Value::as_i64).unwrap_or(0),
-                message: error
-                    .get("message")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned(),
-            }),
-            (Some(result), None) => Ok(result.clone()),
-            (None, None) => return Err(protocol("a response with neither result nor error")),
-        };
-        if let Some(reply) = pending.remove(&id) {
-            let _ = reply.send(outcome);
-        }
+        route_response(frame, id, pending)?;
         return Ok(());
     }
     let Some(method) = frame.get("method").and_then(Value::as_str) else {
