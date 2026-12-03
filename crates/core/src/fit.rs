@@ -641,25 +641,20 @@ fn fit_with_damping(
                 results: out,
             });
         }
-        let max_accel = find_max_accel(&imp, params.scv);
-
-        let CandidateVibrations {
-            vibrations_max,
-            per_dataset,
-            dataset_vibrs,
-        } = candidate_vibrations(&imp, data, &kept, &test_ratios)?;
-        let score = smoothing * (vibrations_max.powf(1.5) + vibrations_max * 0.2 + 0.01);
-        let vals = merge_candidate_values(grid.len(), &plans, &per_dataset);
-        results.push(CalibrationResult {
-            name: shaper.name().to_owned(),
-            freq: test_freq,
-            vals,
-            vibrs: vibrations_max,
-            dataset_vibrs,
+        results.push(evaluate_candidate(
+            shaper,
+            &imp,
+            test_freq,
             smoothing,
-            score,
-            max_accel,
-        });
+            params.scv,
+            CandidateInputs {
+                data,
+                kept: &kept,
+                ratios: &test_ratios,
+                plans: &plans,
+                grid_len: grid.len(),
+            },
+        )?);
         let last = results.len() - 1;
         if best.is_none_or(|b| results[b].vibrs > results[last].vibrs) {
             best = Some(last);
@@ -667,6 +662,43 @@ fn fit_with_damping(
     }
 
     select_fit(grid, results, best, params)
+}
+
+struct CandidateInputs<'a> {
+    data: &'a [CalibrationData],
+    kept: &'a [usize],
+    ratios: &'a [f64],
+    plans: &'a [InterpPlan],
+    grid_len: usize,
+}
+
+fn evaluate_candidate(
+    shaper: &dyn Shaper,
+    imp: &Impulses,
+    test_freq: f64,
+    smoothing: f64,
+    scv: f64,
+    inputs: CandidateInputs<'_>,
+) -> Result<CalibrationResult, CoreError> {
+    let max_accel = find_max_accel(imp, scv);
+
+    let CandidateVibrations {
+        vibrations_max,
+        per_dataset,
+        dataset_vibrs,
+    } = candidate_vibrations(imp, inputs.data, inputs.kept, inputs.ratios)?;
+    let score = smoothing * (vibrations_max.powf(1.5) + vibrations_max * 0.2 + 0.01);
+    let vals = merge_candidate_values(inputs.grid_len, inputs.plans, &per_dataset);
+    Ok(CalibrationResult {
+        name: shaper.name().to_owned(),
+        freq: test_freq,
+        vals,
+        vibrs: vibrations_max,
+        dataset_vibrs,
+        smoothing,
+        score,
+        max_accel,
+    })
 }
 
 fn merge_candidate_values(
@@ -834,59 +866,12 @@ pub(crate) fn find_best_shaper_with(
     let params = &with_ceiling_in_range(params, data);
     let damping = resolve_damping(data, params, damping_spectrum);
     let (names, unfitted) = shapers_for(shaper_names(params), &damping)?;
-    let mut best: Option<CalibrationResult> = None;
-    let mut all: Vec<CalibrationResult> = Vec::new();
-    let mut max_freq_used = f64::NEG_INFINITY;
-    let mut freq_bins: Vec<f64> = Vec::new();
-
-    for name in &names {
-        let shaper = builtin(name).ok_or_else(|| CoreError::UnknownShaper(name.clone()))?;
-        max_freq_used =
-            max_freq_used.max(effective_max_freq(params, &test_freqs_of(shaper, params)));
-
-        let ShaperFit {
-            freq_bins: grid,
-            results: mut fit,
-        } = fit_with_damping(shaper, data, params, damping.ratio)?;
-        // Every shaper's grid starts at the same bin, so the longest holds the others.
-        if grid.len() > freq_bins.len() {
-            freq_bins = grid;
-        }
-        let mut shaper_res = fit.remove(0);
-        let results = fit;
-
-        let take = match &best {
-            None => true,
-            Some(b) => {
-                shaper_res.score * 1.2 < b.score
-                    || (shaper_res.score * 1.05 < b.score
-                        && shaper_res.smoothing * 1.1 < b.smoothing)
-                    || params
-                        .max_vibrations
-                        .is_some_and(|mv| b.vibrs > mv && shaper_res.vibrs < b.vibrs)
-            }
-        };
-        if take {
-            best = Some(shaper_res.clone());
-        }
-        for s in results.iter().rev() {
-            let b = best.as_ref().expect("best is set above");
-            if s.vibrs < b.vibrs && s.smoothing < b.smoothing {
-                best = Some(s.clone());
-                shaper_res = s.clone();
-            }
-        }
-        all.push(shaper_res);
-    }
-
-    let mut best = best.expect("at least one shaper is evaluated");
-    if best.name == "zv"
-        && let Some(t) = all
-            .iter()
-            .find(|t| t.name != "zv" && t.vibrs * 1.1 < best.vibrs)
-    {
-        best = t.clone();
-    }
+    let ShaperSearch {
+        best,
+        all,
+        max_freq_used,
+        freq_bins,
+    } = fit_shapers(&names, data, params, damping.ratio)?;
 
     let best_at_search_limit = builtin(&best.name)
         .and_then(|shaper| test_freqs_of(shaper, params).last().copied())
@@ -912,6 +897,89 @@ pub(crate) fn find_best_shaper_with(
         unfitted,
         core_version: CORE_VERSION.to_owned(),
     })
+}
+
+struct ShaperSearch {
+    best: CalibrationResult,
+    all: Vec<CalibrationResult>,
+    max_freq_used: f64,
+    freq_bins: Vec<f64>,
+}
+
+fn fit_shapers(
+    names: &[String],
+    data: &[CalibrationData],
+    params: &FitParams,
+    damping_ratio: f64,
+) -> Result<ShaperSearch, CoreError> {
+    let mut best: Option<CalibrationResult> = None;
+    let mut all: Vec<CalibrationResult> = Vec::new();
+    let mut max_freq_used = f64::NEG_INFINITY;
+    let mut freq_bins: Vec<f64> = Vec::new();
+
+    for name in names {
+        let shaper = builtin(name).ok_or_else(|| CoreError::UnknownShaper(name.clone()))?;
+        max_freq_used =
+            max_freq_used.max(effective_max_freq(params, &test_freqs_of(shaper, params)));
+
+        let ShaperFit {
+            freq_bins: grid,
+            results: mut fit,
+        } = fit_with_damping(shaper, data, params, damping_ratio)?;
+        // Every shaper's grid starts at the same bin, so the longest holds the others.
+        if grid.len() > freq_bins.len() {
+            freq_bins = grid;
+        }
+        let mut shaper_res = fit.remove(0);
+        let results = fit;
+
+        choose_shaper(&mut best, &mut shaper_res, &results, params);
+        all.push(shaper_res);
+    }
+
+    let mut best = best.expect("at least one shaper is evaluated");
+    if best.name == "zv"
+        && let Some(t) = all
+            .iter()
+            .find(|t| t.name != "zv" && t.vibrs * 1.1 < best.vibrs)
+    {
+        best = t.clone();
+    }
+
+    Ok(ShaperSearch {
+        best,
+        all,
+        max_freq_used,
+        freq_bins,
+    })
+}
+
+fn choose_shaper(
+    best: &mut Option<CalibrationResult>,
+    shaper_res: &mut CalibrationResult,
+    results: &[CalibrationResult],
+    params: &FitParams,
+) {
+    let take = match &*best {
+        None => true,
+        Some(b) => {
+            shaper_res.score * 1.2 < b.score
+                || (shaper_res.score * 1.05 < b.score && shaper_res.smoothing * 1.1 < b.smoothing)
+                || params
+                    .max_vibrations
+                    .is_some_and(|mv| b.vibrs > mv && shaper_res.vibrs < b.vibrs)
+        }
+    };
+    if take {
+        *best = Some(shaper_res.clone());
+    }
+    for s in results.iter().rev() {
+        let b = best.as_ref().expect("best is set above");
+        if s.vibrs < b.vibrs && s.smoothing < b.smoothing {
+            *best = Some(s.clone());
+            *shaper_res = s.clone();
+        }
+    }
 }
 
 #[cfg(test)]
