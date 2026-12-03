@@ -486,51 +486,60 @@ impl Run {
         }
 
         for index in 0..self.plan.segments.len() {
-            let segment = self.plan.segments[index];
-            self.current = Some(Current {
-                index,
-                start: None,
-                began: Instant::now(),
-            });
-            self.progress.restart_frequency();
-            self.publish(Phase::Positioning);
-            if index > 0 {
-                self.recheck().await?;
-            }
-            self.check_stop()?;
-            self.check_chips_alive()?;
-            for rec in &self.recorders {
-                rec.begin_segment();
-            }
-            let query = self.r.timings.positioning.query;
-            let start = match &calibration {
-                None => {
-                    self.position(&segment).await?;
-                    window_start(&self.control()?, query).await?
-                }
-                Some((saved, accel)) => {
-                    // The measured moves follow on from each other, so only the first is
-                    // preceded by the setup and the travel to the start.
-                    if index == 0 {
-                        self.change_settings(saved, &calibration_setup(saved, *accel))
-                            .await?;
-                        self.position(&segment).await?;
-                    }
-                    window_start_plain(&self.control()?, query).await?
-                }
-            };
-            if let Some(c) = &mut self.current {
-                c.start = Some(start);
-            }
-            self.publish(Phase::Measuring);
-            self.sweep(&segment).await?;
-            let control = self.control()?;
-            let end = window_end(&control, self.r.timings.positioning.query)
-                .await
-                .map_err(|e| Failure::certain(format!("cannot read the window end: {e}")))?;
-            self.drain_and_store(&segment, start, end, vec![]).await?;
-            self.current = None;
+            self.execute_segment(index, &calibration).await?;
         }
+        Ok(())
+    }
+
+    async fn execute_segment(
+        &mut self,
+        index: usize,
+        calibration: &Option<(Saved, f64)>,
+    ) -> Result<(), Failure> {
+        let segment = self.plan.segments[index];
+        self.current = Some(Current {
+            index,
+            start: None,
+            began: Instant::now(),
+        });
+        self.progress.restart_frequency();
+        self.publish(Phase::Positioning);
+        if index > 0 {
+            self.recheck().await?;
+        }
+        self.check_stop()?;
+        self.check_chips_alive()?;
+        for rec in &self.recorders {
+            rec.begin_segment();
+        }
+        let query = self.r.timings.positioning.query;
+        let start = match calibration {
+            None => {
+                self.position(&segment).await?;
+                window_start(&self.control()?, query).await?
+            }
+            Some((saved, accel)) => {
+                // The measured moves follow on from each other, so only the first is
+                // preceded by the setup and the travel to the start.
+                if index == 0 {
+                    self.change_settings(saved, &calibration_setup(saved, *accel))
+                        .await?;
+                    self.position(&segment).await?;
+                }
+                window_start_plain(&self.control()?, query).await?
+            }
+        };
+        if let Some(c) = &mut self.current {
+            c.start = Some(start);
+        }
+        self.publish(Phase::Measuring);
+        self.sweep(&segment).await?;
+        let control = self.control()?;
+        let end = window_end(&control, self.r.timings.positioning.query)
+            .await
+            .map_err(|e| Failure::certain(format!("cannot read the window end: {e}")))?;
+        self.drain_and_store(&segment, start, end, vec![]).await?;
+        self.current = None;
         Ok(())
     }
 
