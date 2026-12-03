@@ -129,14 +129,7 @@ pub fn plan_axes_map(
     if !z_height.is_finite() {
         return refuse("z_height", "must be a number");
     }
-    let speed = setting("speed", request.speed, DEFAULT_SPEED, MIN_SPEED)?;
-    let accel = setting("accel", request.accel, DEFAULT_ACCEL, MIN_ACCEL)?;
-    let travel_speed = setting(
-        "travel_speed",
-        request.travel_speed,
-        DEFAULT_TRAVEL_SPEED,
-        MIN_TRAVEL_SPEED,
-    )?;
+    let (speed, accel, travel_speed) = axes_map_motion_settings(request)?;
     let Some(limits) = printer.axis_limits else {
         return refuse(
             "axis_limits",
@@ -162,22 +155,25 @@ pub fn plan_axes_map(
     Ok(build_axes_map_plan(request, chips, run, points))
 }
 
+fn axes_map_motion_settings(request: &AxesMapRequest) -> Result<(f64, f64, f64), RequestError> {
+    let speed = setting("speed", request.speed, DEFAULT_SPEED, MIN_SPEED)?;
+    let accel = setting("accel", request.accel, DEFAULT_ACCEL, MIN_ACCEL)?;
+    let travel_speed = setting(
+        "travel_speed",
+        request.travel_speed,
+        DEFAULT_TRAVEL_SPEED,
+        MIN_TRAVEL_SPEED,
+    )?;
+    Ok((speed, accel, travel_speed))
+}
+
 fn build_axes_map_plan(
     request: &AxesMapRequest,
     chips: Vec<String>,
     run: AxesMapRun,
     points: [[f64; 3]; 4],
 ) -> TestPlan {
-    let segments = AXES_MAP_DIRECTIONS
-        .iter()
-        .enumerate()
-        .map(|(i, &axis)| Segment {
-            axis,
-            point: i,
-            position: points[i],
-            target: Some(points[i + 1]),
-        })
-        .collect();
+    let segments = axes_map_segments(&points);
     let mountings = request
         .chips
         .iter()
@@ -208,6 +204,19 @@ fn build_axes_map_plan(
         }),
         vibrations: None,
     }
+}
+
+fn axes_map_segments(points: &[[f64; 3]; 4]) -> Vec<Segment> {
+    AXES_MAP_DIRECTIONS
+        .iter()
+        .enumerate()
+        .map(|(i, &axis)| Segment {
+            axis,
+            point: i,
+            position: points[i],
+            target: Some(points[i + 1]),
+        })
+        .collect()
 }
 
 impl TestPlan {
