@@ -118,23 +118,8 @@ impl Run {
         }
         let query = self.r.timings.positioning.query;
         for &speed in &plan.speeds {
-            self.check_stop()?;
-            self.check_chips_alive()?;
-            let start = window_start_plain(&self.control()?, query).await?;
-            if let Some(current) = &mut self.current {
-                current.start.get_or_insert(start);
-            }
-            self.publish(Phase::Measuring);
-            self.run_script(step_script(plan, angle, speed), &segment, Phase::Measuring)
+            self.run_vibration_step(plan, angle, speed, &segment, query)
                 .await?;
-            let end = window_end(&self.control()?, query)
-                .await
-                .map_err(|e| Failure::certain(format!("cannot read the window end: {e}")))?;
-            self.angle_steps.push(StepMeta {
-                speed,
-                window: TimeWindow { start, end },
-                stroke_mm: Some(stroke_length(plan, speed)),
-            });
         }
         let (Some(first), Some(last)) = (self.angle_steps.first(), self.angle_steps.last()) else {
             return Err(Failure::certain("the angle has no speed step"));
@@ -143,6 +128,34 @@ impl Run {
         let finished = std::mem::take(&mut self.angle_steps);
         self.drain_and_store(&segment, start, end, finished).await?;
         self.current = None;
+        Ok(())
+    }
+
+    async fn run_vibration_step(
+        &mut self,
+        plan: &VibrationsPlan,
+        angle: f64,
+        speed: f64,
+        segment: &super::Segment,
+        query: Duration,
+    ) -> Result<(), Failure> {
+        self.check_stop()?;
+        self.check_chips_alive()?;
+        let start = window_start_plain(&self.control()?, query).await?;
+        if let Some(current) = &mut self.current {
+            current.start.get_or_insert(start);
+        }
+        self.publish(Phase::Measuring);
+        self.run_script(step_script(plan, angle, speed), segment, Phase::Measuring)
+            .await?;
+        let end = window_end(&self.control()?, query)
+            .await
+            .map_err(|e| Failure::certain(format!("cannot read the window end: {e}")))?;
+        self.angle_steps.push(StepMeta {
+            speed,
+            window: TimeWindow { start, end },
+            stroke_mm: Some(stroke_length(plan, speed)),
+        });
         Ok(())
     }
 
