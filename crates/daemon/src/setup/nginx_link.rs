@@ -308,22 +308,28 @@ pub(super) fn check(
     listen_port: u16,
     config: &Path,
 ) -> Result<bool, SetupError> {
-    let mut good = true;
-    let mut report = |say: &mut Say, label: &str, ok: bool, state: &str| {
-        good &= ok;
-        say.step(label, state);
-    };
+    let snippet = check_snippet(host, say, listen_port)?;
+    let sites = check_sites(say, plan)?;
+    let nginx = check_nginx_test(host, say)?;
+    let proxies = check_trusted_proxies(say, config)?;
+    Ok(snippet && sites && nginx && proxies)
+}
+
+fn check_snippet(host: &Host, say: &mut Say, listen_port: u16) -> Result<bool, SetupError> {
     let state = snippet_state(host, &snippet_path(host), &render::snippet(listen_port))?;
-    report(
-        say,
+    say.step(
         "nginx snippet",
-        state == SnippetState::Current,
         match state {
             SnippetState::Current => "ok",
             SnippetState::Missing => "missing",
             SnippetState::Stale => "stale",
         },
     );
+    Ok(state == SnippetState::Current)
+}
+
+fn check_sites(say: &mut Say, plan: &Plan) -> Result<bool, SetupError> {
+    let mut good = true;
     for (target, group) in by_file(&plan.mapped) {
         let text = read(&target)?.unwrap_or_default();
         let current = group.iter().all(|s| {
@@ -336,40 +342,46 @@ pub(super) fn check(
             .map(|s| s.label())
             .collect::<Vec<_>>()
             .join(", ");
-        report(
-            say,
+        say.step(
             "nginx site",
-            current,
             &format!(
                 "{label}: {}",
                 if current { "ok" } else { "include missing" }
             ),
         );
+        good &= current;
     }
+    Ok(good)
+}
+
+fn check_nginx_test(host: &Host, say: &mut Say) -> Result<bool, SetupError> {
     match test_config(host)? {
-        None => report(say, "nginx -t", true, "ok"),
+        None => say.step("nginx -t", "ok"),
         // Without root nginx cannot open its pid file or logs, so a failure proves nothing.
-        Some(_) if !host.chown => report(say, "nginx -t", true, "needs sudo, not checked"),
+        Some(_) if !host.chown => say.step("nginx -t", "needs sudo, not checked"),
         Some(printed) => {
-            report(say, "nginx -t", false, "failed");
+            say.step("nginx -t", "failed");
             for line in printed.lines() {
                 say.note(line);
             }
+            return Ok(false);
         }
     }
+    Ok(true)
+}
+
+fn check_trusted_proxies(say: &mut Say, config: &Path) -> Result<bool, SetupError> {
     let proxies = read(config)?.unwrap_or_default();
     let trusted = render::with_trusted_proxies(&proxies) == Ok(None);
-    report(
-        say,
+    say.step(
         "trusted_proxies",
-        trusted,
         if trusted {
             "ok"
         } else {
             "missing 127.0.0.1 or ::1"
         },
     );
-    Ok(good)
+    Ok(trusted)
 }
 
 /// Takes the include block out of every file nginx reads, deletes the snippet when it carries
