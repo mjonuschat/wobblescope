@@ -518,26 +518,9 @@ impl Storage {
             };
             let size_bytes = fs::symlink_metadata(entry.path())?.len();
             present.insert(entry.path());
-            let opened = match self.open_checked(&entry.path()) {
-                Ok((file, Ok(()))) => Ok(file),
-                Ok((_, Err(reason))) => Err(reason),
-                Err(e) => Err(e.to_string()),
-            };
-            match opened {
-                Ok(file) => {
-                    let mut summary = summary_of(file.record(), size_bytes);
-                    summary.id = id.to_owned();
-                    usable.push(summary);
-                }
-                Err(reason) => unusable.push(ResultSummary {
-                    id: id.to_owned(),
-                    label: None,
-                    created_at: None,
-                    session_id: None,
-                    core_version: None,
-                    size_bytes,
-                    unusable: Some(reason),
-                }),
+            match self.summarize_result(&entry.path(), id, size_bytes) {
+                Ok(summary) => usable.push(summary),
+                Err(unusable_summary) => unusable.push(unusable_summary),
             }
         }
         crate::lock::lock(&self.inner.verified).retain(|path, _| present.contains(path));
@@ -549,6 +532,36 @@ impl Storage {
         unusable.sort_by(|a, b| a.id.cmp(&b.id));
         usable.extend(unusable);
         Ok(usable)
+    }
+
+    /// The summary of one result file, or the entry that marks it unusable.
+    fn summarize_result(
+        &self,
+        path: &Path,
+        id: &str,
+        size_bytes: u64,
+    ) -> Result<ResultSummary, ResultSummary> {
+        let opened = match self.open_checked(path) {
+            Ok((file, Ok(()))) => Ok(file),
+            Ok((_, Err(reason))) => Err(reason),
+            Err(e) => Err(e.to_string()),
+        };
+        match opened {
+            Ok(file) => {
+                let mut summary = summary_of(file.record(), size_bytes);
+                summary.id = id.to_owned();
+                Ok(summary)
+            }
+            Err(reason) => Err(ResultSummary {
+                id: id.to_owned(),
+                label: None,
+                created_at: None,
+                session_id: None,
+                core_version: None,
+                size_bytes,
+                unusable: Some(reason),
+            }),
+        }
     }
 
     /// Opens result `id` and verifies its manifest, so no bytes come from an unverified file.

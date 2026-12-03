@@ -251,6 +251,19 @@ fn backup_path(path: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
+fn create_parent_dir(host: &Host, file: &Path) -> Result<(), SetupError> {
+    if let Some(dir) = file.parent()
+        && !dir.exists()
+    {
+        fs::create_dir(dir).map_err(io_err(format!("cannot create {}", dir.display())))?;
+        if let Some((uid, gid)) = host.owner() {
+            std::os::unix::fs::chown(dir, Some(uid), Some(gid))
+                .map_err(io_err(format!("cannot chown {}", dir.display())))?;
+        }
+    }
+    Ok(())
+}
+
 /// Adds or updates our entry. A file that is not a JSON array is refused with a message and
 /// left alone. That is reported, not raised.
 ///
@@ -270,15 +283,7 @@ pub(super) fn install(host: &Host, say: &mut Say, config_root: &Path) -> Result<
         }
         Ok(Merge::Unchanged) => say.step("mainsail entry", "already current"),
         Ok(Merge::Changed(text)) => {
-            if let Some(dir) = file.parent()
-                && !dir.exists()
-            {
-                fs::create_dir(dir).map_err(io_err(format!("cannot create {}", dir.display())))?;
-                if let Some((uid, gid)) = host.owner() {
-                    std::os::unix::fs::chown(dir, Some(uid), Some(gid))
-                        .map_err(io_err(format!("cannot chown {}", dir.display())))?;
-                }
-            }
+            create_parent_dir(host, &file)?;
             let (mode, owner) = match &existing {
                 Some(old) => {
                     back_up(&target_of(&file), old)?;
