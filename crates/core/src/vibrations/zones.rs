@@ -169,44 +169,66 @@ fn split_zones(
 ) -> Vec<Zone> {
     let mut filtered: Vec<Zone> = Vec::new();
     for zone in zones {
-        if !reference && zone.end.saturating_sub(zone.start) < MIN_ZONE_WIDTH {
-            continue;
-        }
-        let last = if reference { zone.end } else { zone.end - 1 };
-        let (start_speed, end_speed) = (speeds[zone.start], speeds[last]);
-        let mut peaks: Vec<usize> = peak_speed_indices
-            .iter()
-            .filter(|(speed, _)| start_speed <= *speed && *speed <= end_speed)
-            .map(|(_, index)| *index)
-            .collect();
-        if peaks.is_empty() {
-            filtered.push(*zone);
-            continue;
-        }
-        peaks.sort_unstable();
-        let mut current_start = zone.start;
-        for peak in peaks {
-            let before_peak_end = current_start.max(peak.saturating_sub(deletion_range));
-            if current_start < before_peak_end
-                && (reference || before_peak_end - current_start >= MIN_ZONE_WIDTH)
-            {
-                filtered.push(Zone {
-                    start: current_start,
-                    end: before_peak_end,
-                    energy: zone.energy,
-                });
-            }
-            current_start = peak + deletion_range + 1;
-        }
-        if current_start < zone.end && (reference || zone.end - current_start >= MIN_ZONE_WIDTH) {
+        split_one_zone(
+            speeds,
+            zone,
+            peak_speed_indices,
+            deletion_range,
+            reference,
+            &mut filtered,
+        );
+    }
+
+    merge_zones(filtered)
+}
+
+fn split_one_zone(
+    speeds: &[f64],
+    zone: &Zone,
+    peak_speed_indices: &[(f64, usize)],
+    deletion_range: usize,
+    reference: bool,
+    filtered: &mut Vec<Zone>,
+) {
+    if !reference && zone.end.saturating_sub(zone.start) < MIN_ZONE_WIDTH {
+        return;
+    }
+    let last = if reference { zone.end } else { zone.end - 1 };
+    let (start_speed, end_speed) = (speeds[zone.start], speeds[last]);
+    let mut peaks: Vec<usize> = peak_speed_indices
+        .iter()
+        .filter(|(speed, _)| start_speed <= *speed && *speed <= end_speed)
+        .map(|(_, index)| *index)
+        .collect();
+    if peaks.is_empty() {
+        filtered.push(*zone);
+        return;
+    }
+    peaks.sort_unstable();
+    let mut current_start = zone.start;
+    for peak in peaks {
+        let before_peak_end = current_start.max(peak.saturating_sub(deletion_range));
+        if current_start < before_peak_end
+            && (reference || before_peak_end - current_start >= MIN_ZONE_WIDTH)
+        {
             filtered.push(Zone {
                 start: current_start,
-                end: zone.end,
+                end: before_peak_end,
                 energy: zone.energy,
             });
         }
+        current_start = peak + deletion_range + 1;
     }
+    if current_start < zone.end && (reference || zone.end - current_start >= MIN_ZONE_WIDTH) {
+        filtered.push(Zone {
+            start: current_start,
+            end: zone.end,
+            energy: zone.energy,
+        });
+    }
+}
 
+fn merge_zones(mut filtered: Vec<Zone>) -> Vec<Zone> {
     filtered.sort_by_key(|z| z.start);
     let mut merged: Vec<Zone> = Vec::new();
     for current in filtered {

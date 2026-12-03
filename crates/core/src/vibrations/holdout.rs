@@ -79,40 +79,53 @@ pub fn holdout_scores(
 
     let mut scores = Vec::new();
     for (index, held) in extras.iter().enumerate() {
-        let remaining: Vec<Measured> = extras
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| *i != index)
-            .map(|(_, m)| m.clone())
-            .collect();
-        let scale = rms(held.energy.iter().copied());
-        if scale == 0.0 || !scale.is_finite() {
-            continue;
+        if let Some(score) = score_holdout(&model, &extras, &motor, index, held) {
+            scores.push(score);
         }
-        let plain: Vec<f64> = held
-            .speeds
-            .iter()
-            .map(|s| model.value(held.angle, *s).max(0.0))
-            .collect();
-        let corrected: Result<Vec<f64>, _> = if remaining.is_empty() {
-            Ok(plain.clone())
-        } else {
-            held.speeds
-                .iter()
-                .map(|s| corrected_value(&model, &remaining, &motor, held.angle, *s))
-                .collect()
-        };
-        let Ok(corrected) = corrected else { continue };
-        let error = |prediction: &[f64]| {
-            rms(prediction.iter().zip(&held.energy).map(|(p, m)| p - m)) / scale
-        };
-        scores.push(HoldoutScore {
-            angle: held.angle,
-            plain_error: error(&plain),
-            corrected_error: error(&corrected),
-        });
     }
     scores
+}
+
+fn score_holdout(
+    model: &Model,
+    extras: &[Measured],
+    motor: &[Measured],
+    index: usize,
+    held: &Measured,
+) -> Option<HoldoutScore> {
+    let remaining: Vec<Measured> = extras
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i != index)
+        .map(|(_, m)| m.clone())
+        .collect();
+    let scale = rms(held.energy.iter().copied());
+    if scale == 0.0 || !scale.is_finite() {
+        return None;
+    }
+    let plain: Vec<f64> = held
+        .speeds
+        .iter()
+        .map(|s| model.value(held.angle, *s).max(0.0))
+        .collect();
+    let corrected: Result<Vec<f64>, _> = if remaining.is_empty() {
+        Ok(plain.clone())
+    } else {
+        held.speeds
+            .iter()
+            .map(|s| corrected_value(model, &remaining, motor, held.angle, *s))
+            .collect()
+    };
+    let Ok(corrected) = corrected else {
+        return None;
+    };
+    let error =
+        |prediction: &[f64]| rms(prediction.iter().zip(&held.energy).map(|(p, m)| p - m)) / scale;
+    Some(HoldoutScore {
+        angle: held.angle,
+        plain_error: error(&plain),
+        corrected_error: error(&corrected),
+    })
 }
 
 #[cfg(test)]

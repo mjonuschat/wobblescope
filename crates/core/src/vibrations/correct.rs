@@ -36,64 +36,77 @@ fn no_energy() -> CoreError {
     CoreError::InvalidParameter(NO_ENERGY.into())
 }
 
+fn correction_anchors<'a>(
+    extras: &'a [Measured],
+    motor: &'a [Measured],
+) -> Result<Vec<(f64, &'a Measured)>, CoreError> {
+    let Some(reference) = motor.first() else {
+        return Err(CoreError::InvalidParameter(
+            "the correction needs the motor angles".into(),
+        ));
+    };
+    if extras.is_empty() {
+        return Err(CoreError::InvalidParameter(
+            "the correction needs at least one extra angle".into(),
+        ));
+    }
+    let mut anchors: Vec<(f64, &Measured)> = Vec::new();
+    for measured in motor.iter().chain(extras) {
+        if measured.speeds.len() < 2 || measured.speeds.len() != measured.energy.len() {
+            return Err(CoreError::InvalidParameter(format!(
+                "the energy at {} degrees needs two or more speeds with an energy each",
+                measured.angle
+            )));
+        }
+        if measured.speeds != reference.speeds {
+            return Err(CoreError::InvalidParameter(format!(
+                "the angle {} degrees was not recorded at the speeds of the motor angles",
+                measured.angle
+            )));
+        }
+        if !measured.angle.is_finite()
+            || measured.speeds.iter().any(|v| !v.is_finite())
+            || measured.energy.iter().any(|v| !v.is_finite())
+        {
+            return Err(no_energy());
+        }
+        let angle = measured.angle.rem_euclid(PERIOD_DEGREES);
+        if !anchors.iter().any(|(a, _)| *a == angle) {
+            anchors.push((angle, measured));
+        }
+    }
+    anchors.sort_by(|a, b| a.0.total_cmp(&b.0));
+
+    Ok(anchors)
+}
+
+fn correction_floor(model: &Model, anchors: &[(f64, &Measured)]) -> Result<f64, CoreError> {
+    let mut largest = f64::NEG_INFINITY;
+    for (angle, measured) in anchors {
+        for (speed, energy) in measured.speeds.iter().zip(&measured.energy) {
+            let modelled = model.value(*angle, *speed);
+            if !modelled.is_finite() {
+                return Err(no_energy());
+            }
+            largest = largest.max(modelled).max(*energy);
+        }
+    }
+    let floor = if largest > 0.0 {
+        FLOOR_SHARE * largest
+    } else {
+        0.0
+    };
+    Ok(floor)
+}
+
 impl<'a> Correction<'a> {
     fn new(
         model: &'a Model,
         extras: &'a [Measured],
         motor: &'a [Measured],
     ) -> Result<Self, CoreError> {
-        let Some(reference) = motor.first() else {
-            return Err(CoreError::InvalidParameter(
-                "the correction needs the motor angles".into(),
-            ));
-        };
-        if extras.is_empty() {
-            return Err(CoreError::InvalidParameter(
-                "the correction needs at least one extra angle".into(),
-            ));
-        }
-        let mut anchors: Vec<(f64, &Measured)> = Vec::new();
-        for measured in motor.iter().chain(extras) {
-            if measured.speeds.len() < 2 || measured.speeds.len() != measured.energy.len() {
-                return Err(CoreError::InvalidParameter(format!(
-                    "the energy at {} degrees needs two or more speeds with an energy each",
-                    measured.angle
-                )));
-            }
-            if measured.speeds != reference.speeds {
-                return Err(CoreError::InvalidParameter(format!(
-                    "the angle {} degrees was not recorded at the speeds of the motor angles",
-                    measured.angle
-                )));
-            }
-            if !measured.angle.is_finite()
-                || measured.speeds.iter().any(|v| !v.is_finite())
-                || measured.energy.iter().any(|v| !v.is_finite())
-            {
-                return Err(no_energy());
-            }
-            let angle = measured.angle.rem_euclid(PERIOD_DEGREES);
-            if !anchors.iter().any(|(a, _)| *a == angle) {
-                anchors.push((angle, measured));
-            }
-        }
-        anchors.sort_by(|a, b| a.0.total_cmp(&b.0));
-
-        let mut largest = f64::NEG_INFINITY;
-        for (angle, measured) in &anchors {
-            for (speed, energy) in measured.speeds.iter().zip(&measured.energy) {
-                let modelled = model.value(*angle, *speed);
-                if !modelled.is_finite() {
-                    return Err(no_energy());
-                }
-                largest = largest.max(modelled).max(*energy);
-            }
-        }
-        let floor = if largest > 0.0 {
-            FLOOR_SHARE * largest
-        } else {
-            0.0
-        };
+        let anchors = correction_anchors(extras, motor)?;
+        let floor = correction_floor(model, &anchors)?;
         Ok(Self {
             model,
             anchors,
