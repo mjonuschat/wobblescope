@@ -261,18 +261,7 @@ pub fn plan(
             ),
         );
     }
-    let segments = points
-        .iter()
-        .enumerate()
-        .flat_map(|(point, position)| {
-            directions.iter().map(move |axis| Segment {
-                axis: *axis,
-                point,
-                position: *position,
-                target: None,
-            })
-        })
-        .collect();
+    let segments = plan_segments(&points, &directions);
     let pulse = request.mode == Mode::Pulse;
     Ok(TestPlan {
         kind: request.kind,
@@ -289,6 +278,21 @@ pub fn plan(
         axes_map: None,
         vibrations: None,
     })
+}
+
+fn plan_segments(points: &[[f64; 3]], directions: &[Direction]) -> Vec<Segment> {
+    points
+        .iter()
+        .enumerate()
+        .flat_map(|(point, position)| {
+            directions.iter().map(move |axis| Segment {
+                axis: *axis,
+                point,
+                position: *position,
+                target: None,
+            })
+        })
+        .collect()
 }
 
 fn effective_settings(
