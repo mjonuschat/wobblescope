@@ -721,6 +721,15 @@ fn fit_with_damping(
         }
     }
 
+    select_fit(grid, results, best, params)
+}
+
+fn select_fit(
+    grid: Vec<f64>,
+    results: Vec<CalibrationResult>,
+    best: Option<usize>,
+    params: &FitParams,
+) -> Result<ShaperFit, CoreError> {
     let Some(best_idx) = best else {
         return Err(CoreError::TooFewSamples { have: 0, need: 1 });
     };
