@@ -231,26 +231,7 @@ pub fn with_trusted_proxies(text: &str) -> Result<Option<String>, String> {
         toml::Value::String(s.to_owned()).to_string()
     }
     let Some(value) = table.get("trusted_proxies") else {
-        let line = "trusted_proxies = [\"127.0.0.1\", \"::1\"]\n";
-        let at = text
-            .split_inclusive('\n')
-            .scan(0, |at, l| {
-                let start = *at;
-                *at += l.len();
-                Some((start, l))
-            })
-            .find(|(_, l)| l.trim_start().starts_with('['))
-            .map_or(text.len(), |(start, _)| start);
-        let mut out = text[..at].to_owned();
-        if !out.is_empty() && !out.ends_with('\n') {
-            out.push('\n');
-        }
-        out.push_str(line);
-        if at < text.len() {
-            out.push('\n');
-        }
-        out.push_str(&text[at..]);
-        return Ok(Some(out));
+        return Ok(Some(add_trusted_proxies(text)));
     };
     let entries: Vec<&str> = value
         .as_array()
@@ -287,6 +268,29 @@ pub fn with_trusted_proxies(text: &str) -> Result<Option<String>, String> {
         return Err("cannot rewrite the trusted_proxies list safely".into());
     }
     Ok(Some(out))
+}
+
+fn add_trusted_proxies(text: &str) -> String {
+    let line = "trusted_proxies = [\"127.0.0.1\", \"::1\"]\n";
+    let at = text
+        .split_inclusive('\n')
+        .scan(0, |at, l| {
+            let start = *at;
+            *at += l.len();
+            Some((start, l))
+        })
+        .find(|(_, l)| l.trim_start().starts_with('['))
+        .map_or(text.len(), |(start, _)| start);
+    let mut out = text[..at].to_owned();
+    if !out.is_empty() && !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out.push_str(line);
+    if at < text.len() {
+        out.push('\n');
+    }
+    out.push_str(&text[at..]);
+    out
 }
 
 fn array_span(text: &str) -> Option<(usize, usize)> {
