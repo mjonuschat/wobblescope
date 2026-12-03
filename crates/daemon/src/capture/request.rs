@@ -245,56 +245,12 @@ pub fn plan(
 ) -> Result<TestPlan, RequestError> {
     check_chips(&request.chips)?;
     let directions = directions(request, printer)?;
-    let o = &request.overrides;
-    check_overrides(o)?;
-    let s = &printer.settings;
-    let needed = |field: &str, over: Option<f64>, printed: Option<f64>| {
-        over.or(printed).map_or_else(
-            || {
-                refuse(
-                    field,
-                    "cannot be read from the printer; set it for this test",
-                )
-            },
-            Ok,
-        )
-    };
-    let freq_start = needed("freq_start", o.freq_start, s.freq_start.value)?;
-    let freq_end = needed("freq_end", o.freq_end, s.freq_end.value)?;
-    let hz_per_sec = needed("hz_per_sec", o.hz_per_sec, s.hz_per_sec.value)?;
-    let accel_per_hz = needed("accel_per_hz", o.accel_per_hz, s.accel_per_hz.value)?;
-    if freq_end <= freq_start {
-        return refuse(
-            "freq_end",
-            format!("must be above the start frequency {freq_start}"),
-        );
-    }
-    let sweeping_accel = o.sweeping_accel.or(s.sweeping_accel.value);
-    let sweeping_period = o.sweeping_period.or(s.sweeping_period.value);
-    if request.mode == Mode::Sweep {
-        if !sweeping_period.is_some_and(|p| p > 0.0) {
-            return refuse(
-                "sweeping_period",
-                "sweep mode needs a sweeping period above 0; set it for this test",
-            );
-        }
-        if sweeping_accel.is_none() {
-            return refuse(
-                "sweeping_accel",
-                "sweep mode needs a sweeping acceleration; set it for this test",
-            );
-        }
-    } else {
-        if o.sweeping_accel.is_some() {
-            return refuse("sweeping_accel", "applies only in sweep mode");
-        }
-        if o.sweeping_period.is_some_and(|p| p > 0.0) {
-            return refuse("sweeping_period", "applies only in sweep mode");
-        }
-    }
+    check_overrides(&request.overrides)?;
+    let effective = effective_settings(request, printer)?;
     let points = test_points(request, printer)?;
 
-    let segment_seconds = (freq_end - freq_start) / hz_per_sec + SEGMENT_OVERHEAD_SECONDS;
+    let segment_seconds = (effective.freq_end - effective.freq_start) / effective.hz_per_sec
+        + SEGMENT_OVERHEAD_SECONDS;
     if segment_seconds > f64::from(max_segment_seconds) {
         return refuse(
             "freq_end",
@@ -323,27 +279,90 @@ pub fn plan(
         chips: request.chips.clone(),
         mode: request.mode,
         points,
-        effective: Effective {
-            freq_start,
-            freq_end,
-            hz_per_sec,
-            accel_per_hz,
-            sweeping_accel,
-            sweeping_period,
-            move_speed: o
-                .move_speed
-                .or(s.move_speed.value)
-                .unwrap_or(DEFAULT_MOVE_SPEED),
-        },
-        overrides: o.clone(),
-        segments,
-        segment_seconds,
         // Klipper's own period would make a pulse test sweep, so it is switched off unless the
         // effective period is known to be 0 already.
-        pulse_zeroes_period: pulse && sweeping_period != Some(0.0),
+        pulse_zeroes_period: pulse && effective.sweeping_period != Some(0.0),
+        effective,
+        overrides: request.overrides.clone(),
+        segments,
+        segment_seconds,
         axes_map: None,
         vibrations: None,
     })
+}
+
+fn effective_settings(
+    request: &TestRequest,
+    printer: &PrinterSettings,
+) -> Result<Effective, RequestError> {
+    let o = &request.overrides;
+    let s = &printer.settings;
+    let needed = |field: &str, over: Option<f64>, printed: Option<f64>| {
+        over.or(printed).map_or_else(
+            || {
+                refuse(
+                    field,
+                    "cannot be read from the printer; set it for this test",
+                )
+            },
+            Ok,
+        )
+    };
+    let freq_start = needed("freq_start", o.freq_start, s.freq_start.value)?;
+    let freq_end = needed("freq_end", o.freq_end, s.freq_end.value)?;
+    let hz_per_sec = needed("hz_per_sec", o.hz_per_sec, s.hz_per_sec.value)?;
+    let accel_per_hz = needed("accel_per_hz", o.accel_per_hz, s.accel_per_hz.value)?;
+    if freq_end <= freq_start {
+        return refuse(
+            "freq_end",
+            format!("must be above the start frequency {freq_start}"),
+        );
+    }
+    let sweeping_accel = o.sweeping_accel.or(s.sweeping_accel.value);
+    let sweeping_period = o.sweeping_period.or(s.sweeping_period.value);
+    validate_sweep(request, sweeping_accel, sweeping_period)?;
+    Ok(Effective {
+        freq_start,
+        freq_end,
+        hz_per_sec,
+        accel_per_hz,
+        sweeping_accel,
+        sweeping_period,
+        move_speed: o
+            .move_speed
+            .or(s.move_speed.value)
+            .unwrap_or(DEFAULT_MOVE_SPEED),
+    })
+}
+
+fn validate_sweep(
+    request: &TestRequest,
+    sweeping_accel: Option<f64>,
+    sweeping_period: Option<f64>,
+) -> Result<(), RequestError> {
+    let o = &request.overrides;
+    if request.mode == Mode::Sweep {
+        if !sweeping_period.is_some_and(|p| p > 0.0) {
+            return refuse(
+                "sweeping_period",
+                "sweep mode needs a sweeping period above 0; set it for this test",
+            );
+        }
+        if sweeping_accel.is_none() {
+            return refuse(
+                "sweeping_accel",
+                "sweep mode needs a sweeping acceleration; set it for this test",
+            );
+        }
+    } else {
+        if o.sweeping_accel.is_some() {
+            return refuse("sweeping_accel", "applies only in sweep mode");
+        }
+        if o.sweeping_period.is_some_and(|p| p > 0.0) {
+            return refuse("sweeping_period", "applies only in sweep mode");
+        }
+    }
+    Ok(())
 }
 
 fn test_points(
