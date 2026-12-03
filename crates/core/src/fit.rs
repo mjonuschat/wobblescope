@@ -620,6 +620,13 @@ fn checked_data(data: &[CalibrationData]) -> Result<Cow<'_, [CalibrationData]>, 
 }
 
 /// [`fit_shaper`] for normalised, well formed `data` and a resolved damping ratio.
+/// Whether `smoothing` is past the caller's limit; a limit of zero means none.
+fn exceeds_smoothing_limit(params: &FitParams, smoothing: f64) -> bool {
+    params
+        .max_smoothing
+        .is_some_and(|limit| limit != 0.0 && smoothing > limit)
+}
+
 fn fit_with_damping(
     shaper: &dyn Shaper,
     data: &[CalibrationData],
@@ -634,11 +641,7 @@ fn fit_with_damping(
     for &test_freq in test_freqs.iter().rev() {
         let imp = shaper.impulses(test_freq, damping_ratio)?;
         let smoothing = shaper_smoothing(&imp, SMOOTHING_ACCEL, params.scv);
-        if let Some(limit) = params.max_smoothing
-            && limit != 0.0
-            && smoothing > limit
-            && let Some(b) = best
-        {
+        if let Some(b) = best.filter(|_| exceeds_smoothing_limit(params, smoothing)) {
             return Ok(stopped_fit(grid, results, b));
         }
         results.push(evaluate_candidate(
@@ -865,6 +868,26 @@ pub fn find_best_shaper(
 
 /// [`find_best_shaper`], with the spectrum the damping ratio is estimated from, as bins and PSD,
 /// in place of the datasets' own summed one. The fit itself still reads `data`.
+fn fit_settings(
+    params: &FitParams,
+    damping: &Damping,
+    max_freq: f64,
+    shapers: Vec<String>,
+) -> FitSettings {
+    FitSettings {
+        scv: params.scv,
+        damping_ratio: damping.ratio,
+        damping_source: damping.source,
+        resonance_freq: damping.resonance_freq,
+        test_damping_ratios: test_ratios_of(params),
+        max_smoothing: params.max_smoothing,
+        max_vibrations: params.max_vibrations,
+        max_freq,
+        freq_step: FREQ_STEP,
+        shapers,
+    }
+}
+
 pub(crate) fn find_best_shaper_with(
     data: &[CalibrationData],
     params: &FitParams,
@@ -889,18 +912,7 @@ pub(crate) fn find_best_shaper_with(
         for_performance: performance_pick(&best, &all),
         best,
         all,
-        settings: FitSettings {
-            scv: params.scv,
-            damping_ratio: damping.ratio,
-            damping_source: damping.source,
-            resonance_freq: damping.resonance_freq,
-            test_damping_ratios: test_ratios_of(params),
-            max_smoothing: params.max_smoothing,
-            max_vibrations: params.max_vibrations,
-            max_freq: max_freq_used,
-            freq_step: FREQ_STEP,
-            shapers: names,
-        },
+        settings: fit_settings(params, &damping, max_freq_used, names),
         best_at_search_limit,
         unfitted,
         core_version: CORE_VERSION.to_owned(),
