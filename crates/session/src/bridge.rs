@@ -14,7 +14,7 @@ use wobblescope_core::vibrations::{
 
 use crate::SessionError;
 use crate::meta::{
-    AXES_MAP_DIRECTIONS, Outcome, SegmentFile, SegmentMeta, SessionKind, SessionMeta,
+    AXES_MAP_DIRECTIONS, ChipMeta, Outcome, SegmentFile, SegmentMeta, SessionKind, SessionMeta,
     VibrationsRun, expected_speeds, undersampled_note,
 };
 
@@ -104,38 +104,39 @@ where
             if only_chip.is_some_and(|c| meta.chips[file.chip as usize].name != c) {
                 continue;
             }
-            let chip = &meta.chips[file.chip as usize];
-            let loaded = load(file).and_then(|samples| {
-                if samples.len() == file.sample_count as usize {
-                    Ok(samples)
-                } else {
-                    Err(SessionError::SampleCountMismatch {
-                        file: file.sample_file.clone(),
-                        expected: file.sample_count,
-                        found: samples.len(),
-                    })
-                }
-            });
-            let (samples, load_error) = match loaded {
-                Ok(samples) => (samples, None),
-                Err(e) => (RawSamples::default(), Some(e.to_string())),
-            };
-            inputs.push(DatasetInput {
-                chip: chip.name.clone(),
-                point: segment.point as usize,
-                samples,
-                health: file.health.unwrap_or(chip.health),
-                coverage: file.coverage.clone(),
-                include_override: false,
-                window: segment.window.map(|w| w.start..w.end),
-                exclusions: undersampled_note(chip.nominal_rate_hz, chip.observed_rate_hz)
-                    .into_iter()
-                    .collect(),
-                load_error,
-            });
+            let loaded = load_checked(&mut load, file);
+            inputs.push(recording_input(meta, segment, file, loaded));
         }
     }
     Ok(inputs)
+}
+
+/// The input for one recording. A recording that failed to load has no samples and carries the
+/// reason as its `load_error`.
+fn recording_input(
+    meta: &SessionMeta,
+    segment: &SegmentMeta,
+    file: &SegmentFile,
+    loaded: Result<RawSamples, SessionError>,
+) -> DatasetInput {
+    let chip = &meta.chips[file.chip as usize];
+    let (samples, load_error) = match loaded {
+        Ok(samples) => (samples, None),
+        Err(e) => (RawSamples::default(), Some(e.to_string())),
+    };
+    DatasetInput {
+        chip: chip.name.clone(),
+        point: segment.point as usize,
+        samples,
+        health: file.health.unwrap_or(chip.health),
+        coverage: file.coverage.clone(),
+        include_override: false,
+        window: segment.window.map(|w| w.start..w.end),
+        exclusions: undersampled_note(chip.nominal_rate_hz, chip.observed_rate_hz)
+            .into_iter()
+            .collect(),
+        load_error,
+    }
 }
 
 /// Sets `include_override` on every input of the chips named in `chips`, which makes `core`
@@ -251,99 +252,103 @@ where
     axes_map_params(meta)?;
     let mut out = Vec::with_capacity(meta.chips.len());
     for (index, chip) in meta.chips.iter().enumerate() {
-        let incomplete = |missing: String| ChipCapture::Incomplete {
-            chip: chip.name.clone(),
-            missing,
-        };
-        let mut files = Vec::with_capacity(AXES_MAP_DIRECTIONS.len());
-        let mut problem = None;
-        for (segment, label) in SEGMENT_LABELS.iter().enumerate() {
-            match meta.find_file(index as u32, segment) {
-                None => {
-                    problem = Some(format!("segment {label} has no recording"));
-                    break;
-                }
-                Some(file) => match &file.coverage {
-                    Coverage::Complete => files.push(file),
-                    Coverage::Incomplete { missing } => {
-                        problem = Some(missing.clone());
-                        break;
-                    }
-                },
-            }
-        }
-        if let Some(missing) = problem {
-            out.push(incomplete(missing));
-            continue;
-        }
-
-        let mut loaded = Vec::with_capacity(AXES_MAP_DIRECTIONS.len());
-        for (file, label) in files.iter().zip(SEGMENT_LABELS) {
-            let result = load(file).and_then(|samples| {
-                if samples.len() == file.sample_count as usize {
-                    Ok(samples)
-                } else {
-                    Err(SessionError::SampleCountMismatch {
-                        file: file.sample_file.clone(),
-                        expected: file.sample_count,
-                        found: samples.len(),
-                    })
-                }
-            });
-            match result {
-                Ok(samples) => loaded.push(samples),
-                Err(e) => {
-                    problem = Some(format!("segment {label}: {e}"));
-                    break;
-                }
-            }
-        }
-        if let Some(missing) = problem {
-            out.push(incomplete(missing));
-            continue;
-        }
-        let Ok(segments) = <[RawSamples; AXES_MAP_DIRECTIONS.len()]>::try_from(loaded) else {
-            unreachable!("three files were loaded");
-        };
-
-        let mut health = chip.health;
-        let mut health_notes: Vec<String> = Vec::new();
-        let notes = chip
-            .health_notes
-            .iter()
-            .chain(files.iter().flat_map(|f| &f.health_notes));
-        for note in notes {
-            if !health_notes.contains(note) {
-                health_notes.push(note.clone());
-            }
-        }
-        for file in &files {
-            if file.health == Some(Health::Degraded) {
-                health = Health::Degraded;
-            }
-        }
-        out.push(ChipCapture::Ready {
-            input: AxesMapInput {
-                chip: chip.name.clone(),
-                segments,
-                windows: std::array::from_fn(|segment| {
-                    meta.segments
-                        .get(segment)
-                        .and_then(|s| s.window)
-                        .map(|w| w.start..w.end)
-                }),
-                configured_map: chip.axes_map.clone(),
-                mounting: if chip.mounting.as_deref() == Some("bed") {
-                    Mounting::Bed
-                } else {
-                    Mounting::Toolhead
-                },
-            },
-            health,
-            health_notes,
-        });
+        out.push(chip_capture(meta, index, chip, &mut load));
     }
     Ok(out)
+}
+
+fn chip_capture<F>(meta: &SessionMeta, index: usize, chip: &ChipMeta, load: &mut F) -> ChipCapture
+where
+    F: FnMut(&SegmentFile) -> Result<RawSamples, SessionError>,
+{
+    let incomplete = |missing: String| ChipCapture::Incomplete {
+        chip: chip.name.clone(),
+        missing,
+    };
+    let files = match complete_files(meta, index) {
+        Ok(files) => files,
+        Err(missing) => return incomplete(missing),
+    };
+    let segments = match load_segments(&files, load) {
+        Ok(segments) => segments,
+        Err(missing) => return incomplete(missing),
+    };
+    let (health, health_notes) = merged_health(chip, &files);
+    ChipCapture::Ready {
+        input: AxesMapInput {
+            chip: chip.name.clone(),
+            segments,
+            windows: std::array::from_fn(|segment| {
+                meta.segments
+                    .get(segment)
+                    .and_then(|s| s.window)
+                    .map(|w| w.start..w.end)
+            }),
+            configured_map: chip.axes_map.clone(),
+            mounting: if chip.mounting.as_deref() == Some("bed") {
+                Mounting::Bed
+            } else {
+                Mounting::Toolhead
+            },
+        },
+        health,
+        health_notes,
+    }
+}
+
+/// The chip's file of each segment, or the first missing piece.
+fn complete_files(meta: &SessionMeta, chip: usize) -> Result<Vec<&SegmentFile>, String> {
+    let mut files = Vec::with_capacity(AXES_MAP_DIRECTIONS.len());
+    for (segment, label) in SEGMENT_LABELS.iter().enumerate() {
+        let Some(file) = meta.find_file(chip as u32, segment) else {
+            return Err(format!("segment {label} has no recording"));
+        };
+        match &file.coverage {
+            Coverage::Complete => files.push(file),
+            Coverage::Incomplete { missing } => return Err(missing.clone()),
+        }
+    }
+    Ok(files)
+}
+
+/// The recordings of the three files, or why one could not be read.
+fn load_segments<F>(
+    files: &[&SegmentFile],
+    load: &mut F,
+) -> Result<[RawSamples; AXES_MAP_DIRECTIONS.len()], String>
+where
+    F: FnMut(&SegmentFile) -> Result<RawSamples, SessionError>,
+{
+    let mut loaded = Vec::with_capacity(AXES_MAP_DIRECTIONS.len());
+    for (file, label) in files.iter().zip(SEGMENT_LABELS) {
+        let samples = load_checked(load, file).map_err(|e| format!("segment {label}: {e}"))?;
+        loaded.push(samples);
+    }
+    let Ok(segments) = <[RawSamples; AXES_MAP_DIRECTIONS.len()]>::try_from(loaded) else {
+        unreachable!("three files were loaded");
+    };
+    Ok(segments)
+}
+
+/// The worst health of the chip and its files, with their notes and no repeats.
+fn merged_health(chip: &ChipMeta, files: &[&SegmentFile]) -> (Health, Vec<String>) {
+    let mut health = chip.health;
+    let mut health_notes: Vec<String> = Vec::new();
+    let notes = chip
+        .health_notes
+        .iter()
+        .chain(files.iter().flat_map(|f| &f.health_notes));
+    for note in notes {
+        if !health_notes.contains(note) {
+            health_notes.push(note.clone());
+        }
+    }
+    for file in files {
+        if file.health == Some(Health::Degraded) {
+            health = Health::Degraded;
+        }
+    }
+    (health, health_notes)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -486,16 +491,34 @@ where
     F: FnMut(&SegmentFile) -> Result<RawSamples, SessionError>,
 {
     let (run, angles, _) = vibrations_setup(meta)?;
+    let cut = cut_steps(meta, chip, (run, &angles), &mut load)?;
+    let observed = meta
+        .chips
+        .iter()
+        .find(|c| c.name == chip)
+        .and_then(|c| c.observed_rate_hz);
+    let Some(rate) = observed.or_else(|| cut.first().map(|c| recorded_rate(&c.samples))) else {
+        return Ok(VibrationsInputs {
+            steps: Vec::new(),
+            analysed_up_to: None,
+        });
+    };
+    reduce_steps(cut, run, rate)
+}
+
+/// Each step window of the chip's files, cut from its samples, in segment order.
+fn cut_steps<'a, F>(
+    meta: &'a SessionMeta,
+    chip: &str,
+    (run, angles): (&VibrationsRun, &[f64]),
+    load: &mut F,
+) -> Result<Vec<CutStep<'a>>, SessionError>
+where
+    F: FnMut(&SegmentFile) -> Result<RawSamples, SessionError>,
+{
     let mut cut = Vec::new();
     for (index, segment) in meta.segments.iter().enumerate() {
-        let angle = if run.angular_step.is_some() {
-            segment
-                .axis
-                .degrees()
-                .ok_or_else(|| invalid("segments", "a segment is not at a bed angle"))?
-        } else if let Some(angle) = angles.get(index) {
-            *angle
-        } else {
+        let Some(angle) = segment_angle(run, angles, index, segment)? else {
             break;
         };
         let Some(file) = segment
@@ -505,7 +528,7 @@ where
         else {
             continue;
         };
-        let samples = load_checked(&mut load, file)?;
+        let samples = load_checked(load, file)?;
         for step in &segment.steps {
             let range = samples
                 .window(step.window.start..step.window.end)
@@ -519,52 +542,41 @@ where
             });
         }
     }
+    Ok(cut)
+}
 
-    let observed = meta
-        .chips
-        .iter()
-        .find(|c| c.name == chip)
-        .and_then(|c| c.observed_rate_hz);
-    let Some(rate) = observed.or_else(|| cut.first().map(|c| recorded_rate(&c.samples))) else {
-        return Ok(VibrationsInputs {
-            steps: Vec::new(),
-            analysed_up_to: None,
-        });
-    };
+/// The angle of a segment in degrees, or `None` once a run without an angular step has no
+/// planned angle left.
+fn segment_angle(
+    run: &VibrationsRun,
+    angles: &[f64],
+    index: usize,
+    segment: &SegmentMeta,
+) -> Result<Option<f64>, SessionError> {
+    if run.angular_step.is_some() {
+        let degrees = segment
+            .axis
+            .degrees()
+            .ok_or_else(|| invalid("segments", "a segment is not at a bed angle"))?;
+        return Ok(Some(degrees));
+    }
+    Ok(angles.get(index).copied())
+}
 
+/// Reduces each cut step to its constant-speed part, leaving out the speeds too short for a
+/// Welch window at `rate`.
+fn reduce_steps(
+    cut: Vec<CutStep<'_>>,
+    run: &VibrationsRun,
+    rate: f64,
+) -> Result<VibrationsInputs, SessionError> {
     let mut steps = Vec::with_capacity(cut.len());
     let mut left_out = false;
-    for CutStep {
-        angle,
-        speed,
-        stroke_mm,
-        file,
-        samples,
-    } in cut
-    {
-        let profile = run.move_profile_for(speed, stroke_mm);
-        let shortest = ((profile.cruise_s - ANCHOR_MARGIN_SECONDS) * rate) as usize;
-        if stretch_window(rate, shortest).is_none() {
-            left_out = true;
-            continue;
+    for step in cut {
+        match reduce_step(step, run, rate)? {
+            Some(input) => steps.push(input),
+            None => left_out = true,
         }
-        let named = |reason: String| {
-            invalid(
-                &file.sample_file,
-                format!("the step at {angle} degrees and {speed} mm/s: {reason}"),
-            )
-        };
-        let stretches =
-            constant_speed_stretches(&samples, &profile).map_err(|e| named(e.to_string()))?;
-        if stretches.is_empty() {
-            return Err(named("no constant-speed part found".to_owned()));
-        }
-        steps.push(StepInput {
-            angle,
-            speed,
-            samples,
-            stretches,
-        });
     }
     let analysed_up_to = left_out
         .then(|| steps.iter().map(|s| s.speed).reduce(f64::max))
@@ -573,6 +585,44 @@ where
         steps,
         analysed_up_to,
     })
+}
+
+/// The constant-speed part of one step, or `None` when the model of the run puts too little
+/// cruise in the move for a Welch window at `rate`.
+fn reduce_step(
+    step: CutStep<'_>,
+    run: &VibrationsRun,
+    rate: f64,
+) -> Result<Option<StepInput>, SessionError> {
+    let CutStep {
+        angle,
+        speed,
+        stroke_mm,
+        file,
+        samples,
+    } = step;
+    let profile = run.move_profile_for(speed, stroke_mm);
+    let shortest = ((profile.cruise_s - ANCHOR_MARGIN_SECONDS) * rate) as usize;
+    if stretch_window(rate, shortest).is_none() {
+        return Ok(None);
+    }
+    let named = |reason: String| {
+        invalid(
+            &file.sample_file,
+            format!("the step at {angle} degrees and {speed} mm/s: {reason}"),
+        )
+    };
+    let stretches =
+        constant_speed_stretches(&samples, &profile).map_err(|e| named(e.to_string()))?;
+    if stretches.is_empty() {
+        return Err(named("no constant-speed part found".to_owned()));
+    }
+    Ok(Some(StepInput {
+        angle,
+        speed,
+        samples,
+        stretches,
+    }))
 }
 
 /// Analyses every chip of a complete vibrations session and the worst case over the chips that
@@ -605,76 +655,138 @@ where
             "the vibrations session is incomplete and cannot be analysed",
         ));
     }
-    let speeds = expected_speeds(run);
-    let params = VibrationsParams {
-        max_freq,
-        kinematics,
+    let plan = AnalysisPlan {
+        meta,
+        angles,
+        speeds: expected_speeds(run),
+        stepped,
+        include_excluded,
+        params: VibrationsParams {
+            max_freq,
+            kinematics,
+        },
     };
 
     let mut per_chip = Vec::with_capacity(meta.chips.len());
-    let mut grids: Vec<(Grid, Vec<MeasuredCurve>)> = Vec::new();
-    // The chips of the worst case share one grid, so they share the speed it stops at.
-    let mut worst_cutoff = None;
-    let mut worst_above_range: f64 = 0.0;
+    let mut worst = WorstCase::default();
     for chip in &meta.chips {
-        // The decisions need only metadata, so the inputs are made without the samples.
-        let mut inputs = Vec::new();
-        let mut recorded_angles = Vec::new();
-        let mut missing_angles = Vec::new();
-        let mut unusable_angles = Vec::new();
-        for (segment, angle) in angles.iter().enumerate() {
-            let recording = meta.segments.get(segment).and_then(|s| {
-                dataset_inputs_for_chip(meta, s.axis, &chip.name, |_| Ok(RawSamples::default()))
+        per_chip.push(plan.analyse_chip(&chip.name, &mut load, &mut worst));
+    }
+    Ok(VibrationsAnalysis {
+        per_chip,
+        worst_case: worst.finish(&plan.params),
+        core_version: wobblescope_core::CORE_VERSION.to_owned(),
+    })
+}
+
+/// What a vibrations analysis needs besides the chip it looks at.
+struct AnalysisPlan<'a> {
+    meta: &'a SessionMeta,
+    angles: Vec<f64>,
+    speeds: Vec<f64>,
+    stepped: bool,
+    include_excluded: bool,
+    params: VibrationsParams,
+}
+
+/// The angle recordings of one chip, sorted by what they can contribute.
+#[derive(Default)]
+struct ChipRecordings {
+    inputs: Vec<DatasetInput>,
+    recorded_angles: Vec<f64>,
+    missing_angles: Vec<f64>,
+    unusable_angles: Vec<String>,
+}
+
+impl ChipRecordings {
+    fn complete(&self) -> bool {
+        self.missing_angles.is_empty() && self.unusable_angles.is_empty()
+    }
+}
+
+/// The grids of the chips that take part in the worst case. The chips share one grid, so they
+/// share the speed it stops at.
+#[derive(Default)]
+struct WorstCase {
+    grids: Vec<(Grid, Vec<MeasuredCurve>)>,
+    cutoff: Option<f64>,
+    above_range: f64,
+}
+
+impl WorstCase {
+    fn add(&mut self, profile: &VibrationsResult) {
+        if self.grids.is_empty() {
+            self.cutoff = profile.analysed_up_to;
+        }
+        self.above_range = self.above_range.max(profile.above_range_share);
+        self.grids.push((
+            Grid {
+                angles: profile.angles.clone(),
+                speeds: profile.speeds.clone(),
+                data: profile.grid.clone(),
+            },
+            profile.measured.clone(),
+        ));
+    }
+
+    fn finish(self, params: &VibrationsParams) -> Option<VibrationsResult> {
+        let grid_refs: Vec<(&Grid, &[MeasuredCurve])> = self
+            .grids
+            .iter()
+            .map(|(grid, measured)| (grid, measured.as_slice()))
+            .collect();
+        let mut worst = worst_case(&grid_refs, params);
+        if let Some(worst) = &mut worst {
+            worst.analysed_up_to = self.cutoff;
+            worst.above_range_share = self.above_range;
+        }
+        worst
+    }
+}
+
+impl AnalysisPlan<'_> {
+    /// The decisions need only metadata, so the inputs are made without the samples.
+    fn recordings(&self, chip: &str) -> ChipRecordings {
+        let mut rec = ChipRecordings::default();
+        for (segment, angle) in self.angles.iter().enumerate() {
+            let recording = self.meta.segments.get(segment).and_then(|s| {
+                dataset_inputs_for_chip(self.meta, s.axis, chip, |_| Ok(RawSamples::default()))
                     .ok()?
                     .into_iter()
                     .next()
                     .map(|input| (s, input))
             });
-            match recording {
-                Some((s, mut input)) => {
-                    if let Some(why) = stepped.then(|| incomplete_direction(s, &speeds)).flatten() {
-                        unusable_angles.push(format!("{angle} degrees: {why}"));
-                        continue;
-                    }
-                    input.include_override = include_excluded;
-                    inputs.push(input);
-                    recorded_angles.push(*angle);
-                }
-                None => missing_angles.push(*angle),
+            let Some((s, mut input)) = recording else {
+                rec.missing_angles.push(*angle);
+                continue;
+            };
+            if let Some(why) = self
+                .stepped
+                .then(|| incomplete_direction(s, &self.speeds))
+                .flatten()
+            {
+                rec.unusable_angles.push(format!("{angle} degrees: {why}"));
+                continue;
             }
+            input.include_override = self.include_excluded;
+            rec.inputs.push(input);
+            rec.recorded_angles.push(*angle);
         }
-        let (_, eligibility) = select_eligible(&inputs);
-        let decisions = eligibility.decisions;
+        rec
+    }
 
-        let mut reasons: Vec<String> = missing_angles
-            .iter()
-            .map(|angle| format!("no recording at {angle} degrees"))
-            .collect();
-        reasons.extend(unusable_angles.iter().cloned());
-        for (decision, angle) in decisions.iter().zip(&recorded_angles) {
-            if decision.decision == Decision::Excluded {
-                reasons.push(format!("{angle} degrees: {}", decision.reasons.join(", ")));
-            }
-        }
-        let mut excluded = (!reasons.is_empty()).then(|| reasons.join("; "));
+    fn analyse_chip<F>(&self, chip: &str, load: &mut F, worst: &mut WorstCase) -> ChipVibrations
+    where
+        F: FnMut(&SegmentFile) -> Result<RawSamples, SessionError>,
+    {
+        let rec = self.recordings(chip);
+        let (_, eligibility) = select_eligible(&rec.inputs);
+        let decisions = eligibility.decisions;
+        let mut excluded = exclusion_reasons(&rec, &decisions);
 
         let (mut result, mut failure) = (None, None);
-        if missing_angles.is_empty() && unusable_angles.is_empty() {
-            let analysed = vibrations_inputs(meta, &chip.name, &mut load)
-                .map_err(|e| e.to_string())
-                .and_then(|inputs| {
-                    if inputs.steps.is_empty() {
-                        return Err(
-                            "no step has a constant-speed part long enough for a Welch window"
-                                .to_owned(),
-                        );
-                    }
-                    let mut profile =
-                        analyze_chip(&inputs.steps, &params).map_err(|e| e.to_string())?;
-                    profile.analysed_up_to = inputs.analysed_up_to;
-                    Ok(profile)
-                });
-            match analysed {
+        if rec.complete() {
+            match self.profile(chip, load) {
                 Ok(profile) => result = Some(profile),
                 Err(reason) => failure = Some(reason),
             }
@@ -683,39 +795,46 @@ where
             excluded = Some(format!("left out of All chips: {reason}"));
         }
         if let (Some(profile), None) = (&result, &excluded) {
-            if grids.is_empty() {
-                worst_cutoff = profile.analysed_up_to;
-            }
-            worst_above_range = worst_above_range.max(profile.above_range_share);
-            grids.push((
-                Grid {
-                    angles: profile.angles.clone(),
-                    speeds: profile.speeds.clone(),
-                    data: profile.grid.clone(),
-                },
-                profile.measured.clone(),
-            ));
+            worst.add(profile);
         }
-        per_chip.push(ChipVibrations {
-            chip: chip.name.clone(),
+        ChipVibrations {
+            chip: chip.to_owned(),
             decisions,
             excluded,
             result,
             failure,
-        });
+        }
     }
-    let grid_refs: Vec<(&Grid, &[MeasuredCurve])> = grids
+
+    fn profile<F>(&self, chip: &str, load: &mut F) -> Result<VibrationsResult, String>
+    where
+        F: FnMut(&SegmentFile) -> Result<RawSamples, SessionError>,
+    {
+        let inputs = vibrations_inputs(self.meta, chip, load).map_err(|e| e.to_string())?;
+        if inputs.steps.is_empty() {
+            return Err(
+                "no step has a constant-speed part long enough for a Welch window".to_owned(),
+            );
+        }
+        let mut profile = analyze_chip(&inputs.steps, &self.params).map_err(|e| e.to_string())?;
+        profile.analysed_up_to = inputs.analysed_up_to;
+        Ok(profile)
+    }
+}
+
+/// Why the chip is left out of the worst case, or `None` when every angle is recorded and
+/// eligible.
+fn exclusion_reasons(rec: &ChipRecordings, decisions: &[DatasetDecision]) -> Option<String> {
+    let mut reasons: Vec<String> = rec
+        .missing_angles
         .iter()
-        .map(|(grid, measured)| (grid, measured.as_slice()))
+        .map(|angle| format!("no recording at {angle} degrees"))
         .collect();
-    let mut worst = worst_case(&grid_refs, &params);
-    if let Some(worst) = &mut worst {
-        worst.analysed_up_to = worst_cutoff;
-        worst.above_range_share = worst_above_range;
+    reasons.extend(rec.unusable_angles.iter().cloned());
+    for (decision, angle) in decisions.iter().zip(&rec.recorded_angles) {
+        if decision.decision == Decision::Excluded {
+            reasons.push(format!("{angle} degrees: {}", decision.reasons.join(", ")));
+        }
     }
-    Ok(VibrationsAnalysis {
-        per_chip,
-        worst_case: worst,
-        core_version: wobblescope_core::CORE_VERSION.to_owned(),
-    })
+    (!reasons.is_empty()).then(|| reasons.join("; "))
 }
