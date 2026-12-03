@@ -405,7 +405,24 @@ fn judge(i: &Inner, samples: &RawSamples, start: f64, end: f64) -> ChipSegmentRe
         notes.extend(problems);
     }
 
-    let coverage = match (samples.t.first(), samples.t.last()) {
+    let coverage = sample_coverage(samples, start, end);
+    if i.capped {
+        degraded = true;
+        notes.push("the segment hit the sample limit and the rest was dropped".to_owned());
+    }
+    let health = Health::judged(degraded);
+    ChipSegmentReport {
+        coverage,
+        degraded,
+        health,
+        notes,
+        observed_rate_hz: rate,
+        capped: i.capped,
+    }
+}
+
+fn sample_coverage(samples: &RawSamples, start: f64, end: f64) -> Coverage {
+    match (samples.t.first(), samples.t.last()) {
         (Some(&first), Some(&last)) => {
             let mut missing = Vec::new();
             if first > start {
@@ -432,18 +449,5 @@ fn judge(i: &Inner, samples: &RawSamples, start: f64, end: f64) -> ChipSegmentRe
         _ => Coverage::Incomplete {
             missing: "no samples in the segment; no data after the window end".to_owned(),
         },
-    };
-    if i.capped {
-        degraded = true;
-        notes.push("the segment hit the sample limit and the rest was dropped".to_owned());
-    }
-    let health = Health::judged(degraded);
-    ChipSegmentReport {
-        coverage,
-        degraded,
-        health,
-        notes,
-        observed_rate_hz: rate,
-        capped: i.capped,
     }
 }
