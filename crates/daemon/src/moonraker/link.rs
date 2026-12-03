@@ -86,38 +86,11 @@ impl Link {
 
     async fn serve(&mut self, backoff: &mut Duration) -> Result<std::convert::Infallible, Failure> {
         let t = self.timings;
-        let (rpc, mut notes) = Rpc::connect(&self.ws_url, t.connect, &self.tls)
-            .await
-            .map_err(|e| {
-                Failure::Unreachable(format!(
-                    "cannot connect to Moonraker at {}: {e}",
-                    self.base_url
-                ))
-            })?;
-
+        let (rpc, mut notes) = self.connect().await?;
         let info = self.identify(&rpc).await?;
 
         *backoff = t.backoff_start;
-        let version = info
-            .get("moonraker_version")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
-        self.publish_connected(version);
-        // A refusal seen on an earlier connection says nothing about this one.
-        while self.refused.try_recv().is_ok() {}
-        self.publisher.set_control(Some(rpc.clone()));
-
-        self.report_root(&rpc).await?;
-
-        let mut tracker = Tracker {
-            state: KlippyState::Unknown,
-            message: None,
-            chips_current: false,
-            changes: 0,
-        };
-        let state = klippy_state(&info);
-        let message = self.state_message(&rpc, state).await?;
-        let mut reread = self.apply(&mut tracker, state, Some(message));
+        let (mut tracker, mut reread) = self.open_tracking(&rpc, &info).await?;
         let mut next_poll = Instant::now() + poll_interval(&t, tracker.state);
         loop {
             while reread {
@@ -133,19 +106,67 @@ impl Link {
                     reread = self.on_notification(&mut tracker, &note, &mut next_poll);
                 }
                 () = tokio::time::sleep_until(next_poll) => {
-                    let info = self.call(&rpc, "server.info", None, t.request).await?;
-                    let state = klippy_state(&info);
-                    let message = self.state_message(&rpc, state).await?;
-                    reread = self.apply(&mut tracker, state, Some(message));
-                    if tracker.state == KlippyState::Ready && !tracker.chips_current {
-                        reread = true;
-                    }
-                    next_poll = Instant::now() + poll_interval(&t, tracker.state);
+                    reread = self.poll_state(&rpc, &mut tracker, &mut next_poll).await?;
                 }
                 Some(()) = self.refused.recv() => return Err(Failure::Unauthorized),
                 () = self.publisher.status.closed() => return Err(Failure::Stop),
             }
         }
+    }
+
+    /// Publishes the new connection and Klipper's first state.
+    async fn open_tracking(&mut self, rpc: &Rpc, info: &Value) -> Result<(Tracker, bool), Failure> {
+        let version = info
+            .get("moonraker_version")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        self.publish_connected(version);
+        // A refusal seen on an earlier connection says nothing about this one.
+        while self.refused.try_recv().is_ok() {}
+        self.publisher.set_control(Some(rpc.clone()));
+
+        self.report_root(rpc).await?;
+
+        let mut tracker = Tracker {
+            state: KlippyState::Unknown,
+            message: None,
+            chips_current: false,
+            changes: 0,
+        };
+        let state = klippy_state(info);
+        let message = self.state_message(rpc, state).await?;
+        let reread = self.apply(&mut tracker, state, Some(message));
+        Ok((tracker, reread))
+    }
+
+    async fn connect(&self) -> Result<(Rpc, mpsc::UnboundedReceiver<Notification>), Failure> {
+        Rpc::connect(&self.ws_url, self.timings.connect, &self.tls)
+            .await
+            .map_err(|e| {
+                Failure::Unreachable(format!(
+                    "cannot connect to Moonraker at {}: {e}",
+                    self.base_url
+                ))
+            })
+    }
+
+    /// Asks for Klipper's state when the poll is due. Returns whether the chips must be read.
+    async fn poll_state(
+        &self,
+        rpc: &Rpc,
+        tracker: &mut Tracker,
+        next_poll: &mut Instant,
+    ) -> Result<bool, Failure> {
+        let t = self.timings;
+        let info = self.call(rpc, "server.info", None, t.request).await?;
+        let state = klippy_state(&info);
+        let message = self.state_message(rpc, state).await?;
+        let mut reread = self.apply(tracker, state, Some(message));
+        if tracker.state == KlippyState::Ready && !tracker.chips_current {
+            reread = true;
+        }
+        *next_poll = Instant::now() + poll_interval(&t, tracker.state);
+        Ok(reread)
     }
 
     async fn identify(&self, rpc: &Rpc) -> Result<Value, Failure> {
@@ -226,6 +247,37 @@ impl Link {
         became_ready
     }
 
+    /// Waits for the configfile answer while applying notifications.
+    async fn query_configfile(
+        &self,
+        rpc: &Rpc,
+        notes: &mut mpsc::UnboundedReceiver<Notification>,
+        tracker: &mut Tracker,
+        next_poll: &mut Instant,
+    ) -> Result<Result<Value, RpcError>, Failure> {
+        // The settings ride along so that the WebUI never has to ask Klipper for them while
+        // a print runs.
+        let query = json!({"objects": {"configfile": ["config", "settings"]}});
+        let call = rpc.call(
+            "printer.objects.query",
+            Some(query),
+            self.timings.configfile,
+        );
+        tokio::pin!(call);
+        loop {
+            tokio::select! {
+                answer = &mut call => return Ok(answer),
+                note = notes.recv() => {
+                    let Some(note) = note else {
+                        return Err(self.lost(&RpcError::Closed));
+                    };
+                    self.on_notification(tracker, &note, next_poll);
+                }
+                () = self.publisher.status.closed() => return Err(Failure::Stop),
+            }
+        }
+    }
+
     /// Reads the chip list while still applying notifications, so a shutdown during a slow read
     /// shows at once. A slow or failing query marks the list not current and keeps the
     /// connection; a broken connection fails. The list counts as current only when Klipper's
@@ -242,25 +294,9 @@ impl Link {
         // The settings ride along so that the WebUI never has to ask Klipper for them while
         // a print runs.
         let epoch = rpc.config_epoch();
-        let query = json!({"objects": {"configfile": ["config", "settings"]}});
-        let call = rpc.call(
-            "printer.objects.query",
-            Some(query),
-            self.timings.configfile,
-        );
-        tokio::pin!(call);
-        let answer = loop {
-            tokio::select! {
-                answer = &mut call => break answer,
-                note = notes.recv() => {
-                    let Some(note) = note else {
-                        return Err(self.lost(&RpcError::Closed));
-                    };
-                    self.on_notification(tracker, &note, next_poll);
-                }
-                () = self.publisher.status.closed() => return Err(Failure::Stop),
-            }
-        };
+        let answer = self
+            .query_configfile(rpc, notes, tracker, next_poll)
+            .await?;
         let list = match answer {
             Ok(result) => {
                 if let Some(settings) = result.pointer("/status/configfile/settings") {
