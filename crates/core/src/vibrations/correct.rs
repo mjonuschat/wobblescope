@@ -36,6 +36,28 @@ fn no_energy() -> CoreError {
     CoreError::InvalidParameter(NO_ENERGY.into())
 }
 
+fn check_measured(measured: &Measured, reference: &Measured) -> Result<(), CoreError> {
+    if measured.speeds.len() < 2 || measured.speeds.len() != measured.energy.len() {
+        return Err(CoreError::InvalidParameter(format!(
+            "the energy at {} degrees needs two or more speeds with an energy each",
+            measured.angle
+        )));
+    }
+    if measured.speeds != reference.speeds {
+        return Err(CoreError::InvalidParameter(format!(
+            "the angle {} degrees was not recorded at the speeds of the motor angles",
+            measured.angle
+        )));
+    }
+    if !measured.angle.is_finite()
+        || measured.speeds.iter().any(|v| !v.is_finite())
+        || measured.energy.iter().any(|v| !v.is_finite())
+    {
+        return Err(no_energy());
+    }
+    Ok(())
+}
+
 fn correction_anchors<'a>(
     extras: &'a [Measured],
     motor: &'a [Measured],
@@ -52,24 +74,7 @@ fn correction_anchors<'a>(
     }
     let mut anchors: Vec<(f64, &Measured)> = Vec::new();
     for measured in motor.iter().chain(extras) {
-        if measured.speeds.len() < 2 || measured.speeds.len() != measured.energy.len() {
-            return Err(CoreError::InvalidParameter(format!(
-                "the energy at {} degrees needs two or more speeds with an energy each",
-                measured.angle
-            )));
-        }
-        if measured.speeds != reference.speeds {
-            return Err(CoreError::InvalidParameter(format!(
-                "the angle {} degrees was not recorded at the speeds of the motor angles",
-                measured.angle
-            )));
-        }
-        if !measured.angle.is_finite()
-            || measured.speeds.iter().any(|v| !v.is_finite())
-            || measured.energy.iter().any(|v| !v.is_finite())
-        {
-            return Err(no_energy());
-        }
+        check_measured(measured, reference)?;
         let angle = measured.angle.rem_euclid(PERIOD_DEGREES);
         if !anchors.iter().any(|(a, _)| *a == angle) {
             anchors.push((angle, measured));

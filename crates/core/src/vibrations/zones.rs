@@ -208,23 +208,22 @@ fn split_one_zone(
     let mut current_start = zone.start;
     for peak in peaks {
         let before_peak_end = current_start.max(peak.saturating_sub(deletion_range));
-        if current_start < before_peak_end
-            && (reference || before_peak_end - current_start >= MIN_ZONE_WIDTH)
-        {
-            filtered.push(Zone {
-                start: current_start,
-                end: before_peak_end,
-                energy: zone.energy,
-            });
-        }
+        push_piece(
+            filtered,
+            current_start,
+            before_peak_end,
+            zone.energy,
+            reference,
+        );
         current_start = peak + deletion_range + 1;
     }
-    if current_start < zone.end && (reference || zone.end - current_start >= MIN_ZONE_WIDTH) {
-        filtered.push(Zone {
-            start: current_start,
-            end: zone.end,
-            energy: zone.energy,
-        });
+    push_piece(filtered, current_start, zone.end, zone.energy, reference);
+}
+
+/// Keeps the stretch `start..end` of a zone, unless it is empty or, off the reference, narrow.
+fn push_piece(filtered: &mut Vec<Zone>, start: usize, end: usize, energy: f64, reference: bool) {
+    if start < end && (reference || end - start >= MIN_ZONE_WIDTH) {
+        filtered.push(Zone { start, end, energy });
     }
 }
 

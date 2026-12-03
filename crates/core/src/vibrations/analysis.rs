@@ -152,17 +152,8 @@ pub(crate) fn derive(grid: &Grid, kinematics: Kinematics, reference: bool) -> Vi
     };
 
     let (peaks, peak_speeds, good_speeds) = speed_features(grid, &curves.metric, reference);
-    let good_angles = if reference {
-        low_energy_zones_as_reference(&angle_energy, GOOD_ANGLES_THRESHOLD)
-    } else {
-        low_energy_zones_circular(&angle_energy, GOOD_ANGLES_THRESHOLD)
-    };
-    let symmetry_value = if reference {
-        symmetry_as_reference(grid, main)
-    } else {
-        symmetry(grid, main)
-    };
-    let symmetry = Some(symmetry_value).filter(|s| !s.is_nan());
+    let good_angles = good_angle_zones(&angle_energy, reference);
+    let symmetry = grid_symmetry(grid, main, reference);
 
     VibrationsResult {
         steps: Vec::new(),
@@ -185,6 +176,23 @@ pub(crate) fn derive(grid: &Grid, kinematics: Kinematics, reference: bool) -> Vi
         above_range_share: 0.0,
         core_version: CORE_VERSION.to_string(),
     }
+}
+
+fn good_angle_zones(angle_energy: &[f64], reference: bool) -> Vec<Zone> {
+    if reference {
+        low_energy_zones_as_reference(angle_energy, GOOD_ANGLES_THRESHOLD)
+    } else {
+        low_energy_zones_circular(angle_energy, GOOD_ANGLES_THRESHOLD)
+    }
+}
+
+fn grid_symmetry(grid: &Grid, main: [f64; 2], reference: bool) -> Option<f64> {
+    let value = if reference {
+        symmetry_as_reference(grid, main)
+    } else {
+        symmetry(grid, main)
+    };
+    Some(value).filter(|s| !s.is_nan())
 }
 
 fn speed_features(

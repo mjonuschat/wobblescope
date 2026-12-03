@@ -106,13 +106,7 @@ fn validate_direction_quality(
         messages.push("Chip looks mirrored: check the wiring and mounting.".to_owned());
     }
 
-    let counted: Vec<f64> = confidences
-        .iter()
-        .enumerate()
-        .filter(|(axis, _)| Some(*axis) != checks.unmeasured)
-        .map(|(_, c)| *c)
-        .collect();
-    let mean_confidence = counted.iter().sum::<f64>() / counted.len() as f64;
+    let mean_confidence = mean_measured_confidence(confidences, checks.unmeasured);
     if mean_confidence < MIN_CONFIDENCE {
         warn(status);
         messages.push(format!(
@@ -131,6 +125,16 @@ fn validate_direction_quality(
             "High angle error detected ({max_angle:.1} degrees)"
         ));
     }
+}
+
+fn mean_measured_confidence(confidences: [f64; 3], unmeasured: Option<usize>) -> f64 {
+    let counted: Vec<f64> = confidences
+        .iter()
+        .enumerate()
+        .filter(|(axis, _)| Some(*axis) != unmeasured)
+        .map(|(_, c)| *c)
+        .collect();
+    counted.iter().sum::<f64>() / counted.len() as f64
 }
 
 fn warn(status: &mut QualityStatus) {
