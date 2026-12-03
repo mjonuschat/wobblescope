@@ -252,7 +252,13 @@ pub fn with_trusted_proxies(text: &str) -> Result<Option<String>, String> {
         .chain(missing.iter().map(String::as_str))
         .map(quote)
         .collect();
-    let array = format!("[{}]", all.join(", "));
+    rewrite_proxy_list(text, &all).map(Some)
+}
+
+/// The text with the `trusted_proxies` list replaced by `entries`, checked to still parse
+/// with as many entries.
+fn rewrite_proxy_list(text: &str, entries: &[String]) -> Result<String, String> {
+    let array = format!("[{}]", entries.join(", "));
     let (start, end) =
         array_span(text).ok_or("cannot find the trusted_proxies list in the file")?;
     let out = format!("{}{array}{}", &text[..start], &text[end..]);
@@ -263,11 +269,11 @@ pub fn with_trusted_proxies(text: &str) -> Result<Option<String>, String> {
         .get("trusted_proxies")
         .and_then(toml::Value::as_array)
         .map(Vec::len)
-        != Some(all.len())
+        != Some(entries.len())
     {
         return Err("cannot rewrite the trusted_proxies list safely".into());
     }
-    Ok(Some(out))
+    Ok(out)
 }
 
 fn add_trusted_proxies(text: &str) -> String {

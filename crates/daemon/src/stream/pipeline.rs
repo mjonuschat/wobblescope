@@ -164,6 +164,27 @@ impl ChipPipeline {
         self.last_t = Some(last);
     }
 
+    /// The decimator for `rate` with the rates it settles on, or why there is none.
+    fn make_decimator(&self, rate: Option<f64>) -> Result<(f64, f64, f64, Decimator), String> {
+        let rate = rate.ok_or_else(|| "the chip's timestamps are not usable".to_owned())?;
+        let (max_hz, updates) =
+            clamp_request(self.max_hz, self.updates_per_second, rate, &self.limits);
+        Decimator::new(rate, max_hz)
+            .map(|decimator| (rate, max_hz, updates, decimator))
+            .map_err(|e| e.to_string())
+    }
+
+    /// Runs the batches held while measuring through the new filter.
+    fn replay(&mut self, held: Vec<RawSamples>, now: Instant, out: &mut Vec<Output>) {
+        let last = self.last_t.take();
+        for samples in held {
+            self.gap_check(&samples, now, out);
+            self.filter(&samples, now, out);
+            self.last_t = samples.t.last().copied();
+        }
+        self.last_t = self.last_t.or(last);
+    }
+
     /// Builds the filter for `rate` and runs the batches held while measuring through it.
     fn build(
         &mut self,
@@ -172,14 +193,7 @@ impl ChipPipeline {
         now: Instant,
         out: &mut Vec<Output>,
     ) {
-        let built = rate.ok_or_else(|| "the chip's timestamps are not usable".to_owned());
-        let built = built.and_then(|rate| {
-            let (max_hz, updates) =
-                clamp_request(self.max_hz, self.updates_per_second, rate, &self.limits);
-            Decimator::new(rate, max_hz)
-                .map(|decimator| (rate, max_hz, updates, decimator))
-                .map_err(|e| e.to_string())
-        });
+        let built = self.make_decimator(rate);
         match built {
             Ok((rate, max_hz, updates, decimator)) => {
                 self.flush_frame(now, out);
@@ -198,13 +212,7 @@ impl ChipPipeline {
                     decimator,
                     input_rate_hz: rate,
                 };
-                let last = self.last_t.take();
-                for samples in held {
-                    self.gap_check(&samples, now, out);
-                    self.filter(&samples, now, out);
-                    self.last_t = samples.t.last().copied();
-                }
-                self.last_t = self.last_t.or(last);
+                self.replay(held, now, out);
             }
             Err(reason) => {
                 self.state = State::Failed;
