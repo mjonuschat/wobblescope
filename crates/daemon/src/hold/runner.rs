@@ -637,6 +637,52 @@ impl Hold {
             live.point = here;
             return Ok(());
         }
+        self.travel_segments(here, commands, live, events, start)
+            .await?;
+        self.settle(commands, live, events, start).await?;
+        let mut got = position(&self.control, self.timings.timeouts.query)
+            .await
+            .map_err(read)?;
+        if !near(got) {
+            let target = [
+                plan.point[0] - (got[0] - plan.point[0]),
+                plan.point[1] - (got[1] - plan.point[1]),
+                plan.point[2] - (got[2] - plan.point[2]),
+            ];
+            let [x, y, z] = target;
+            self.send_checked(
+                format!("G90\nG1 X{x:.4} Y{y:.4} Z{z:.4} F{:.0}", plan.speed * 60.0),
+                commands,
+                live,
+                events,
+            )
+            .await?;
+            self.settle(commands, live, events, start).await?;
+            got = position(&self.control, self.timings.timeouts.query)
+                .await
+                .map_err(read)?;
+            if !near(got) {
+                return Err(EndReason::Failed {
+                    message: format!(
+                        "the toolhead could not reach the start point {:?}; it is at {got:?}",
+                        plan.point
+                    ),
+                });
+            }
+        }
+        live.point = got;
+        Ok(())
+    }
+
+    async fn travel_segments(
+        &self,
+        here: [f64; 3],
+        commands: &mut UnboundedReceiver<Command>,
+        live: &mut Live,
+        events: &UnboundedSender<HoldEvent>,
+        start: Instant,
+    ) -> Result<(), EndReason> {
+        let plan = &self.plan;
         let mut pacer = Pacer::new(TRAVEL_BUFFER);
         let mut last = here;
         for target in segments(here, plan.point, plan.speed, self.timings.piece_seconds) {
@@ -675,38 +721,6 @@ impl Hold {
             .await?;
             last = target;
         }
-        self.settle(commands, live, events, start).await?;
-        let mut got = position(&self.control, self.timings.timeouts.query)
-            .await
-            .map_err(read)?;
-        if !near(got) {
-            let target = [
-                plan.point[0] - (got[0] - plan.point[0]),
-                plan.point[1] - (got[1] - plan.point[1]),
-                plan.point[2] - (got[2] - plan.point[2]),
-            ];
-            let [x, y, z] = target;
-            self.send_checked(
-                format!("G90\nG1 X{x:.4} Y{y:.4} Z{z:.4} F{:.0}", plan.speed * 60.0),
-                commands,
-                live,
-                events,
-            )
-            .await?;
-            self.settle(commands, live, events, start).await?;
-            got = position(&self.control, self.timings.timeouts.query)
-                .await
-                .map_err(read)?;
-            if !near(got) {
-                return Err(EndReason::Failed {
-                    message: format!(
-                        "the toolhead could not reach the start point {:?}; it is at {got:?}",
-                        plan.point
-                    ),
-                });
-            }
-        }
-        live.point = got;
         Ok(())
     }
 
