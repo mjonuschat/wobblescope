@@ -37,6 +37,46 @@ enum Tok {
     Close,
 }
 
+/// Reads one word from `i`, removing its quotes and escapes. Ends at white space, `;`, `{` or `}`.
+fn read_word(bytes: &[u8], i: &mut usize) -> Result<String, String> {
+    let mut word = Vec::new();
+    while *i < bytes.len() {
+        let c = bytes[*i];
+        if matches!(c, b' ' | b'\t' | b'\r' | b'\n' | b';' | b'{' | b'}') {
+            break;
+        }
+        if c == b'"' || c == b'\'' {
+            *i += 1;
+            read_quoted(bytes, i, c, &mut word)?;
+        } else {
+            word.push(c);
+            *i += 1;
+        }
+    }
+    Ok(String::from_utf8_lossy(&word).into_owned())
+}
+
+/// Reads up to the closing `quote`, with `i` just past the opening one.
+fn read_quoted(bytes: &[u8], i: &mut usize, quote: u8, word: &mut Vec<u8>) -> Result<(), String> {
+    loop {
+        match bytes.get(*i) {
+            None => return Err("a quoted string is not closed".to_owned()),
+            Some(b'\\') if *i + 1 < bytes.len() => {
+                word.push(bytes[*i + 1]);
+                *i += 2;
+            }
+            Some(&q) if q == quote => {
+                *i += 1;
+                return Ok(());
+            }
+            Some(&other) => {
+                word.push(other);
+                *i += 1;
+            }
+        }
+    }
+}
+
 fn tokenize(text: &str) -> Result<Vec<(Tok, usize)>, String> {
     let bytes = text.as_bytes();
     let mut tokens = Vec::new();
@@ -64,44 +104,72 @@ fn tokenize(text: &str) -> Result<Vec<(Tok, usize)>, String> {
             }
             _ => {
                 let start = i;
-                let mut word = Vec::new();
-                while i < bytes.len() {
-                    let c = bytes[i];
-                    if matches!(c, b' ' | b'\t' | b'\r' | b'\n' | b';' | b'{' | b'}') {
-                        break;
-                    }
-                    if c == b'"' || c == b'\'' {
-                        i += 1;
-                        loop {
-                            match bytes.get(i) {
-                                None => return Err("a quoted string is not closed".to_owned()),
-                                Some(b'\\') if i + 1 < bytes.len() => {
-                                    word.push(bytes[i + 1]);
-                                    i += 2;
-                                }
-                                Some(&q) if q == c => {
-                                    i += 1;
-                                    break;
-                                }
-                                Some(&other) => {
-                                    word.push(other);
-                                    i += 1;
-                                }
-                            }
-                        }
-                    } else {
-                        word.push(c);
-                        i += 1;
-                    }
-                }
-                tokens.push((
-                    Tok::Word(String::from_utf8_lossy(&word).into_owned()),
-                    start,
-                ));
+                let word = read_word(bytes, &mut i)?;
+                tokens.push((Tok::Word(word), start));
             }
         }
     }
     Ok(tokens)
+}
+
+/// Parses the arguments and the optional block of the directive `name`, whose name token has
+/// been read.
+fn parse_directive(
+    tokens: &[(Tok, usize)],
+    at: &mut usize,
+    name: &str,
+    start: usize,
+) -> Result<Node, String> {
+    let mut args = Vec::new();
+    loop {
+        match tokens.get(*at) {
+            None | Some((Tok::Close, _)) => {
+                return Err(format!("the directive {name} is not finished"));
+            }
+            Some((Tok::Word(arg), _)) => {
+                args.push(arg.clone());
+                *at += 1;
+            }
+            Some((Tok::Semi, _)) => {
+                *at += 1;
+                return Ok(Node {
+                    name: name.to_owned(),
+                    args,
+                    start,
+                    body: None,
+                });
+            }
+            Some((Tok::Open, open)) => {
+                let body = parse_block(tokens, at, name, *open)?;
+                return Ok(Node {
+                    name: name.to_owned(),
+                    args,
+                    start,
+                    body: Some(body),
+                });
+            }
+        }
+    }
+}
+
+/// Parses the children of the block of `name`, opened at byte `open`, through its closing brace.
+fn parse_block(
+    tokens: &[(Tok, usize)],
+    at: &mut usize,
+    name: &str,
+    open: usize,
+) -> Result<Body, String> {
+    *at += 1;
+    let children = parse_nodes(tokens, at, true)?;
+    let Some((Tok::Close, close)) = tokens.get(*at) else {
+        return Err(format!("the block {name} is not closed"));
+    };
+    *at += 1;
+    Ok(Body {
+        open,
+        close: *close,
+        children,
+    })
 }
 
 fn parse_nodes(tokens: &[(Tok, usize)], at: &mut usize, nested: bool) -> Result<Vec<Node>, String> {
@@ -119,51 +187,8 @@ fn parse_nodes(tokens: &[(Tok, usize)], at: &mut usize, nested: bool) -> Result<
             Tok::Open => return Err("a { has no directive name".to_owned()),
             Tok::Word(name) => {
                 let start = tokens[*at].1;
-                let mut args = Vec::new();
                 *at += 1;
-                loop {
-                    match tokens.get(*at) {
-                        None => return Err(format!("the directive {name} is not finished")),
-                        Some((Tok::Word(arg), _)) => {
-                            args.push(arg.clone());
-                            *at += 1;
-                        }
-                        Some((Tok::Semi, _)) => {
-                            *at += 1;
-                            nodes.push(Node {
-                                name: name.clone(),
-                                args,
-                                start,
-                                body: None,
-                            });
-                            break;
-                        }
-                        Some((Tok::Open, open)) => {
-                            let open = *open;
-                            *at += 1;
-                            let children = parse_nodes(tokens, at, true)?;
-                            let Some((Tok::Close, close)) = tokens.get(*at) else {
-                                return Err(format!("the block {name} is not closed"));
-                            };
-                            let close = *close;
-                            *at += 1;
-                            nodes.push(Node {
-                                name: name.clone(),
-                                args,
-                                start,
-                                body: Some(Body {
-                                    open,
-                                    close,
-                                    children,
-                                }),
-                            });
-                            break;
-                        }
-                        Some((Tok::Close, _)) => {
-                            return Err(format!("the directive {name} is not finished"));
-                        }
-                    }
-                }
+                nodes.push(parse_directive(tokens, at, name, start)?);
             }
         }
     }
