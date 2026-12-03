@@ -154,6 +154,14 @@ pub fn plan_vibrations(
         skipped_speeds,
     };
     let segment_seconds = estimated_angle_seconds(&plan);
+    check_sample_limit(segment_seconds, chip_rates)?;
+    Ok(build_vibrations_plan(request, plan, segment_seconds))
+}
+
+fn check_sample_limit(
+    segment_seconds: f64,
+    chip_rates: &[Option<f64>],
+) -> Result<(), RequestError> {
     let rate = chip_rates
         .iter()
         .map(|rate| rate.unwrap_or(UNKNOWN_RATE_HZ))
@@ -168,7 +176,7 @@ pub fn plan_vibrations(
             ),
         );
     }
-    Ok(build_vibrations_plan(request, plan, segment_seconds))
+    Ok(())
 }
 
 fn build_vibrations_plan(
@@ -223,19 +231,7 @@ fn vibrations_run(
         return refuse("z_height", "must be a number");
     }
     let (min_speed, max_speed) = vibration_speed_range(request)?;
-    let speed_increment = setting(
-        "speed_increment",
-        request.speed_increment,
-        DEFAULT_SPEED_INCREMENT,
-        MIN_SPEED_INCREMENT,
-    )?;
-    let accel = setting("accel", request.accel, DEFAULT_ACCEL, MIN_ACCEL)?;
-    let travel_speed = setting(
-        "travel_speed",
-        request.travel_speed,
-        DEFAULT_TRAVEL_SPEED,
-        MIN_TRAVEL_SPEED,
-    )?;
+    let (speed_increment, accel, travel_speed) = vibration_motion_settings(request)?;
     // Shake&Tune checks size / (max_speed / 60) < 0.25, which is 60 times too lax. This
     // checks size / max_speed >= 0.25 and refuses otherwise.
     if size / max_speed < 0.25 {
@@ -266,6 +262,23 @@ fn vibrations_run(
         angular_step: request.angular_step,
     };
     Ok(run)
+}
+
+fn vibration_motion_settings(request: &VibrationsRequest) -> Result<(f64, f64, f64), RequestError> {
+    let speed_increment = setting(
+        "speed_increment",
+        request.speed_increment,
+        DEFAULT_SPEED_INCREMENT,
+        MIN_SPEED_INCREMENT,
+    )?;
+    let accel = setting("accel", request.accel, DEFAULT_ACCEL, MIN_ACCEL)?;
+    let travel_speed = setting(
+        "travel_speed",
+        request.travel_speed,
+        DEFAULT_TRAVEL_SPEED,
+        MIN_TRAVEL_SPEED,
+    )?;
+    Ok((speed_increment, accel, travel_speed))
 }
 
 fn check_vibrations_prerequisites(
