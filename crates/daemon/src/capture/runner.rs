@@ -305,6 +305,17 @@ impl Progress {
     }
 }
 
+fn live_chips(chips: &[OpenChip]) -> Vec<ChipLive> {
+    chips
+        .iter()
+        .map(|c| ChipLive {
+            chip: c.chip.section.clone(),
+            level: None,
+            warnings: Vec::new(),
+        })
+        .collect()
+}
+
 struct Run {
     r: Runner,
     plan: TestPlan,
@@ -332,15 +343,7 @@ impl Run {
         let (levels_tx, levels) = mpsc::unbounded_channel();
         let status = r.moonraker.watch_status();
         let console = r.moonraker.gcode_lines();
-        let chips = started
-            .chips
-            .iter()
-            .map(|c| ChipLive {
-                chip: c.chip.section.clone(),
-                level: None,
-                warnings: Vec::new(),
-            })
-            .collect();
+        let chips = live_chips(&started.chips);
         let run = Self {
             r,
             plan,

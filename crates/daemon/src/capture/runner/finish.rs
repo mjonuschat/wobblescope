@@ -96,26 +96,7 @@ impl Run {
 
     pub(super) async fn finish(mut self, result: Result<(), Failure>) {
         let stopped = self.permit.stop_requested();
-        let mut result = result;
-        if let Err(f) = &mut result
-            && f.from_klipper
-            && !stopped
-        {
-            self.refresh_klipper_message(f).await;
-        }
-        // Only Klipper's own shutdown proves nothing is moving. A stop that was requested but
-        // not confirmed, or a command that never answered, leaves the motion uncertain.
-        let confirmed_down = matches!(
-            self.status.borrow().klippy.state,
-            KlippyState::Shutdown | KlippyState::Error
-        );
-        let failure = result.err().map(|mut f| {
-            if stopped {
-                f.reason = "emergency stop".to_owned();
-            }
-            f.uncertain = (f.uncertain || f.in_flight) && !confirmed_down;
-            f
-        });
+        let (failure, confirmed_down) = self.settle_failure(result, stopped).await;
         // An emergency stop shuts Klipper down, so a restore that fails after one is expected. The
         // restart the stop already needs brings the settings back, and asking for another one is noise.
         let needs_restart = self.restore_settings(confirmed_down).await && !stopped;
@@ -142,6 +123,35 @@ impl Run {
             finished,
             hook_uncertain || failure.is_some_and(|f| f.uncertain),
         );
+    }
+
+    /// Settles how the run failed, if it did, and whether Klipper confirmed it is down.
+    async fn settle_failure(
+        &mut self,
+        result: Result<(), Failure>,
+        stopped: bool,
+    ) -> (Option<Failure>, bool) {
+        let mut result = result;
+        if let Err(f) = &mut result
+            && f.from_klipper
+            && !stopped
+        {
+            self.refresh_klipper_message(f).await;
+        }
+        // Only Klipper's own shutdown proves nothing is moving. A stop that was requested but
+        // not confirmed, or a command that never answered, leaves the motion uncertain.
+        let confirmed_down = matches!(
+            self.status.borrow().klippy.state,
+            KlippyState::Shutdown | KlippyState::Error
+        );
+        let failure = result.err().map(|mut f| {
+            if stopped {
+                f.reason = "emergency stop".to_owned();
+            }
+            f.uncertain = (f.uncertain || f.in_flight) && !confirmed_down;
+            f
+        });
+        (failure, confirmed_down)
     }
 
     async fn finish_storage(
