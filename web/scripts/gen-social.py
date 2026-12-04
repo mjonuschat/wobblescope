@@ -13,7 +13,8 @@ from fontTools.pens.svgPathPen import SVGPathPen
 
 root = Path(__file__).resolve().parent.parent
 W, H = 1280, 640
-# The dark theme's --background and --muted-foreground from src/ui-kit/tokens.css, as sRGB.
+# The dark theme's --background and --muted-foreground, copied by hand as sRGB from the
+# @mjonuschat/ui-kit package's tokens.css (node_modules/@mjonuschat/ui-kit/src/tokens.css).
 BG, MUTED = "#0C0D0F", "#9B9DA1"
 LINES = ["Multi-accelerometer resonance testing", "for Klipper and Kalico printers"]
 TAGLINE_SIZE = 44

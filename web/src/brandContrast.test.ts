@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 import { contrast, contrastPairs } from "@mjonuschat/ui-kit/test/contrast";
 import { loadTokens, readBrandFixture, resolve } from "@mjonuschat/ui-kit/test/tokens";
 
-const { dark, light } = loadTokens(readFileSync(path.resolve(import.meta.dirname, "brand.css"), "utf8"));
+const host = loadTokens(readFileSync(path.resolve(import.meta.dirname, "brand.css"), "utf8"));
+const { dark, light } = host;
 
 describe.each([
   ["light", light],
@@ -19,7 +20,6 @@ describe.each([
 
 describe("brand.css and the kit's brand fixture", () => {
   it("declare the same accent variables, because the kit's chart fallbacks assume the fixture's accent", () => {
-    const host = loadTokens(readFileSync(path.resolve(import.meta.dirname, "brand.css"), "utf8"));
     const fixture = loadTokens(readBrandFixture());
     for (const name of ["--brand", "--brand-ink", "--brand-foreground"]) {
       for (const theme of ["light", "dark"] as const) {

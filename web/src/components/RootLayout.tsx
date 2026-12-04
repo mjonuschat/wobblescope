@@ -32,7 +32,7 @@ const product: ProductBranding = {
 };
 
 /** The History tabs share one mounted layout, so the sessions and results lists count as one page. */
-const pageKey = (path: string) => (/^\/(sessions|results)$/.test(path) ? "history" : path);
+export const pageKey = (path: string) => (/^\/(sessions|results)$/.test(path) ? "history" : path);
 
 export function RootLayout() {
   useRecoverStorage();
