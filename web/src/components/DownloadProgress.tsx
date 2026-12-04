@@ -1,6 +1,6 @@
 import { formatBytes } from "@/lib/format";
 
-import { Progress } from "./ui/progress";
+import { Progress } from "@/ui-kit/ui/progress";
 
 export function DownloadProgress({ loaded, total }: { loaded: number; total: number | null }) {
   const value = total ? Math.min(100, (loaded / total) * 100) : null;

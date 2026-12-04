@@ -1,13 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
-import {
-  applyTheme,
-  readStoredMode,
-  resolveTheme,
-  storeMode,
-  type ResolvedTheme,
-  type ThemeMode,
-} from "@/ui-kit/theme";
+import { applyTheme, readStoredMode, resolveTheme, storeMode, type ResolvedTheme, type ThemeMode } from "./theme";
 
 const DARK_QUERY = "(prefers-color-scheme: dark)";
 

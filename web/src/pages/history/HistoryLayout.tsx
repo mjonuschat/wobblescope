@@ -1,6 +1,6 @@
 import { Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsList, TabsTrigger } from "@/ui-kit/ui/tabs";
 import { useStorage } from "@/lib/api/queries";
 
 import { StorageUsage } from "../sessions/StorageUsage";

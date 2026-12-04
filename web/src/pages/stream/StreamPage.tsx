@@ -3,9 +3,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AudioLinesIcon } from "lucide-react";
 
 import { Panel } from "@/ui-kit/Panel";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Button } from "@/ui-kit/ui/button";
+import { Card, CardContent } from "@/ui-kit/ui/card";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/ui-kit/ui/empty";
 import { Waiting } from "@/components/Waiting";
 import { useChips } from "@/lib/api/queries";
 import { type SpectraState, type SpectrumWorkerLike, useSpectra } from "@/stream/useSpectra";

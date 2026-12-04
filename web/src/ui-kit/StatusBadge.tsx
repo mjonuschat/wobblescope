@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
-import { cn } from "@/lib/utils";
-import { toneDot, type Tone } from "@/ui-kit/tone";
+import { cn } from "./lib/utils";
+import { toneDot, type Tone } from "./tone";
 
 export function StatusBadge({ tone, children }: { tone?: Tone; children: ReactNode }) {
   return (

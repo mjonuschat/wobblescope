@@ -1,6 +1,6 @@
 import { InfoIcon } from "lucide-react";
 
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui-kit/ui/tooltip";
 
 /** A form label that explains itself in a tooltip when it is focused or hovered. */
 export function HintLabel({ label, hint }: { label: string; hint: string }) {

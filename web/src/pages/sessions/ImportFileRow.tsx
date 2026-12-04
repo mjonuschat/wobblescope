@@ -8,8 +8,8 @@ import {
   AttachmentDescription,
   AttachmentMedia,
   AttachmentTitle,
-} from "@/components/ui/attachment";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+} from "@/ui-kit/ui/attachment";
+import { Popover, PopoverContent, PopoverTrigger } from "@/ui-kit/ui/popover";
 import { formatBytes } from "@/lib/format";
 
 import { ImportFileEditor } from "./ImportFileEditor";

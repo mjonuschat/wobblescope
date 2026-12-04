@@ -3,7 +3,7 @@ import type { TestState } from "@/lib/generated/TestState";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import type { TestKind } from "@/lib/generated/TestKind";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/ui-kit/ui/button";
 import { Steps } from "@/components/Steps";
 import { queryKeys, useChips, useSettings, useStatus } from "@/lib/api/queries";
 

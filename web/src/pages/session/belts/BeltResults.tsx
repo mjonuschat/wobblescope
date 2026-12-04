@@ -1,7 +1,7 @@
 import { type ReactNode, useState } from "react";
 
 import { useBelts } from "@/analysis/useBelts";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsList, TabsTrigger } from "@/ui-kit/ui/tabs";
 import { chipLabel } from "@/lib/format";
 import type { BeltHealth } from "@/lib/generated/BeltHealth";
 import type { BeltImbalance } from "@/lib/generated/BeltImbalance";

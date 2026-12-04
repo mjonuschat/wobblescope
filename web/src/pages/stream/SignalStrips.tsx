@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
+import { Label } from "@/ui-kit/ui/label";
+import { Switch } from "@/ui-kit/ui/switch";
 import { UnitInput } from "@/components/UnitInput";
 import { useChartTheme } from "@/ui-kit/chartTheme";
 

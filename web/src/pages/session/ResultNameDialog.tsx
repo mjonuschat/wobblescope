@@ -1,16 +1,9 @@
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Button } from "@/ui-kit/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/ui-kit/ui/dialog";
+import { Input } from "@/ui-kit/ui/input";
+import { Label } from "@/ui-kit/ui/label";
 
 interface Props {
   open: boolean;

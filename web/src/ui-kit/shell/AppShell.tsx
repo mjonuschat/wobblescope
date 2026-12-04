@@ -2,9 +2,9 @@ import { useRouter, useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useEffect } from "react";
 import { toast } from "sonner";
 
-import { Toaster } from "@/components/ui/sonner";
-import { SidebarProvider } from "@/components/ui/sidebar";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { Toaster } from "../ui/sonner";
+import { SidebarProvider } from "../ui/sidebar";
+import { TooltipProvider } from "../ui/tooltip";
 import { useTheme } from "../ThemeProvider";
 import { MobileNav } from "./MobileNav";
 import { ShellHeader } from "./ShellHeader";

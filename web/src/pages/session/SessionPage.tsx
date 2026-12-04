@@ -3,7 +3,7 @@ import { ArrowLeftIcon, DownloadIcon } from "lucide-react";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 
-import { Button } from "@/components/ui/button";
+import { Button } from "@/ui-kit/ui/button";
 import { sessionDownloadUrl } from "@/lib/api/endpoints";
 import { useSession } from "@/lib/api/queries";
 import { useResultsLayout } from "@/ui-kit/resultsLayout";

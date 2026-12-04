@@ -1,10 +1,10 @@
 import { LoaderCircleIcon, OctagonAlertIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
 
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui-kit/ui/tooltip";
 import { CONFIRM_WINDOW_MS, useConfirmClick } from "@/lib/confirm";
 import { useStatus, useStopPrinter } from "@/lib/api/queries";
-import { cn } from "@/lib/utils";
+import { cn } from "@/ui-kit/lib/utils";
 
 export function homedTone(axes: string | null | undefined): "full" | "partial" | "none" {
   if (!axes) return "none";

@@ -2,7 +2,7 @@ import { Alert } from "@/ui-kit/Alert";
 import { Field, Fields } from "@/ui-kit/Fields";
 import { Panel } from "@/ui-kit/Panel";
 import { Dot, type Tone } from "@/components/StatusDots";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/ui-kit/ui/table";
 import type { AxesMapChip } from "@/lib/generated/AxesMapChip";
 import type { AxesMapResult } from "@/lib/generated/AxesMapResult";
 import type { AxisState } from "@/lib/generated/AxisState";

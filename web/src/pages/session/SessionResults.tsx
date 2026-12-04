@@ -5,7 +5,7 @@ import { Panel } from "@/ui-kit/Panel";
 import { axisTabClass, axisTabsListClass } from "@/ui-kit/axisTabs";
 import { useResultsLayout } from "@/ui-kit/resultsLayout";
 import { Waiting } from "@/components/Waiting";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsList, TabsTrigger } from "@/ui-kit/ui/tabs";
 import { useSession } from "@/lib/api/queries";
 import type { Axis } from "@/lib/generated/Axis";
 import type { FitParams } from "@/lib/generated/FitParams";

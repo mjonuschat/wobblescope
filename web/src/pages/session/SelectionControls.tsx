@@ -1,5 +1,5 @@
-import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Label } from "@/ui-kit/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui-kit/ui/select";
 import type { Profile } from "@/lib/generated/Profile";
 import type { Selection } from "@/lib/generated/Selection";
 import type { SourceChoice } from "@/lib/generated/SourceChoice";

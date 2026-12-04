@@ -1,13 +1,13 @@
 import { PlayIcon } from "lucide-react";
 import { useState } from "react";
 
-import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Separator } from "@/components/ui/separator";
-import { Switch } from "@/components/ui/switch";
-import { cn } from "@/lib/utils";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Button } from "@/ui-kit/ui/button";
+import { Label } from "@/ui-kit/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui-kit/ui/select";
+import { Separator } from "@/ui-kit/ui/separator";
+import { Switch } from "@/ui-kit/ui/switch";
+import { cn } from "@/ui-kit/lib/utils";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui-kit/ui/tooltip";
 import { UnitInput } from "@/components/UnitInput";
 import { ApiClientError } from "@/lib/api/client";
 import { useSettings, useStartAxesMap } from "@/lib/api/queries";

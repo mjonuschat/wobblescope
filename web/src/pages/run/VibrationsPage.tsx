@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { Steps } from "@/components/Steps";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/ui-kit/ui/button";
 import { queryKeys, useChips, useSettings, useStatus } from "@/lib/api/queries";
 import type { TestState } from "@/lib/generated/TestState";
 

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { applyTheme, parseMode, readStoredMode, resolveTheme, storeMode } from "@/ui-kit/theme";
+import { applyTheme, parseMode, readStoredMode, resolveTheme, storeMode } from "./theme";
 
 afterEach(() => {
   window.localStorage.clear();

@@ -1,10 +1,10 @@
 import { ListFilterIcon } from "lucide-react";
 import type { DateRange } from "react-day-picker";
 
-import { Button } from "@/components/ui/button";
-import { Calendar } from "@/components/ui/calendar";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Button } from "@/ui-kit/ui/button";
+import { Calendar } from "@/ui-kit/ui/calendar";
+import { Popover, PopoverContent, PopoverTrigger } from "@/ui-kit/ui/popover";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui-kit/ui/select";
 import type { SessionFilters as Filters } from "@/lib/api/endpoints";
 import type { SessionKind } from "@/lib/generated/SessionKind";
 import type { Summary } from "@/lib/generated/Summary";

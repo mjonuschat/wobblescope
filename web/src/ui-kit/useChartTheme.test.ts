@@ -1,8 +1,10 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { dark, light, resolve } from "@/test/tokens";
-import { useChartTheme } from "@/ui-kit/chartTheme";
+import { loadTokens, readBrandFixture, resolve } from "./test/tokens";
+import { useChartTheme } from "./chartTheme";
+
+const { dark, light } = loadTokens(readBrandFixture());
 
 beforeEach(() => {
   // jsdom loads no stylesheet, so answer a token read from the CSS files by the root's `dark` class.

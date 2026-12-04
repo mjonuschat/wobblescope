@@ -1,5 +1,5 @@
 import { pairLetter } from "@/components/charts/beltOptions";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/ui-kit/ui/table";
 import type { PeakOffset } from "@/lib/generated/PeakOffset";
 
 /** One row per paired peak, named by the Greek letter the overlay marks it with. */

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import { Field, Fields } from "@/ui-kit/Fields";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/ui-kit/ui/card";
 import { useCheckChips, useChips, useMotorTuning, useSettings, useStatus } from "@/lib/api/queries";
 import type { AxisLimits } from "@/lib/generated/AxisLimits";
 import type { PrinterSettings } from "@/lib/generated/PrinterSettings";

@@ -2,7 +2,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { TooltipProvider } from "@/ui-kit/ui/tooltip";
 import { createQueryClient } from "@/lib/api/queries";
 import { printerSettings } from "@/test/capture";
 import { apiPath, stubApiWithStatus } from "@/test/status";

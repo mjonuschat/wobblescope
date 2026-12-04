@@ -1,7 +1,7 @@
 import { type ReactNode, useState } from "react";
 
 import type { AnalysisResult } from "@/analysis/protocol";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsList, TabsTrigger } from "@/ui-kit/ui/tabs";
 import { chipLabel } from "@/lib/format";
 import type { Axis } from "@/lib/generated/Axis";
 import type { ChipAnalysis } from "@/lib/generated/ChipAnalysis";

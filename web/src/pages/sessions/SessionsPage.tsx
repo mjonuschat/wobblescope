@@ -6,9 +6,9 @@ import { Panel } from "@/ui-kit/Panel";
 
 import { StatusBadge } from "@/ui-kit/StatusBadge";
 import type { Tone } from "@/ui-kit/tone";
-import { Button } from "@/components/ui/button";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Button } from "@/ui-kit/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui-kit/ui/tooltip";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/ui-kit/ui/table";
 import { ApiClientError } from "@/lib/api/client";
 import type { SessionFilters as Filters } from "@/lib/api/endpoints";
 import { sessionDownloadUrl } from "@/lib/api/endpoints";

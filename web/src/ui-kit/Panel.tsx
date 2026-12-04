@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { CardLabel } from "@/ui-kit/CardLabel";
+import { Card, CardContent, CardHeader } from "./ui/card";
+import { CardLabel } from "./CardLabel";
 
 interface Props {
   title: string;

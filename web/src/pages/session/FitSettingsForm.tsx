@@ -4,8 +4,8 @@ import { useState } from "react";
 import { HintLabel } from "@/components/HintLabel";
 import { Panel } from "@/ui-kit/Panel";
 import { UnitInput } from "@/components/UnitInput";
-import { Button } from "@/components/ui/button";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Button } from "@/ui-kit/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui-kit/ui/tooltip";
 import type { FitParams } from "@/lib/generated/FitParams";
 
 import { type FitBaseline, type FitDraft, defaultFitParams, draftFrom, draftToParams } from "./fit";

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Field, Fields } from "@/ui-kit/Fields";
 import { Panel } from "@/ui-kit/Panel";
 import { pointLabel } from "@/components/charts/options";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/ui-kit/ui/table";
 import { formatTime } from "@/lib/format";
 import type { Axis } from "@/lib/generated/Axis";
 import type { Analysis } from "@/lib/generated/Analysis";

@@ -1,7 +1,7 @@
 import type { ComponentProps } from "react";
 
-import { CardTitle } from "@/components/ui/card";
-import { cn } from "@/lib/utils";
+import { CardTitle } from "./ui/card";
+import { cn } from "./lib/utils";
 
 /** The title of a card or panel, in sentence case and the primary text color. */
 export function CardLabel({ className, ...props }: ComponentProps<typeof CardTitle>) {

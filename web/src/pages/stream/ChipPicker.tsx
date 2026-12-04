@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
-import { Switch } from "@/components/ui/switch";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Switch } from "@/ui-kit/ui/switch";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/ui-kit/ui/table";
 import type { Chip } from "@/lib/generated/Chip";
 import { Alert } from "@/ui-kit/Alert";
 

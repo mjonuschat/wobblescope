@@ -1,6 +1,6 @@
 import { useRef, useSyncExternalStore } from "react";
 
-import { parseOklch, type Rgba, readableOn, toCss, withAlpha } from "@/ui-kit/color";
+import { parseOklch, type Rgba, readableOn, toCss, withAlpha } from "./color";
 
 /**
  * The colors a chart needs, read from the theme tokens. ECharts draws to a canvas and cannot read

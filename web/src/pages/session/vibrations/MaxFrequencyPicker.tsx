@@ -1,6 +1,6 @@
 import { InfoHint } from "@/components/InfoHint";
-import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Label } from "@/ui-kit/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui-kit/ui/select";
 
 import { MAX_FREQUENCIES } from "./maxFrequency";
 

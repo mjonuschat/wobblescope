@@ -7,7 +7,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+} from "@/ui-kit/ui/alert-dialog";
 import { useDeleteSession } from "@/lib/api/queries";
 
 interface Props {

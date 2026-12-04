@@ -6,7 +6,7 @@ import { Field, Fields } from "@/ui-kit/Fields";
 import { Panel } from "@/ui-kit/Panel";
 import { EChart } from "@/components/charts/EChart";
 import { WIDE_CHART } from "@/components/charts/size";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/ui-kit/ui/button";
 import { chipLabel } from "@/lib/format";
 import type { ChipVibrations } from "@/lib/generated/ChipVibrations";
 import type { MotorResult } from "@/lib/generated/MotorResult";

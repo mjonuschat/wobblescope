@@ -2,7 +2,7 @@ import { useMemo } from "react";
 
 import { EChart } from "@/components/charts/EChart";
 import { WIDE_CHART } from "@/components/charts/size";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { ToggleGroup, ToggleGroupItem } from "@/ui-kit/ui/toggle-group";
 import { formatHz } from "@/lib/format";
 import type { Spectrum } from "@/lib/generated/Spectrum";
 import { useChartTheme } from "@/ui-kit/chartTheme";

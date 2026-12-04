@@ -1,0 +1,10 @@
+/* A sample accent for the kit's own tests: the same three variables a host's brand.css defines. The kit's chart fallbacks assume this orange. */
+:root {
+    --brand: oklch(0.682 0.211 37.7);
+    --brand-ink: oklch(0.54 0.19 38);
+    --brand-foreground: oklch(0.228 0.023 176.5);
+}
+
+.dark {
+    --brand-ink: var(--brand);
+}

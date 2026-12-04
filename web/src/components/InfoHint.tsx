@@ -1,7 +1,7 @@
 import { InfoIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui-kit/ui/tooltip";
 
 export function InfoHint({ label, children }: { label: string; children: ReactNode }) {
   return (

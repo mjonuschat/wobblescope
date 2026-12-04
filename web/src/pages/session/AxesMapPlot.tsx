@@ -6,7 +6,7 @@ import { axisTooltip } from "@/components/charts/common";
 import { EChart } from "@/components/charts/EChart";
 import { WIDE_CHART } from "@/components/charts/size";
 import { InfoHint } from "@/components/InfoHint";
-import { cn } from "@/lib/utils";
+import { cn } from "@/ui-kit/lib/utils";
 import { chipAxisColors } from "@/pages/stream/colors";
 import { DEFAULT_CHART_THEME, type ChartTheme, useChartTheme } from "@/ui-kit/chartTheme";
 import type { AxesMapResult } from "@/lib/generated/AxesMapResult";

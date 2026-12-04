@@ -1,9 +1,11 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { AxesMapResult } from "@/lib/generated/AxesMapResult";
 import type { AxisMatch } from "@/lib/generated/AxisMatch";
-import { dark, light, resolve } from "@/test/tokens";
+import { loadTokens, resolve } from "@/ui-kit/test/tokens";
 import { chipAxisColors } from "@/pages/stream/colors";
 import { chartThemeFrom, DEFAULT_CHART_THEME } from "@/ui-kit/chartTheme";
 
@@ -219,6 +221,8 @@ describe("the orientation view", () => {
     expect(screen.getByRole("heading", { name: "Movement sequence" })).toBeTruthy();
   });
 });
+
+const { dark, light } = loadTokens(readFileSync(path.resolve(import.meta.dirname, "../../brand.css"), "utf8"));
 
 describe("chipAxisColors", () => {
   const themes = {

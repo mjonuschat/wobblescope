@@ -2,8 +2,8 @@ import { useIsMutating } from "@tanstack/react-query";
 import { ListChecksIcon, ScaleIcon } from "lucide-react";
 
 import { HomeSolidIcon } from "@/components/HomeSolidIcon";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Button } from "@/ui-kit/ui/button";
+import { Card, CardContent, CardHeader } from "@/ui-kit/ui/card";
 import {
   homeMutationKey,
   levelMutationKey,

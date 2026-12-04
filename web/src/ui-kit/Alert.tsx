@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
-import { cn } from "@/lib/utils";
-import { toneBox, toneIcon, toneText, type Tone } from "@/ui-kit/tone";
+import { cn } from "./lib/utils";
+import { toneBox, toneIcon, toneText, type Tone } from "./tone";
 
 interface Props {
   tone: Tone;

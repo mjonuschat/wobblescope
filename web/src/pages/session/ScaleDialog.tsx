@@ -3,7 +3,7 @@ import { useState } from "react";
 
 import { HintLabel } from "@/components/HintLabel";
 import { UnitInput } from "@/components/UnitInput";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/ui-kit/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -12,8 +12,8 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
-} from "@/components/ui/dialog";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+} from "@/ui-kit/ui/dialog";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui-kit/ui/tooltip";
 import { parseNumber } from "@/lib/parse";
 
 /** The chart's maximum from typed text: `null` for empty, `undefined` for text that is not a positive number. */

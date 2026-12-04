@@ -9,16 +9,10 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import {
-  parseLayout,
-  RESULTS_LAYOUTS,
-  type ResultsLayout,
-  setResultsLayout,
-  useResultsLayout,
-} from "@/ui-kit/resultsLayout";
-import { useTheme } from "@/ui-kit/ThemeProvider";
-import { parseMode, THEME_MODES, type ThemeMode } from "@/ui-kit/theme";
+} from "./ui/dropdown-menu";
+import { parseLayout, RESULTS_LAYOUTS, type ResultsLayout, setResultsLayout, useResultsLayout } from "./resultsLayout";
+import { useTheme } from "./ThemeProvider";
+import { parseMode, THEME_MODES, type ThemeMode } from "./theme";
 
 const themes: Record<ThemeMode, { label: string; icon: LucideIcon }> = {
   system: { label: "System", icon: MonitorIcon },

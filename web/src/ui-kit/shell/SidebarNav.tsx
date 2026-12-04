@@ -12,7 +12,7 @@ import {
   SidebarMenuSub,
   SidebarMenuSubButton,
   SidebarMenuSubItem,
-} from "@/components/ui/sidebar";
+} from "../ui/sidebar";
 import type { NavEntry } from "./types";
 
 type Props = { nav: NavEntry[]; footer?: ReactNode };

@@ -1,11 +1,10 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { dark, light, resolve } from "@/test/tokens";
-import { chartThemeFrom, DEFAULT_CHART_THEME, FALLBACK_TOKENS } from "@/ui-kit/chartTheme";
-import { parseOklch, toCss } from "@/ui-kit/color";
+import { loadTokens, readBrandFixture, resolve } from "./test/tokens";
+import { chartThemeFrom, DEFAULT_CHART_THEME, FALLBACK_TOKENS } from "./chartTheme";
+import { parseOklch, toCss } from "./color";
 
+const { dark, light } = loadTokens(readBrandFixture());
 const reader = (vars: Record<string, string>) => (token: string) => resolve(vars, token);
 
 describe("chartThemeFrom", () => {
@@ -49,28 +48,5 @@ describe("color helpers", () => {
 
   it("sets the opacity of a color", () => {
     expect(DEFAULT_CHART_THEME.alpha("rgb(10, 20, 30)", 0.5)).toBe("rgba(10, 20, 30, 0.5)");
-  });
-});
-
-describe("chart colors", () => {
-  const src = path.resolve(import.meta.dirname, "..");
-  // Colors that encode data or sit on a heatmap, and the theme itself.
-  const ALLOWED = new Set(["ui-kit/chartTheme.ts", "ui-kit/color.ts", "components/charts/colormaps.ts"]);
-  const LITERAL = /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/;
-
-  function sources(dir: string): string[] {
-    return readdirSync(dir).flatMap((name) => {
-      const full = path.join(dir, name);
-      if (statSync(full).isDirectory()) return ["wasm", "generated", "test"].includes(name) ? [] : sources(full);
-      return /(Option|options|trace|colors|AxesMapPlot)\.(ts|tsx)$/.test(name) ? [full] : [];
-    });
-  }
-
-  it("come from the theme: no color literal in the chart builders", () => {
-    const found = sources(src)
-      .filter((file) => !ALLOWED.has(path.relative(src, file)))
-      .filter((file) => LITERAL.test(readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "")))
-      .map((file) => path.relative(src, file));
-    expect(found).toEqual([]);
   });
 });

@@ -4,9 +4,9 @@ import type { ReactNode } from "react";
 
 import { HomeSolidIcon } from "@/components/HomeSolidIcon";
 import { homedTone } from "@/components/PrinterControls";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Button } from "@/ui-kit/ui/button";
+import { Card, CardContent, CardHeader } from "@/ui-kit/ui/card";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui-kit/ui/tooltip";
 import {
   homeMutationKey,
   levelMutationKey,

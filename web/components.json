@@ -14,10 +14,10 @@
   "rtl": false,
   "aliases": {
     "components": "@/components",
-    "utils": "@/lib/utils",
-    "ui": "@/components/ui",
-    "lib": "@/lib",
-    "hooks": "@/hooks"
+    "utils": "@/ui-kit/lib/utils",
+    "ui": "@/ui-kit/ui",
+    "lib": "@/ui-kit/lib",
+    "hooks": "@/ui-kit/hooks"
   },
   "menuColor": "default",
   "menuAccent": "subtle",

@@ -1,7 +1,7 @@
 import { StatusBadge } from "@/ui-kit/StatusBadge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Button } from "@/ui-kit/ui/button";
+import { Card, CardContent, CardHeader } from "@/ui-kit/ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/ui-kit/ui/table";
 import type { Availability } from "@/lib/generated/Availability";
 import type { Chip } from "@/lib/generated/Chip";
 import type { ChipsSnapshot } from "@/lib/generated/ChipsSnapshot";

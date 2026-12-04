@@ -1,8 +1,8 @@
 import { TriangleAlertIcon } from "lucide-react";
 
 import { CopyButton } from "./CopyButton";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui-kit/ui/tooltip";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/ui-kit/ui/table";
 import { formatAccel, formatHz } from "@/lib/format";
 import type { Recommendation } from "@/lib/generated/Recommendation";
 

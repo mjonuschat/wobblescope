@@ -10,9 +10,9 @@ import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 
 import { Panel } from "@/ui-kit/Panel";
-import { Button } from "@/components/ui/button";
-import { Progress } from "@/components/ui/progress";
-import { Separator } from "@/components/ui/separator";
+import { Button } from "@/ui-kit/ui/button";
+import { Progress } from "@/ui-kit/ui/progress";
+import { Separator } from "@/ui-kit/ui/separator";
 import { formatMm } from "@/lib/parse";
 import type { FinishedOutcome } from "@/lib/generated/FinishedOutcome";
 import type { FinishedTest } from "@/lib/generated/FinishedTest";

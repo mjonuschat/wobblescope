@@ -1,7 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { ThemeProvider, useTheme } from "@/ui-kit/ThemeProvider";
+import { ThemeProvider, useTheme } from "./ThemeProvider";
 
 const KEY = "test-theme";
 

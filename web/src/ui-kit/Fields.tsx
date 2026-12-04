@@ -1,8 +1,8 @@
 import { InfoIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { cn } from "@/lib/utils";
+import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
+import { cn } from "./lib/utils";
 
 interface FieldProps {
   label: string;

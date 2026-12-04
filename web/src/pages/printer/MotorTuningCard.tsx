@@ -1,11 +1,11 @@
 import { ChevronDownIcon } from "lucide-react";
 import { Fragment, useState } from "react";
 
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Card, CardContent, CardHeader } from "@/ui-kit/ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/ui-kit/ui/table";
 import { useMotorRegisters } from "@/lib/api/queries";
 import type { MotorTuning } from "@/lib/generated/MotorTuning";
-import { cn } from "@/lib/utils";
+import { cn } from "@/ui-kit/lib/utils";
 import { Alert } from "@/ui-kit/Alert";
 import { CardLabel } from "@/ui-kit/CardLabel";
 import { Field, Fields } from "@/ui-kit/Fields";

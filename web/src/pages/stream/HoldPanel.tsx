@@ -3,9 +3,9 @@ import { type ReactNode, useEffect, useState } from "react";
 
 import { Panel } from "@/ui-kit/Panel";
 import { UnitInput } from "@/components/UnitInput";
-import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Button } from "@/ui-kit/ui/button";
+import { Label } from "@/ui-kit/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui-kit/ui/select";
 import { useSettings } from "@/lib/api/queries";
 import type { HoldAxis } from "@/lib/generated/HoldAxis";
 import type { HoldState } from "@/lib/generated/HoldState";
