@@ -1,78 +1,86 @@
-import { Link, Outlet, useRouter, useRouterState } from "@tanstack/react-router";
-import { useEffect } from "react";
-import { toast } from "sonner";
+import { Outlet } from "@tanstack/react-router";
+import {
+  ActivityIcon,
+  AudioLinesIcon,
+  ChevronsLeftRightIcon,
+  CompassIcon,
+  FlaskConicalIcon,
+  FolderClockIcon,
+  PrinterIcon,
+  WavesIcon,
+} from "lucide-react";
 
-import { AppSidebar, MobileNav } from "@/components/AppSidebar";
 import { PrinterControls } from "@/components/PrinterControls";
 import { StatusBanner } from "@/components/StatusBanner";
 import { StatusDots } from "@/components/StatusDots";
-import { Toaster } from "@/components/ui/sonner";
-import { TooltipProvider } from "@/components/ui/tooltip";
-import { SidebarProvider } from "@/components/ui/sidebar";
-import { useRecoverStorage } from "@/lib/api/queries";
+import { useRecoverStorage, useSettings, useStatus } from "@/lib/api/queries";
+import { offersBelts, offersVibrations } from "@/pages/run/kinds";
 import { PROFILE_LABELS } from "@/pages/session/SelectionControls";
 import { parseProfile, PROFILES, setDefaultProfile, useDefaultProfile } from "@/pages/session/selectionStore";
 import { PreferencesMenu } from "@/ui-kit/PreferencesMenu";
-import { useTheme } from "@/ui-kit/ThemeProvider";
+import { AppShell, type NavEntry, type ProductBranding } from "@/ui-kit/shell";
 
 const profileOptions = PROFILES.map((profile) => ({ value: profile, label: PROFILE_LABELS[profile] }));
+
+const base = import.meta.env.BASE_URL;
+const product: ProductBranding = {
+  name: "Wobblescope",
+  logoLight: `${base}logo-light.svg`,
+  logoDark: `${base}logo-dark.svg`,
+  mark: `${base}favicon.svg`,
+  homeTo: "/",
+};
 
 /** The History tabs share one mounted layout, so the sessions and results lists count as one page. */
 const pageKey = (path: string) => (/^\/(sessions|results)$/.test(path) ? "history" : path);
 
 export function RootLayout() {
   useRecoverStorage();
-  const { resolved } = useTheme();
   const defaultProfile = useDefaultProfile();
-  const path = useRouterState({ select: (state) => state.location.pathname });
-  const router = useRouter();
-  useEffect(
-    () =>
-      router.subscribe("onResolved", ({ pathChanged }) => {
-        if (pathChanged) toast.dismiss();
-      }),
-    [router],
-  );
+  const version = useStatus().data?.version;
+  const kinematics = useSettings().data?.machine.kinematics;
+  const beltsOffered = offersBelts(kinematics);
+  const vibrationsOffered = offersVibrations(kinematics);
+  const nav: NavEntry[] = [
+    { to: "/", label: "Printer", icon: PrinterIcon },
+    {
+      to: "/run/shaper",
+      label: "Measure",
+      icon: FlaskConicalIcon,
+      children: [
+        { to: "/run/axes-map", label: "Axes map calibration", icon: CompassIcon },
+        ...(beltsOffered ? [{ to: "/run/belts", label: "Belts", icon: ChevronsLeftRightIcon }] : []),
+        { to: "/run/shaper", label: "Input shaper", icon: ActivityIcon },
+        ...(vibrationsOffered ? [{ to: "/run/vibrations", label: "Vibrations profile", icon: WavesIcon }] : []),
+        { to: "/stream", label: "Live view", icon: AudioLinesIcon },
+      ],
+    },
+    { to: "/sessions", label: "History", icon: FolderClockIcon, activeMatch: /\/(sessions|results)(\/|$)/ },
+  ];
   return (
-    <TooltipProvider delay={0}>
-      <SidebarProvider className="min-h-screen flex-col [--header-height:--spacing(14)]">
-        <header className="sticky top-0 z-50 flex h-(--header-height) items-center border-b bg-background text-sm">
-          <div className="flex h-full shrink-0 items-center gap-1 px-2 md:w-(--sidebar-width) md:border-r md:px-4">
-            <MobileNav key={path} />
-            <Link to="/" aria-label="Wobblescope">
-              <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="Wobblescope" className="size-9 sm:hidden" />
-              <img
-                src={`${import.meta.env.BASE_URL}${resolved === "dark" ? "logo-dark" : "logo-light"}.svg`}
-                alt=""
-                className="hidden h-9 w-auto sm:block md:h-11"
-              />
-            </Link>
+    <AppShell
+      product={product}
+      nav={nav}
+      banner={<StatusBanner />}
+      pageKey={pageKey}
+      sidebarFooter={<p className="p-2 font-mono text-sm text-muted-foreground">Version {version ?? "unknown"}</p>}
+      headerContent={
+        <>
+          <StatusDots />
+          <PrinterControls />
+          <div className="ml-3">
+            <PreferencesMenu
+              defaultProfile={{
+                value: defaultProfile,
+                options: profileOptions,
+                onChange: (value) => setDefaultProfile(parseProfile(value)),
+              }}
+            />
           </div>
-          <div className="flex min-w-0 flex-1 items-center px-3 md:px-4">
-            <StatusDots />
-            <PrinterControls />
-            <div className="ml-3">
-              <PreferencesMenu
-                defaultProfile={{
-                  value: defaultProfile,
-                  options: profileOptions,
-                  onChange: (value) => setDefaultProfile(parseProfile(value)),
-                }}
-              />
-            </div>
-          </div>
-        </header>
-        <div className="flex flex-1">
-          <AppSidebar />
-          <div className="min-w-0 flex-1">
-            <StatusBanner />
-            <main key={pageKey(path)} className="animate-in p-4 duration-200 md:p-6 fade-in-0 slide-in-from-bottom-1">
-              <Outlet />
-            </main>
-          </div>
-        </div>
-        <Toaster theme={resolved} position="bottom-right" offset={{ bottom: 88, right: 24 }} />
-      </SidebarProvider>
-    </TooltipProvider>
+        </>
+      }
+    >
+      <Outlet />
+    </AppShell>
   );
 }
