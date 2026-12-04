@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Spectrum } from "@/lib/generated/Spectrum";
 
-import { DEFAULT_CHART_THEME } from "@/ui-kit/chartTheme";
+import { DEFAULT_CHART_THEME } from "@mjonuschat/ui-kit/chartTheme";
 
 import { chipAxisColors, chipColor } from "./colors";
 import { Spectrogram, frequencyTicks, timeTicks } from "./Spectrogram";

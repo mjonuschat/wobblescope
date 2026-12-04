@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "files": {
-    "includes": ["src/**/*.ts", "src/**/*.tsx", "!src/ui-kit/ui", "!src/lib/generated", "!src/wasm"]
+    "includes": ["src/**/*.ts", "src/**/*.tsx", "!src/lib/generated", "!src/wasm"]
   },
   "formatter": {
     "indentStyle": "space",
@@ -31,26 +31,6 @@
         "rules": {
           "style": {
             "noNonNullAssertion": "off"
-          }
-        }
-      }
-    },
-    {
-      "includes": ["src/ui-kit/**"],
-      "linter": {
-        "rules": {
-          "style": {
-            "noRestrictedImports": {
-              "level": "error",
-              "options": {
-                "patterns": [
-                  {
-                    "group": ["@/*"],
-                    "message": "The ui-kit must not import through the host alias."
-                  }
-                ]
-              }
-            }
           }
         }
       }

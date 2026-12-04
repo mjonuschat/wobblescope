@@ -4,9 +4,9 @@ import type { ReactNode } from "react";
 
 import { HomeSolidIcon } from "@/components/HomeSolidIcon";
 import { homedTone } from "@/components/PrinterControls";
-import { Button } from "@/ui-kit/ui/button";
-import { Card, CardContent, CardHeader } from "@/ui-kit/ui/card";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui-kit/ui/tooltip";
+import { Button } from "@mjonuschat/ui-kit/ui/button";
+import { Card, CardContent, CardHeader } from "@mjonuschat/ui-kit/ui/card";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@mjonuschat/ui-kit/ui/tooltip";
 import {
   homeMutationKey,
   levelMutationKey,
@@ -18,7 +18,7 @@ import {
 } from "@/lib/api/queries";
 import { ApiClientError } from "@/lib/api/client";
 import { reportError } from "@/lib/notify";
-import { CardLabel } from "@/ui-kit/CardLabel";
+import { CardLabel } from "@mjonuschat/ui-kit/CardLabel";
 
 /** The inline error under a field; `name` is what the field's `aria-describedby` points at. */
 export function FieldError({ name, text }: { name: string; text: string | undefined }) {

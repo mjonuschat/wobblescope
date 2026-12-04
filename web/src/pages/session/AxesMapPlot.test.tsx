@@ -5,9 +5,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { AxesMapResult } from "@/lib/generated/AxesMapResult";
 import type { AxisMatch } from "@/lib/generated/AxisMatch";
-import { loadTokens, resolve } from "@/ui-kit/test/tokens";
+import { loadTokens, resolve } from "@mjonuschat/ui-kit/test/tokens";
 import { chipAxisColors } from "@/pages/stream/colors";
-import { chartThemeFrom, DEFAULT_CHART_THEME } from "@/ui-kit/chartTheme";
+import { chartThemeFrom, DEFAULT_CHART_THEME } from "@mjonuschat/ui-kit/chartTheme";
 
 import { AxesMapPlot, isometric, movementOption, movementZones, orientationArrows } from "./AxesMapPlot";
 

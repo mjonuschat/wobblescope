@@ -1,11 +1,11 @@
 import { type ReactNode, useState } from "react";
 
 import { useSessionAnalysis } from "@/analysis/useSessionAnalysis";
-import { Panel } from "@/ui-kit/Panel";
-import { axisTabClass, axisTabsListClass } from "@/ui-kit/axisTabs";
-import { useResultsLayout } from "@/ui-kit/resultsLayout";
+import { Panel } from "@mjonuschat/ui-kit/Panel";
+import { axisTabClass, axisTabsListClass } from "@mjonuschat/ui-kit/axisTabs";
+import { useResultsLayout } from "@mjonuschat/ui-kit/resultsLayout";
 import { Waiting } from "@/components/Waiting";
-import { Tabs, TabsList, TabsTrigger } from "@/ui-kit/ui/tabs";
+import { Tabs, TabsList, TabsTrigger } from "@mjonuschat/ui-kit/ui/tabs";
 import { useSession } from "@/lib/api/queries";
 import type { Axis } from "@/lib/generated/Axis";
 import type { FitParams } from "@/lib/generated/FitParams";

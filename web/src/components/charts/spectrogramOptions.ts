@@ -6,7 +6,7 @@ import { formatHz } from "@/lib/format";
 import type { PsdPeaks } from "@/lib/generated/PsdPeaks";
 import type { Spectrogram } from "@/lib/generated/Spectrogram";
 import { RAMP } from "@/stream/spectrogramScale";
-import { DEFAULT_CHART_THEME, type ChartTheme } from "@/ui-kit/chartTheme";
+import { DEFAULT_CHART_THEME, type ChartTheme } from "@mjonuschat/ui-kit/chartTheme";
 
 import { BADGE_HALF, BADGE_PADDING, BADGE_WIDTH, LABEL_LIFT, base, labelLevels } from "./common";
 

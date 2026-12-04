@@ -1,10 +1,10 @@
 import { ChevronDownIcon } from "lucide-react";
 import { useState } from "react";
 
-import { Field, Fields } from "@/ui-kit/Fields";
-import { Panel } from "@/ui-kit/Panel";
+import { Field, Fields } from "@mjonuschat/ui-kit/Fields";
+import { Panel } from "@mjonuschat/ui-kit/Panel";
 import { pointLabel } from "@/components/charts/options";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/ui-kit/ui/table";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@mjonuschat/ui-kit/ui/table";
 import { formatTime } from "@/lib/format";
 import type { Axis } from "@/lib/generated/Axis";
 import type { Analysis } from "@/lib/generated/Analysis";
@@ -16,7 +16,7 @@ import { angleLabel, RESOLUTIONS } from "@/pages/run/planning";
 import { directionLabel } from "./belts/UnsupportedDirections";
 import { TONES } from "./EligibilityPanel";
 import { effectiveSettings } from "./fit";
-import { subheadingClass } from "@/ui-kit/CardLabel";
+import { subheadingClass } from "@mjonuschat/ui-kit/CardLabel";
 
 function outcomeText(outcome: Outcome): string {
   if (outcome === "Complete") return "Complete";

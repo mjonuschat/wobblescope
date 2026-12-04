@@ -3,7 +3,7 @@ import type { EChartsCoreOption } from "echarts/core";
 import type { BeltCurve } from "@/lib/generated/BeltCurve";
 import type { BeltSpectrum } from "@/lib/generated/BeltSpectrum";
 import type { BeltsResult } from "@/lib/generated/BeltsResult";
-import { DEFAULT_CHART_THEME, type ChartTheme } from "@/ui-kit/chartTheme";
+import { DEFAULT_CHART_THEME, type ChartTheme } from "@mjonuschat/ui-kit/chartTheme";
 
 import { BADGE_PADDING, base, splitLine, zip, zoomControls } from "./common";
 import { formatFrequency, formatPsd } from "./format";

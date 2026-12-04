@@ -1,6 +1,6 @@
 import type { EChartsCoreOption } from "echarts/core";
 
-import { type ChartTheme, DEFAULT_CHART_THEME } from "@/ui-kit/chartTheme";
+import { type ChartTheme, DEFAULT_CHART_THEME } from "@mjonuschat/ui-kit/chartTheme";
 import { axisTooltip } from "@/components/charts/common";
 
 export interface BandSeries {

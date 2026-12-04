@@ -4,7 +4,7 @@ import { EChart } from "@/components/charts/EChart";
 import { WIDE_CHART } from "@/components/charts/size";
 import { liveSpectrumOption } from "@/components/charts/options";
 import { pickFrequency } from "@/stream/pickFrequency";
-import { useChartTheme } from "@/ui-kit/chartTheme";
+import { useChartTheme } from "@mjonuschat/ui-kit/chartTheme";
 
 type Chips = Parameters<typeof liveSpectrumOption>[0]["chips"];
 

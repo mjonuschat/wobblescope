@@ -3,4 +3,5 @@
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
 @import "./brand.css";
-@import "./ui-kit/tokens.css";
+@import "@mjonuschat/ui-kit/tokens.css";
+@source "../node_modules/@mjonuschat/ui-kit/src";

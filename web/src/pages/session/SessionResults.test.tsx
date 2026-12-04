@@ -2,7 +2,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { setResultsLayout } from "@/ui-kit/resultsLayout";
+import { setResultsLayout } from "@mjonuschat/ui-kit/resultsLayout";
 
 import { createQueryClient } from "@/lib/api/queries";
 import type { SessionKind } from "@/lib/generated/SessionKind";

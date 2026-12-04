@@ -9,10 +9,10 @@ import {
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 
-import { Panel } from "@/ui-kit/Panel";
-import { Button } from "@/ui-kit/ui/button";
-import { Progress } from "@/ui-kit/ui/progress";
-import { Separator } from "@/ui-kit/ui/separator";
+import { Panel } from "@mjonuschat/ui-kit/Panel";
+import { Button } from "@mjonuschat/ui-kit/ui/button";
+import { Progress } from "@mjonuschat/ui-kit/ui/progress";
+import { Separator } from "@mjonuschat/ui-kit/ui/separator";
 import { formatMm } from "@/lib/parse";
 import type { FinishedOutcome } from "@/lib/generated/FinishedOutcome";
 import type { FinishedTest } from "@/lib/generated/FinishedTest";
@@ -20,13 +20,13 @@ import type { Phase } from "@/lib/generated/Phase";
 import type { TestState } from "@/lib/generated/TestState";
 
 import { chipAxisColors } from "@/pages/stream/colors";
-import { useChartTheme } from "@/ui-kit/chartTheme";
+import { useChartTheme } from "@mjonuschat/ui-kit/chartTheme";
 import { SessionResults } from "@/pages/session/SessionResults";
 
 import { LiveChart } from "./LiveChart";
 import { useWarningToasts } from "./useWarningToasts";
 import { angleLabel, formatDuration, formatPosition, segmentLabel } from "./planning";
-import { Alert } from "@/ui-kit/Alert";
+import { Alert } from "@mjonuschat/ui-kit/Alert";
 
 const PHASE_WORDS: Record<Phase, string> = {
   positioning: "Moving to the test point",

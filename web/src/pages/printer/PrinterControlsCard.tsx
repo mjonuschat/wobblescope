@@ -2,8 +2,8 @@ import { useIsMutating } from "@tanstack/react-query";
 import { ListChecksIcon, ScaleIcon } from "lucide-react";
 
 import { HomeSolidIcon } from "@/components/HomeSolidIcon";
-import { Button } from "@/ui-kit/ui/button";
-import { Card, CardContent, CardHeader } from "@/ui-kit/ui/card";
+import { Button } from "@mjonuschat/ui-kit/ui/button";
+import { Card, CardContent, CardHeader } from "@mjonuschat/ui-kit/ui/card";
 import {
   homeMutationKey,
   levelMutationKey,
@@ -16,8 +16,8 @@ import {
 } from "@/lib/api/queries";
 import type { HomeAxes } from "@/lib/generated/HomeAxes";
 import type { LevelKind } from "@/lib/generated/LevelKind";
-import { CardLabel } from "@/ui-kit/CardLabel";
-import { StatusBadge } from "@/ui-kit/StatusBadge";
+import { CardLabel } from "@mjonuschat/ui-kit/CardLabel";
+import { StatusBadge } from "@mjonuschat/ui-kit/StatusBadge";
 
 /** The text beside the house icon, and the name a screen reader gets. */
 const HOME_BUTTONS: { axes: HomeAxes; label: string; name: string }[] = [

@@ -1,7 +1,7 @@
 import { useState } from "react";
 
-import { Input } from "@/ui-kit/ui/input";
-import { Label } from "@/ui-kit/ui/label";
+import { Input } from "@mjonuschat/ui-kit/ui/input";
+import { Label } from "@mjonuschat/ui-kit/ui/label";
 import type { Axis } from "@/lib/generated/Axis";
 
 import type { ImportEntry } from "./importModel";

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { EChart } from "@/components/charts/EChart";
 import { WIDE_CHART } from "@/components/charts/size";
 import type { TestState } from "@/lib/generated/TestState";
-import { useChartTheme } from "@/ui-kit/chartTheme";
+import { useChartTheme } from "@mjonuschat/ui-kit/chartTheme";
 
 import { NO_TRACES, type Traces, extend, liveSignalOption } from "./trace";
 

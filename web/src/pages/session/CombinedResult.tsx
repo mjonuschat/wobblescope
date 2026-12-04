@@ -1,12 +1,12 @@
 import { type ReactNode, useMemo } from "react";
 
 import { EXPANDED_CHART_HEIGHT, ExpandDialog } from "@/components/ExpandDialog";
-import { Panel } from "@/ui-kit/Panel";
+import { Panel } from "@mjonuschat/ui-kit/Panel";
 import { EChart } from "@/components/charts/EChart";
 import { WIDE_CHART } from "@/components/charts/size";
 import { summedOption } from "@/components/charts/options";
 import type { SummedPsd } from "@/lib/generated/SummedPsd";
-import { useChartTheme } from "@/ui-kit/chartTheme";
+import { useChartTheme } from "@mjonuschat/ui-kit/chartTheme";
 
 interface Props {
   /** Links the chart's tooltip and legend with the other charts of the group. */

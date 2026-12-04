@@ -10,10 +10,10 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@/ui-kit/ui/alert-dialog";
-import { Panel } from "@/ui-kit/Panel";
-import { Button } from "@/ui-kit/ui/button";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/ui-kit/ui/table";
+} from "@mjonuschat/ui-kit/ui/alert-dialog";
+import { Panel } from "@mjonuschat/ui-kit/Panel";
+import { Button } from "@mjonuschat/ui-kit/ui/button";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@mjonuschat/ui-kit/ui/table";
 import { useDeleteResult, useResults } from "@/lib/api/queries";
 import { formatBytes, formatTime } from "@/lib/format";
 

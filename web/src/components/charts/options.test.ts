@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { formatHz } from "@/lib/format";
 import { chipAxisColors } from "@/pages/stream/colors";
-import { DEFAULT_CHART_THEME } from "@/ui-kit/chartTheme";
+import { DEFAULT_CHART_THEME } from "@mjonuschat/ui-kit/chartTheme";
 import { analysis, candidate, recommendation } from "@/test/fixtures";
 
 import { palette } from "./common";

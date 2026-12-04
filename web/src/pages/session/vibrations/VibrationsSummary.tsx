@@ -1,10 +1,10 @@
 import { useState } from "react";
 
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/ui-kit/ui/table";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@mjonuschat/ui-kit/ui/table";
 import type { VibrationsResult } from "@/lib/generated/VibrationsResult";
 import type { Zone } from "@/lib/generated/Zone";
 
-import { subheadingClass } from "@/ui-kit/CardLabel";
+import { subheadingClass } from "@mjonuschat/ui-kit/CardLabel";
 
 const round1 = (value: number) => Number(value.toFixed(1));
 

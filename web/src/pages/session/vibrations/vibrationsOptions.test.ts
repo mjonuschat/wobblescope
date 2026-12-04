@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CHART_PARTS } from "@/components/charts/register";
 import { ON_HEATMAP } from "@/components/charts/colormaps";
 import { LEGEND_LEFT } from "@/components/charts/options";
-import { DEFAULT_CHART_THEME } from "@/ui-kit/chartTheme";
+import { DEFAULT_CHART_THEME } from "@mjonuschat/ui-kit/chartTheme";
 import { linspaceVibrationsResult, motorResult, vibrationsResult } from "@/test/vibrations";
 
 import {

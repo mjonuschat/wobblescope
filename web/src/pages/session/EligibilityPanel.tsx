@@ -1,12 +1,12 @@
 import { CircleCheckIcon, OctagonXIcon, TriangleAlertIcon } from "lucide-react";
 
 import { pointLabel } from "@/components/charts/options";
-import { Checkbox } from "@/ui-kit/ui/checkbox";
-import { Label } from "@/ui-kit/ui/label";
+import { Checkbox } from "@mjonuschat/ui-kit/ui/checkbox";
+import { Label } from "@mjonuschat/ui-kit/ui/label";
 import type { Analysis } from "@/lib/generated/Analysis";
 import type { DatasetDecision } from "@/lib/generated/DatasetDecision";
 import type { ProbePoint } from "@/lib/generated/ProbePoint";
-import { Alert } from "@/ui-kit/Alert";
+import { Alert } from "@mjonuschat/ui-kit/Alert";
 
 /** The chips with a dataset that health or coverage excludes, or that an override includes. */
 function overridable(analysis: Analysis) {

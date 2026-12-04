@@ -1,9 +1,9 @@
 import { CalendarIcon } from "lucide-react";
 
-import { Button } from "@/ui-kit/ui/button";
-import { Calendar } from "@/ui-kit/ui/calendar";
-import { Input } from "@/ui-kit/ui/input";
-import { Popover, PopoverContent, PopoverTrigger } from "@/ui-kit/ui/popover";
+import { Button } from "@mjonuschat/ui-kit/ui/button";
+import { Calendar } from "@mjonuschat/ui-kit/ui/calendar";
+import { Input } from "@mjonuschat/ui-kit/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@mjonuschat/ui-kit/ui/popover";
 
 interface Props {
   value: Date;

@@ -1,6 +1,6 @@
 import type { ComponentProps } from "react";
 
-import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/ui-kit/ui/input-group";
+import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@mjonuschat/ui-kit/ui/input-group";
 
 interface Props extends Omit<ComponentProps<"input">, "type"> {
   unit: string;

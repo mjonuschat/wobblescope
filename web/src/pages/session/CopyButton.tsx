@@ -1,8 +1,8 @@
 import { CheckIcon, CopyIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { Button } from "@/ui-kit/ui/button";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui-kit/ui/tooltip";
+import { Button } from "@mjonuschat/ui-kit/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@mjonuschat/ui-kit/ui/tooltip";
 
 const CONFIRMATION_MS = 2000;
 

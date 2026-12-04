@@ -3,15 +3,15 @@ import { ArrowLeftIcon, DownloadIcon } from "lucide-react";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 
-import { Button } from "@/ui-kit/ui/button";
+import { Button } from "@mjonuschat/ui-kit/ui/button";
 import { sessionDownloadUrl } from "@/lib/api/endpoints";
 import { useSession } from "@/lib/api/queries";
-import { useResultsLayout } from "@/ui-kit/resultsLayout";
+import { useResultsLayout } from "@mjonuschat/ui-kit/resultsLayout";
 
 import { sessionAxes } from "./axes";
 import { SessionResults } from "./SessionResults";
-import { PageHeader } from "@/ui-kit/PageHeader";
-import { Panel } from "@/ui-kit/Panel";
+import { PageHeader } from "@mjonuschat/ui-kit/PageHeader";
+import { Panel } from "@mjonuschat/ui-kit/Panel";
 
 export function SessionPage({ id }: { id: string }) {
   // The Save button belongs to the analysis, which lives below. It is drawn into the page header, left of Download.

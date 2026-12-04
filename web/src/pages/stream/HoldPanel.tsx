@@ -1,18 +1,18 @@
 import { PlayIcon, SquareIcon } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
-import { Panel } from "@/ui-kit/Panel";
+import { Panel } from "@mjonuschat/ui-kit/Panel";
 import { UnitInput } from "@/components/UnitInput";
-import { Button } from "@/ui-kit/ui/button";
-import { Label } from "@/ui-kit/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui-kit/ui/select";
+import { Button } from "@mjonuschat/ui-kit/ui/button";
+import { Label } from "@mjonuschat/ui-kit/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@mjonuschat/ui-kit/ui/select";
 import { useSettings } from "@/lib/api/queries";
 import type { HoldAxis } from "@/lib/generated/HoldAxis";
 import type { HoldState } from "@/lib/generated/HoldState";
 
 import { PAUSE_COLOURS, RESUME_COLOURS } from "./DisplaySettings";
 import type { HoldApi } from "./useHold";
-import { Alert } from "@/ui-kit/Alert";
+import { Alert } from "@mjonuschat/ui-kit/Alert";
 
 export const MIN_HZ = 5;
 export const MAX_HZ = 200;

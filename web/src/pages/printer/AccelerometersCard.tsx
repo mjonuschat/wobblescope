@@ -1,11 +1,11 @@
-import { StatusBadge } from "@/ui-kit/StatusBadge";
-import { Button } from "@/ui-kit/ui/button";
-import { Card, CardContent, CardHeader } from "@/ui-kit/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/ui-kit/ui/table";
+import { StatusBadge } from "@mjonuschat/ui-kit/StatusBadge";
+import { Button } from "@mjonuschat/ui-kit/ui/button";
+import { Card, CardContent, CardHeader } from "@mjonuschat/ui-kit/ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@mjonuschat/ui-kit/ui/table";
 import type { Availability } from "@/lib/generated/Availability";
 import type { Chip } from "@/lib/generated/Chip";
 import type { ChipsSnapshot } from "@/lib/generated/ChipsSnapshot";
-import { CardLabel } from "@/ui-kit/CardLabel";
+import { CardLabel } from "@mjonuschat/ui-kit/CardLabel";
 
 interface Props {
   chips: ChipsSnapshot;

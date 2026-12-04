@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
 
-import { Button } from "@/ui-kit/ui/button";
-import { Label } from "@/ui-kit/ui/label";
+import { Button } from "@mjonuschat/ui-kit/ui/button";
+import { Label } from "@mjonuschat/ui-kit/ui/label";
 import { PauseIcon, PlayIcon } from "lucide-react";
 
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui-kit/ui/select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@mjonuschat/ui-kit/ui/select";
 
 /** The range choice. It is a fixed top frequency, or the most each chip can show. */
 export type Range = number | "max";

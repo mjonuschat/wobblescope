@@ -1,6 +1,6 @@
 import { UnitInput } from "@/components/UnitInput";
-import { Label } from "@/ui-kit/ui/label";
-import { Switch } from "@/ui-kit/ui/switch";
+import { Label } from "@mjonuschat/ui-kit/ui/label";
+import { Switch } from "@mjonuschat/ui-kit/ui/switch";
 import { type ColourScale, RAMP } from "@/stream/spectrogramScale";
 
 interface Props {

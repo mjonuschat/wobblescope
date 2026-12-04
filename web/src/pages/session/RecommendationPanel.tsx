@@ -11,9 +11,9 @@ import type { ProbePoint } from "@/lib/generated/ProbePoint";
 import type { Recommendation } from "@/lib/generated/Recommendation";
 import type { Selection } from "@/lib/generated/Selection";
 import type { SourceChoice } from "@/lib/generated/SourceChoice";
-import { Alert } from "@/ui-kit/Alert";
-import { Field, Fields } from "@/ui-kit/Fields";
-import { Panel } from "@/ui-kit/Panel";
+import { Alert } from "@mjonuschat/ui-kit/Alert";
+import { Field, Fields } from "@mjonuschat/ui-kit/Fields";
+import { Panel } from "@mjonuschat/ui-kit/Panel";
 
 import { pairSnippet } from "./pairSnippet";
 import { axisSelectionOf, selectedRecommendation } from "./selectedRecommendation";

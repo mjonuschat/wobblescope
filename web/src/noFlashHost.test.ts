@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { noFlashScript } from "./ui-kit/noFlashScript";
+import { noFlashScript } from "@mjonuschat/ui-kit/noFlashScript";
 
 describe("no-flash theme script", () => {
   it("index_html_inlines_the_kit_script_for_the_provider_key", () => {

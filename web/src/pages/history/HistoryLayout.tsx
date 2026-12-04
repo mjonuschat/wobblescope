@@ -1,10 +1,10 @@
 import { Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 
-import { Tabs, TabsList, TabsTrigger } from "@/ui-kit/ui/tabs";
+import { Tabs, TabsList, TabsTrigger } from "@mjonuschat/ui-kit/ui/tabs";
 import { useStorage } from "@/lib/api/queries";
 
 import { StorageUsage } from "../sessions/StorageUsage";
-import { PageHeader } from "@/ui-kit/PageHeader";
+import { PageHeader } from "@mjonuschat/ui-kit/PageHeader";
 
 export function HistoryLayout() {
   const navigate = useNavigate();

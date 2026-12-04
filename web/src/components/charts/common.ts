@@ -1,6 +1,6 @@
 import type { EChartsCoreOption } from "echarts/core";
 
-import type { ChartTheme } from "@/ui-kit/chartTheme";
+import type { ChartTheme } from "@mjonuschat/ui-kit/chartTheme";
 import { formatFrequency } from "./format";
 
 /** Pairs each value with its bin. `xs` may be longer than `ys`: a shaper whose range ends lower has fewer values. */

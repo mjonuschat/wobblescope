@@ -1,10 +1,10 @@
 import { type ReactNode, useState } from "react";
 
 import { useVibrations } from "@/analysis/useVibrations";
-import { Alert } from "@/ui-kit/Alert";
-import { Panel } from "@/ui-kit/Panel";
+import { Alert } from "@mjonuschat/ui-kit/Alert";
+import { Panel } from "@mjonuschat/ui-kit/Panel";
 import { Waiting } from "@/components/Waiting";
-import { Tabs, TabsList, TabsTrigger } from "@/ui-kit/ui/tabs";
+import { Tabs, TabsList, TabsTrigger } from "@mjonuschat/ui-kit/ui/tabs";
 import { chipLabel } from "@/lib/format";
 import type { SessionMeta } from "@/lib/generated/SessionMeta";
 

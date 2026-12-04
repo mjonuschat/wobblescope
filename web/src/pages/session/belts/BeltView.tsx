@@ -1,17 +1,17 @@
 import type { useBelts } from "@/analysis/useBelts";
-import { Panel } from "@/ui-kit/Panel";
+import { Panel } from "@mjonuschat/ui-kit/Panel";
 import { Waiting } from "@/components/Waiting";
 import { EChart } from "@/components/charts/EChart";
 import { WIDE_CHART } from "@/components/charts/size";
 import { beltOverlayOption, beltScatterOption, beltSingleOption } from "@/components/charts/beltOptions";
-import { Button } from "@/ui-kit/ui/button";
+import { Button } from "@mjonuschat/ui-kit/ui/button";
 import type { BeltSide } from "@/lib/generated/BeltSide";
 import type { BeltsAnalysis } from "@/lib/generated/BeltsAnalysis";
 import { chipLabel } from "@/lib/format";
 
 import { BeltOffsetTable } from "./BeltOffsetTable";
-import { useChartTheme } from "@/ui-kit/chartTheme";
-import { Alert } from "@/ui-kit/Alert";
+import { useChartTheme } from "@mjonuschat/ui-kit/chartTheme";
+import { Alert } from "@mjonuschat/ui-kit/Alert";
 
 /** As Shake&Tune names them. */
 const BELT_LABEL = { a: "A (axis 1,-1)", b: "B (axis 1, 1)" } as const;

@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { Label } from "@/ui-kit/ui/label";
-import { Switch } from "@/ui-kit/ui/switch";
+import { Label } from "@mjonuschat/ui-kit/ui/label";
+import { Switch } from "@mjonuschat/ui-kit/ui/switch";
 import { UnitInput } from "@/components/UnitInput";
-import { useChartTheme } from "@/ui-kit/chartTheme";
+import { useChartTheme } from "@mjonuschat/ui-kit/chartTheme";
 
 import { chipAxisColors } from "./colors";
 

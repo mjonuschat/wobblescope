@@ -2,11 +2,11 @@ import { useMemo } from "react";
 
 import { EChart } from "@/components/charts/EChart";
 import { WIDE_CHART } from "@/components/charts/size";
-import { ToggleGroup, ToggleGroupItem } from "@/ui-kit/ui/toggle-group";
+import { ToggleGroup, ToggleGroupItem } from "@mjonuschat/ui-kit/ui/toggle-group";
 import { formatHz } from "@/lib/format";
 import type { Spectrum } from "@/lib/generated/Spectrum";
-import { useChartTheme } from "@/ui-kit/chartTheme";
-import { Panel } from "@/ui-kit/Panel";
+import { useChartTheme } from "@mjonuschat/ui-kit/chartTheme";
+import { Panel } from "@mjonuschat/ui-kit/Panel";
 
 import { bandOption } from "./bandOption";
 import { BAND_SPAN_MS, useBandHistory } from "./useBandHistory";

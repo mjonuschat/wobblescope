@@ -1,9 +1,9 @@
 import { Maximize2Icon } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { Button } from "@/ui-kit/ui/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/ui-kit/ui/dialog";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui-kit/ui/tooltip";
+import { Button } from "@mjonuschat/ui-kit/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@mjonuschat/ui-kit/ui/dialog";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@mjonuschat/ui-kit/ui/tooltip";
 
 export const EXPANDED_CHART_HEIGHT = "clamp(280px, calc(100vh - 30rem), 640px)";
 

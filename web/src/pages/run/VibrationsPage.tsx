@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { Steps } from "@/components/Steps";
-import { Button } from "@/ui-kit/ui/button";
+import { Button } from "@mjonuschat/ui-kit/ui/button";
 import { queryKeys, useChips, useSettings, useStatus } from "@/lib/api/queries";
 import type { TestState } from "@/lib/generated/TestState";
 
@@ -11,7 +11,7 @@ import { offersVibrations } from "./kinds";
 import { ProgressView, ResultView, StartingView } from "./ProgressView";
 import { useLive } from "./useLive";
 import { useStartedRun } from "./useStartedRun";
-import { PageHeader } from "@/ui-kit/PageHeader";
+import { PageHeader } from "@mjonuschat/ui-kit/PageHeader";
 
 const STEPS = [
   { id: "setup", label: "Setup" },

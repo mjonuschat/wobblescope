@@ -2,11 +2,11 @@ import type { EChartsCoreOption } from "echarts/core";
 import { type ReactNode, useMemo } from "react";
 
 import { EXPANDED_CHART_HEIGHT, ExpandDialog } from "@/components/ExpandDialog";
-import { Field, Fields } from "@/ui-kit/Fields";
-import { Panel } from "@/ui-kit/Panel";
+import { Field, Fields } from "@mjonuschat/ui-kit/Fields";
+import { Panel } from "@mjonuschat/ui-kit/Panel";
 import { EChart } from "@/components/charts/EChart";
 import { WIDE_CHART } from "@/components/charts/size";
-import { Button } from "@/ui-kit/ui/button";
+import { Button } from "@mjonuschat/ui-kit/ui/button";
 import { chipLabel } from "@/lib/format";
 import type { ChipVibrations } from "@/lib/generated/ChipVibrations";
 import type { MotorResult } from "@/lib/generated/MotorResult";
@@ -25,8 +25,8 @@ import {
   polarHeatmapOption,
   speedProfileOption,
 } from "./vibrationsOptions";
-import { Alert } from "@/ui-kit/Alert";
-import { useChartTheme } from "@/ui-kit/chartTheme";
+import { Alert } from "@mjonuschat/ui-kit/Alert";
+import { useChartTheme } from "@mjonuschat/ui-kit/chartTheme";
 
 /** The height of the two polar plots, which leaves room for their 15 degree labels. */
 const POLAR_HEIGHT = 440;

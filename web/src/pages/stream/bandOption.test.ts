@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_CHART_THEME } from "@/ui-kit/chartTheme";
+import { DEFAULT_CHART_THEME } from "@mjonuschat/ui-kit/chartTheme";
 
 import { bandOption } from "./bandOption";
 

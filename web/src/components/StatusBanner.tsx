@@ -1,9 +1,9 @@
 import type { KlippyState } from "@/lib/generated/KlippyState";
 import { useStatus } from "@/lib/api/queries";
 import { BUILD_VERSION } from "@/lib/version";
-import { Button } from "@/ui-kit/ui/button";
-import type { Tone } from "@/ui-kit/tone";
-import { Alert } from "@/ui-kit/Alert";
+import { Button } from "@mjonuschat/ui-kit/ui/button";
+import type { Tone } from "@mjonuschat/ui-kit/tone";
+import { Alert } from "@mjonuschat/ui-kit/Alert";
 
 const KLIPPY_WORDS: Record<KlippyState, string> = {
   unknown: "Klipper's state is unknown",

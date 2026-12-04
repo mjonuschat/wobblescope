@@ -1,4 +1,4 @@
-import { type ChartTheme, DEFAULT_CHART_THEME } from "@/ui-kit/chartTheme";
+import { type ChartTheme, DEFAULT_CHART_THEME } from "@mjonuschat/ui-kit/chartTheme";
 
 /** The colour of the chip at `index`, the same everywhere on the page. */
 export function chipColor(index: number, theme: ChartTheme = DEFAULT_CHART_THEME): string {

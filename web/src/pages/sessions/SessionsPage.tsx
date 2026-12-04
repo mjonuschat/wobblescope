@@ -2,13 +2,13 @@ import { Link } from "@tanstack/react-router";
 import { DownloadIcon, PinIcon, PinOffIcon, Trash2Icon, UploadIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
-import { Panel } from "@/ui-kit/Panel";
+import { Panel } from "@mjonuschat/ui-kit/Panel";
 
-import { StatusBadge } from "@/ui-kit/StatusBadge";
-import type { Tone } from "@/ui-kit/tone";
-import { Button } from "@/ui-kit/ui/button";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui-kit/ui/tooltip";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/ui-kit/ui/table";
+import { StatusBadge } from "@mjonuschat/ui-kit/StatusBadge";
+import type { Tone } from "@mjonuschat/ui-kit/tone";
+import { Button } from "@mjonuschat/ui-kit/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@mjonuschat/ui-kit/ui/tooltip";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@mjonuschat/ui-kit/ui/table";
 import { ApiClientError } from "@/lib/api/client";
 import type { SessionFilters as Filters } from "@/lib/api/endpoints";
 import { sessionDownloadUrl } from "@/lib/api/endpoints";

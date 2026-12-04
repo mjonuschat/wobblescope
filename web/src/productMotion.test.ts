@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const src = import.meta.dirname;
-const SKIP_DIRS = new Set(["ui-kit", "wasm", "generated"]);
+const SKIP_DIRS = new Set(["wasm", "generated"]);
 const BANNED = /\btransition-all\b|\banimate-(?:pulse|ping|bounce)\b|\bhover:scale-/g;
 
 function sources(dir: string): string[] {

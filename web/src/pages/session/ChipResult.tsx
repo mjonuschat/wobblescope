@@ -1,7 +1,7 @@
 import { type ReactNode, useMemo, useState } from "react";
 
 import { EXPANDED_CHART_HEIGHT, ExpandDialog } from "@/components/ExpandDialog";
-import { Panel } from "@/ui-kit/Panel";
+import { Panel } from "@mjonuschat/ui-kit/Panel";
 import { EChart } from "@/components/charts/EChart";
 import { WIDE_CHART } from "@/components/charts/size";
 import { hasShapedRow, psdOption } from "@/components/charts/options";
@@ -11,7 +11,7 @@ import type { DatasetDecision } from "@/lib/generated/DatasetDecision";
 
 import { ScaleDialog } from "./ScaleDialog";
 import { ShaperTable } from "./ShaperTable";
-import { useChartTheme } from "@/ui-kit/chartTheme";
+import { useChartTheme } from "@mjonuschat/ui-kit/chartTheme";
 
 interface Props {
   chip: ChipAnalysis;

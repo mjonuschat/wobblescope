@@ -4,8 +4,8 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import type { AnalysisResult } from "@/analysis/protocol";
-import { Button } from "@/ui-kit/ui/button";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui-kit/ui/tooltip";
+import { Button } from "@mjonuschat/ui-kit/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@mjonuschat/ui-kit/ui/tooltip";
 import { useSaveResult } from "@/lib/api/queries";
 import type { Axis } from "@/lib/generated/Axis";
 import type { FitParams } from "@/lib/generated/FitParams";

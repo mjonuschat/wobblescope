@@ -3,7 +3,7 @@ import type { TestState } from "@/lib/generated/TestState";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import type { TestKind } from "@/lib/generated/TestKind";
-import { Button } from "@/ui-kit/ui/button";
+import { Button } from "@mjonuschat/ui-kit/ui/button";
 import { Steps } from "@/components/Steps";
 import { queryKeys, useChips, useSettings, useStatus } from "@/lib/api/queries";
 
@@ -12,7 +12,7 @@ import { KIND_TITLES, offersBelts } from "./kinds";
 import { TestForm } from "./TestForm";
 import { useLive } from "./useLive";
 import { useStartedRun } from "./useStartedRun";
-import { PageHeader } from "@/ui-kit/PageHeader";
+import { PageHeader } from "@mjonuschat/ui-kit/PageHeader";
 
 const STEPS = [
   { id: "setup", label: "Setup" },

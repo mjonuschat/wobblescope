@@ -1,6 +1,6 @@
 import { CheckIcon } from "lucide-react";
 
-import { cn } from "@/ui-kit/lib/utils";
+import { cn } from "@mjonuschat/ui-kit/lib/utils";
 
 export interface Step {
   id: string;

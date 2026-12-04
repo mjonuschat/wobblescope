@@ -3,9 +3,9 @@ import { homedTone } from "@/components/PrinterControls";
 import { useIsMutating } from "@tanstack/react-query";
 
 import { homeMutationKey, levelMutationKey, prepareMutationKey, usePrinterState, useStatus } from "@/lib/api/queries";
-import { cn } from "@/ui-kit/lib/utils";
-import { toneDot } from "@/ui-kit/tone";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui-kit/ui/tooltip";
+import { cn } from "@mjonuschat/ui-kit/lib/utils";
+import { toneDot } from "@mjonuschat/ui-kit/tone";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@mjonuschat/ui-kit/ui/tooltip";
 
 export type Tone = "ok" | "warn" | "error" | "off";
 

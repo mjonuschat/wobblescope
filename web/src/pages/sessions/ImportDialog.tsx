@@ -2,8 +2,15 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
-import { Button } from "@/ui-kit/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/ui-kit/ui/dialog";
+import { Button } from "@mjonuschat/ui-kit/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@mjonuschat/ui-kit/ui/dialog";
 import { ApiClientError } from "@/lib/api/client";
 import { useChips, useImportGroups } from "@/lib/api/queries";
 import { formatBytes } from "@/lib/format";

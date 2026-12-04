@@ -2,8 +2,8 @@ import * as echarts from "echarts/core";
 import type { EChartsCoreOption } from "echarts/core";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
-import { Label } from "@/ui-kit/ui/label";
-import { Switch } from "@/ui-kit/ui/switch";
+import { Label } from "@mjonuschat/ui-kit/ui/label";
+import { Switch } from "@mjonuschat/ui-kit/ui/switch";
 
 import { joinGroup, namesOf, setRow, syncWithGroup } from "./legendGroup";
 import { joinZoomLink } from "./zoomLink";

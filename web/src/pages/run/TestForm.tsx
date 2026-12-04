@@ -1,14 +1,19 @@
 import { ChevronDownIcon, MinusIcon, PlayIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 
-import { Button } from "@/ui-kit/ui/button";
-import { Label } from "@/ui-kit/ui/label";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/ui-kit/ui/dropdown-menu";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui-kit/ui/select";
-import { Slider } from "@/ui-kit/ui/slider";
-import { Separator } from "@/ui-kit/ui/separator";
-import { Switch } from "@/ui-kit/ui/switch";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui-kit/ui/tooltip";
+import { Button } from "@mjonuschat/ui-kit/ui/button";
+import { Label } from "@mjonuschat/ui-kit/ui/label";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@mjonuschat/ui-kit/ui/dropdown-menu";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@mjonuschat/ui-kit/ui/select";
+import { Slider } from "@mjonuschat/ui-kit/ui/slider";
+import { Separator } from "@mjonuschat/ui-kit/ui/separator";
+import { Switch } from "@mjonuschat/ui-kit/ui/switch";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@mjonuschat/ui-kit/ui/tooltip";
 import { UnitInput } from "@/components/UnitInput";
 import { ApiClientError } from "@/lib/api/client";
 import { useStartTest } from "@/lib/api/queries";
@@ -23,7 +28,7 @@ import { formatMm, parseNumber } from "@/lib/parse";
 import { reportError } from "@/lib/notify";
 import { ChoiceRow, FieldError, FormCard, HomeButton, ResetButton, usePrinterProblem } from "./FormParts";
 import { OVERRIDE_FIELDS, type OverrideKey, POINT_PATTERNS, type PointPattern, patternPoints } from "./planning";
-import { Alert } from "@/ui-kit/Alert";
+import { Alert } from "@mjonuschat/ui-kit/Alert";
 
 const isModeField = (key: OverrideKey) => key === "sweeping_accel" || key === "sweeping_period";
 

@@ -4,7 +4,7 @@ import { axisTooltip } from "@/components/charts/common";
 import type { ChipLive } from "@/lib/generated/ChipLive";
 import type { Direction } from "@/lib/generated/Direction";
 import type { TestState } from "@/lib/generated/TestState";
-import { type ChartTheme, DEFAULT_CHART_THEME } from "@/ui-kit/chartTheme";
+import { type ChartTheme, DEFAULT_CHART_THEME } from "@mjonuschat/ui-kit/chartTheme";
 
 export interface Trace {
   chip: string;

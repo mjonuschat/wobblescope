@@ -1,13 +1,13 @@
 import { type ReactNode, useState } from "react";
 
 import type { AnalysisResult } from "@/analysis/protocol";
-import { Tabs, TabsList, TabsTrigger } from "@/ui-kit/ui/tabs";
+import { Tabs, TabsList, TabsTrigger } from "@mjonuschat/ui-kit/ui/tabs";
 import { chipLabel } from "@/lib/format";
 import type { Axis } from "@/lib/generated/Axis";
 import type { ChipAnalysis } from "@/lib/generated/ChipAnalysis";
 import type { SessionMeta } from "@/lib/generated/SessionMeta";
 import type { SummedPsd } from "@/lib/generated/SummedPsd";
-import { subheadingClass } from "@/ui-kit/CardLabel";
+import { subheadingClass } from "@mjonuschat/ui-kit/CardLabel";
 
 import { ChipResult } from "./ChipResult";
 import { CombinedResult } from "./CombinedResult";

@@ -17,8 +17,8 @@ import { useRecoverStorage, useSettings, useStatus } from "@/lib/api/queries";
 import { offersBelts, offersVibrations } from "@/pages/run/kinds";
 import { PROFILE_LABELS } from "@/pages/session/SelectionControls";
 import { parseProfile, PROFILES, setDefaultProfile, useDefaultProfile } from "@/pages/session/selectionStore";
-import { PreferencesMenu } from "@/ui-kit/PreferencesMenu";
-import { AppShell, type NavEntry, type ProductBranding } from "@/ui-kit/shell";
+import { PreferencesMenu } from "@mjonuschat/ui-kit/PreferencesMenu";
+import { AppShell, type NavEntry, type ProductBranding } from "@mjonuschat/ui-kit/shell";
 
 const profileOptions = PROFILES.map((profile) => ({ value: profile, label: PROFILE_LABELS[profile] }));
 

@@ -1,14 +1,14 @@
 import { ChevronDownIcon } from "lucide-react";
 import { Fragment, useState } from "react";
 
-import { Card, CardContent, CardHeader } from "@/ui-kit/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/ui-kit/ui/table";
+import { Card, CardContent, CardHeader } from "@mjonuschat/ui-kit/ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@mjonuschat/ui-kit/ui/table";
 import { useMotorRegisters } from "@/lib/api/queries";
 import type { MotorTuning } from "@/lib/generated/MotorTuning";
-import { cn } from "@/ui-kit/lib/utils";
-import { Alert } from "@/ui-kit/Alert";
-import { CardLabel } from "@/ui-kit/CardLabel";
-import { Field, Fields } from "@/ui-kit/Fields";
+import { cn } from "@mjonuschat/ui-kit/lib/utils";
+import { Alert } from "@mjonuschat/ui-kit/Alert";
+import { CardLabel } from "@mjonuschat/ui-kit/CardLabel";
+import { Field, Fields } from "@mjonuschat/ui-kit/Fields";
 
 /** The autotune values listed under a row, spelled as Klipper spells them. */
 const AUTOTUNE = [

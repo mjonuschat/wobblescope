@@ -9,7 +9,7 @@ import type { Spectrum } from "@/lib/generated/Spectrum";
 import type { SummedPsd } from "@/lib/generated/SummedPsd";
 import { AXIS_LABEL, type Axis3 } from "@/pages/stream/axes";
 import { chipAxisColors } from "@/pages/stream/colors";
-import { DEFAULT_CHART_THEME, type ChartTheme } from "@/ui-kit/chartTheme";
+import { DEFAULT_CHART_THEME, type ChartTheme } from "@mjonuschat/ui-kit/chartTheme";
 
 import {
   BADGE_HALF,

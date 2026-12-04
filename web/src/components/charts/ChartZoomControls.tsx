@@ -2,8 +2,8 @@ import type { ECharts } from "echarts/core";
 import { RotateCcwIcon, ZoomInIcon } from "lucide-react";
 import { type RefObject, useEffect, useState } from "react";
 
-import { Button } from "@/ui-kit/ui/button";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui-kit/ui/tooltip";
+import { Button } from "@mjonuschat/ui-kit/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@mjonuschat/ui-kit/ui/tooltip";
 
 /**
  * The page's own buttons for a chart whose option sets up box-select zoom: "Zoom in" arms the

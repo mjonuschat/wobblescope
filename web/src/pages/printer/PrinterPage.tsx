@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
-import { Field, Fields } from "@/ui-kit/Fields";
-import { Card, CardContent, CardHeader } from "@/ui-kit/ui/card";
+import { Field, Fields } from "@mjonuschat/ui-kit/Fields";
+import { Card, CardContent, CardHeader } from "@mjonuschat/ui-kit/ui/card";
 import { useCheckChips, useChips, useMotorTuning, useSettings, useStatus } from "@/lib/api/queries";
 import type { AxisLimits } from "@/lib/generated/AxisLimits";
 import type { PrinterSettings } from "@/lib/generated/PrinterSettings";
@@ -10,8 +10,8 @@ import type { Setting } from "@/lib/generated/Setting";
 import { AccelerometersCard } from "./AccelerometersCard";
 import { MotorTuningCard } from "./MotorTuningCard";
 import { PrinterControlsCard } from "./PrinterControlsCard";
-import { CardLabel } from "@/ui-kit/CardLabel";
-import { PageHeader } from "@/ui-kit/PageHeader";
+import { CardLabel } from "@mjonuschat/ui-kit/CardLabel";
+import { PageHeader } from "@mjonuschat/ui-kit/PageHeader";
 
 const UNKNOWN = "unknown";
 

@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { createQueryClient } from "./lib/api/queries";
 import "./index.css";
 import { routeTree } from "./routes";
-import { ThemeProvider } from "./ui-kit/ThemeProvider";
+import { ThemeProvider } from "@mjonuschat/ui-kit/ThemeProvider";
 
 const queryClient = createQueryClient();
 const router = createRouter({

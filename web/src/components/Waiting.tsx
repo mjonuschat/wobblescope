@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
-import { Card, CardContent, CardHeader } from "@/ui-kit/ui/card";
-import { Skeleton } from "@/ui-kit/ui/skeleton";
+import { Card, CardContent, CardHeader } from "@mjonuschat/ui-kit/ui/card";
+import { Skeleton } from "@mjonuschat/ui-kit/ui/skeleton";
 
 import { DownloadProgress } from "./DownloadProgress";
 

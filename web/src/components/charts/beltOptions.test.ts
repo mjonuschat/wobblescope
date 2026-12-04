@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { beltSpectrum, beltsResult } from "@/test/fixtures";
-import { DEFAULT_CHART_THEME } from "@/ui-kit/chartTheme";
+import { DEFAULT_CHART_THEME } from "@mjonuschat/ui-kit/chartTheme";
 
 import { beltOverlayOption, beltScatterOption, beltSingleOption, goodZoneBoundary } from "./beltOptions";
 

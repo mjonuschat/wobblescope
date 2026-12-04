@@ -1,4 +1,4 @@
-import { ToggleGroup, ToggleGroupItem } from "@/ui-kit/ui/toggle-group";
+import { ToggleGroup, ToggleGroupItem } from "@mjonuschat/ui-kit/ui/toggle-group";
 
 import type { Axis3 } from "./axes";
 

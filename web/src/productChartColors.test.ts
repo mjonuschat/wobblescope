@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const src = import.meta.dirname;
-const SKIP_DIRS = new Set(["ui-kit", "wasm", "generated", "test"]);
+const SKIP_DIRS = new Set(["wasm", "generated", "test"]);
 // Colors that encode data or sit on a heatmap.
 const ALLOWED = new Set(["components/charts/colormaps.ts"]);
 const LITERAL = /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/;

@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { contrast, contrastPairs } from "./ui-kit/test/contrast";
-import { loadTokens, readBrandFixture, resolve } from "./ui-kit/test/tokens";
+import { contrast, contrastPairs } from "@mjonuschat/ui-kit/test/contrast";
+import { loadTokens, readBrandFixture, resolve } from "@mjonuschat/ui-kit/test/tokens";
 
 const { dark, light } = loadTokens(readFileSync(path.resolve(import.meta.dirname, "brand.css"), "utf8"));
 
@@ -23,10 +23,9 @@ describe("brand.css and the kit's brand fixture", () => {
     const fixture = loadTokens(readBrandFixture());
     for (const name of ["--brand", "--brand-ink", "--brand-foreground"]) {
       for (const theme of ["light", "dark"] as const) {
-        expect(
-          host[theme][name],
-          `${name} (${theme}) differs from ui-kit/test/brand.fixture.css: update the fixture`,
-        ).toBe(fixture[theme][name]);
+        expect(host[theme][name], `${name} (${theme}) differs from the kit's brand fixture: update the fixture`).toBe(
+          fixture[theme][name],
+        );
       }
     }
   });

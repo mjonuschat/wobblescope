@@ -2,10 +2,17 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { AudioLinesIcon } from "lucide-react";
 
-import { Panel } from "@/ui-kit/Panel";
-import { Button } from "@/ui-kit/ui/button";
-import { Card, CardContent } from "@/ui-kit/ui/card";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/ui-kit/ui/empty";
+import { Panel } from "@mjonuschat/ui-kit/Panel";
+import { Button } from "@mjonuschat/ui-kit/ui/button";
+import { Card, CardContent } from "@mjonuschat/ui-kit/ui/card";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@mjonuschat/ui-kit/ui/empty";
 import { Waiting } from "@/components/Waiting";
 import { useChips } from "@/lib/api/queries";
 import { type SpectraState, type SpectrumWorkerLike, useSpectra } from "@/stream/useSpectra";
@@ -13,7 +20,7 @@ import { useStream } from "@/stream/useStream";
 
 import type { Axis3 } from "./axes";
 import { AxisToggles } from "./AxisToggles";
-import { useChartTheme } from "@/ui-kit/chartTheme";
+import { useChartTheme } from "@mjonuschat/ui-kit/chartTheme";
 import { chipColor } from "./colors";
 import { DEFAULT_BAND_HALF_WIDTH, EnergyStrip } from "./EnergyStrip";
 import { ChipPicker } from "./ChipPicker";
@@ -27,8 +34,8 @@ import { SpectrumChart } from "./SpectrumChart";
 import { SharedAutoScale, fixedScale } from "@/stream/spectrogramScale";
 import { useHold } from "./useHold";
 import { useSignalBuffers } from "./useSignalBuffers";
-import { Alert } from "@/ui-kit/Alert";
-import { PageHeader } from "@/ui-kit/PageHeader";
+import { Alert } from "@mjonuschat/ui-kit/Alert";
+import { PageHeader } from "@mjonuschat/ui-kit/PageHeader";
 
 interface Props {
   /** Tests pass a fake spectrum worker. */

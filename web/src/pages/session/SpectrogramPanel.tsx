@@ -1,17 +1,17 @@
 import { useState } from "react";
 
 import { useSpectrogram } from "@/analysis/useSpectrogram";
-import { Panel } from "@/ui-kit/Panel";
+import { Panel } from "@mjonuschat/ui-kit/Panel";
 import { EChart } from "@/components/charts/EChart";
 import { WIDE_CHART } from "@/components/charts/size";
 import { pointLabel } from "@/components/charts/options";
 import { spectrogramOption } from "@/components/charts/spectrogramOptions";
-import { ToggleGroup, ToggleGroupItem } from "@/ui-kit/ui/toggle-group";
+import { ToggleGroup, ToggleGroupItem } from "@mjonuschat/ui-kit/ui/toggle-group";
 import type { Axis } from "@/lib/generated/Axis";
 import type { ChipAnalysis } from "@/lib/generated/ChipAnalysis";
 import type { SessionMeta } from "@/lib/generated/SessionMeta";
-import { useChartTheme } from "@/ui-kit/chartTheme";
-import { Alert } from "@/ui-kit/Alert";
+import { useChartTheme } from "@mjonuschat/ui-kit/chartTheme";
+import { Alert } from "@mjonuschat/ui-kit/Alert";
 
 export interface SpectrogramSource {
   sessionId: string;

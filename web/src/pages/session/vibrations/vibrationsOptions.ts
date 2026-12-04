@@ -6,8 +6,8 @@ import { INFERNO, ON_HEATMAP } from "@/components/charts/colormaps";
 import { axisTooltip, zoomControls } from "@/components/charts/common";
 import { clampIndex, closestIndex } from "@/components/charts/indexes";
 import { LEGEND_LEFT } from "@/components/charts/options";
-import { mixColors } from "@/ui-kit/color";
-import { DEFAULT_CHART_THEME, type ChartTheme } from "@/ui-kit/chartTheme";
+import { mixColors } from "@mjonuschat/ui-kit/color";
+import { DEFAULT_CHART_THEME, type ChartTheme } from "@mjonuschat/ui-kit/chartTheme";
 
 const splitLine = (theme: ChartTheme) => ({ lineStyle: { color: theme.grid } });
 

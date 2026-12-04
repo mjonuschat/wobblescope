@@ -1,5 +1,5 @@
-import { Checkbox } from "@/ui-kit/ui/checkbox";
-import { Label } from "@/ui-kit/ui/label";
+import { Checkbox } from "@mjonuschat/ui-kit/ui/checkbox";
+import { Label } from "@mjonuschat/ui-kit/ui/label";
 
 import { GroupDatePicker } from "./GroupDatePicker";
 import { ImportFileRow } from "./ImportFileRow";

@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 
-import { Switch } from "@/ui-kit/ui/switch";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/ui-kit/ui/table";
+import { Switch } from "@mjonuschat/ui-kit/ui/switch";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@mjonuschat/ui-kit/ui/table";
 import type { Chip } from "@/lib/generated/Chip";
-import { Alert } from "@/ui-kit/Alert";
+import { Alert } from "@mjonuschat/ui-kit/Alert";
 
 interface Props {
   chips: Chip[];
