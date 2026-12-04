@@ -1,9 +1,7 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { noFlashScript } from "./noFlashScript";
 
-const html = readFileSync(path.resolve(import.meta.dirname, "../../index.html"), "utf8");
-const script = /<script>([\s\S]*?)<\/script>/.exec(html)?.[1] ?? "";
+const script = noFlashScript("k");
 
 function run(stored: string | null, prefersDark: boolean, storageThrows = false) {
   document.documentElement.className = "";
@@ -21,12 +19,11 @@ function run(stored: string | null, prefersDark: boolean, storageThrows = false)
 
 afterEach(() => vi.restoreAllMocks());
 
-describe("the inline theme script in index.html", () => {
-  it("exists and uses the key of the ThemeProvider in main.tsx", () => {
-    expect(script).toContain('"wobblescope-theme"');
-    expect(readFileSync(path.resolve(import.meta.dirname, "../main.tsx"), "utf8")).toContain(
-      'storageKey="wobblescope-theme"',
-    );
+describe("noFlashScript", () => {
+  it("reads the given storage key", () => {
+    const getItem = vi.spyOn(Storage.prototype, "getItem");
+    run(null, false);
+    expect(getItem).toHaveBeenCalledWith("k");
   });
 
   it("applies a stored mode over the system preference", () => {
