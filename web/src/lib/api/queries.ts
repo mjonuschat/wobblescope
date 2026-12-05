@@ -46,6 +46,7 @@ import {
   levelPrinter,
   preparePrinter,
   pinSession,
+  renameSession,
   copyResult,
   saveResult,
   startAxesMap,
@@ -206,6 +207,19 @@ export function usePinSession() {
       );
       void queryClient.invalidateQueries({ queryKey: queryKeys.sessionLists });
       void queryClient.invalidateQueries({ queryKey: queryKeys.storage });
+    },
+  });
+}
+
+export function useRenameSession() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, name }: { id: string; name: string | null }) => renameSession(id, name),
+    onSuccess: (summary) => {
+      queryClient.setQueryData<SessionDetail>(queryKeys.session(summary.id), (old) =>
+        old ? { ...old, summary } : old,
+      );
+      void queryClient.invalidateQueries({ queryKey: queryKeys.sessionLists });
     },
   });
 }

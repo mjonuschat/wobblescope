@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { DownloadIcon, PinIcon, PinOffIcon, Trash2Icon, UploadIcon } from "lucide-react";
+import { DownloadIcon, PinIcon, PencilIcon, PinOffIcon, Trash2Icon, UploadIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { Panel } from "@mjonuschat/ui-kit/Panel";
@@ -15,9 +15,11 @@ import { sessionDownloadUrl } from "@/lib/api/endpoints";
 import { usePinSession, useSessions } from "@/lib/api/queries";
 import { formatBytes, formatTime } from "@/lib/format";
 import type { OutcomeKind } from "@/lib/generated/OutcomeKind";
+import type { Summary } from "@/lib/generated/Summary";
 
 import { DeleteSessionDialog } from "./DeleteSessionDialog";
 import { ImportDialog } from "./ImportDialog";
+import { RenameSessionDialog } from "./RenameSessionDialog";
 import { ColumnFilter, DateFilter, type FilterColumn, KIND_LABELS } from "./SessionFilters";
 
 const PIN_HINTS = {
@@ -82,6 +84,7 @@ export function SessionsPage() {
   const [filters, setFilters] = useState<Filters>({});
   const [importing, setImporting] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<Summary | null>(null);
   const list = useSessions(filters);
   const all = useSessions({});
   const pin = usePinSession();
@@ -155,11 +158,18 @@ export function SessionsPage() {
             const pinning = pin.isPending && pin.variables?.id === s.id;
             return (
               <TableRow key={s.id}>
-                <TableCell>
-                  <Link to="/sessions/$id" params={{ id: s.id }} className="font-mono font-medium underline">
-                    {s.id}
+                <TableCell className="max-w-72">
+                  <Link
+                    to="/sessions/$id"
+                    params={{ id: s.id }}
+                    className={`block truncate font-medium underline ${s.name === null ? "font-mono" : ""}`}
+                  >
+                    {s.name ?? s.id}
                   </Link>
-                  <div className="text-xs text-muted-foreground">{formatTime(s.created_at)}</div>
+                  <div className="flex gap-2 text-xs text-muted-foreground">
+                    <span>{formatTime(s.created_at)}</span>
+                    {s.name !== null && <span className="truncate font-mono">{s.id}</span>}
+                  </div>
                 </TableCell>
                 <TableCell>{KIND_LABELS[s.kind]}</TableCell>
                 <TableCell>{s.chips.join(", ")}</TableCell>
@@ -180,6 +190,9 @@ export function SessionsPage() {
                   </IconAction>
                   <IconAction label="Download" hint="Download the session as a zip" href={sessionDownloadUrl(s.id)}>
                     <DownloadIcon />
+                  </IconAction>
+                  <IconAction label="Rename" hint="Rename the session" onClick={() => setRenaming(s)}>
+                    <PencilIcon />
                   </IconAction>
                   <IconAction label="Delete" onClick={() => setDeleting(s.id)}>
                     <Trash2Icon />
@@ -203,6 +216,7 @@ export function SessionsPage() {
       </div>
       <Panel title="Sessions">{body}</Panel>
       <ImportDialog open={importing} onOpenChange={setImporting} />
+      <RenameSessionDialog key={renaming?.id ?? "closed"} session={renaming} onClose={() => setRenaming(null)} />
       <DeleteSessionDialog sessionId={deleting} onClose={() => setDeleting(null)} />
     </div>
   );

@@ -207,6 +207,73 @@ describe("the sessions page", () => {
     expect(screen.getAllByRole("row", { hidden: true })).toHaveLength(2);
   });
 
+  it("a_row_has_a_rename_button_before_delete", async () => {
+    api([summary("s1")]);
+    renderRoute("/sessions");
+    await screen.findByText("s1");
+    const row = screen.getAllByRole("row")[1];
+    const order = Array.from(row.querySelectorAll("[aria-label]")).map((e) => e.getAttribute("aria-label"));
+    expect(order).toEqual(["Pin", "Download", "Rename", "Delete"]);
+  });
+
+  it("a_named_session_shows_its_name_as_the_link_and_its_id_beside_the_time", async () => {
+    api([summary("s1", { name: "After belt swap" })]);
+    renderRoute("/sessions");
+    const link = await screen.findByRole("link", { name: "After belt swap" });
+    expect(link.getAttribute("href")).toMatch(/\/sessions\/s1$/);
+    expect(link.className).not.toContain("font-mono");
+    const id = screen.getByText("s1");
+    expect(id.className).toContain("font-mono");
+    expect(id.parentElement?.textContent).toContain("s1");
+    expect(id.parentElement?.textContent).toContain("2026");
+  });
+
+  it("an_unnamed_session_looks_as_before", async () => {
+    api([summary("s1")]);
+    renderRoute("/sessions");
+    const link = await screen.findByRole("link", { name: "s1" });
+    expect(link.className).toContain("font-mono");
+    expect(screen.getAllByText("s1")).toHaveLength(1);
+  });
+
+  it("markup_in_a_name_renders_as_text", async () => {
+    api([summary("s1", { name: "<b>x</b>" })]);
+    renderRoute("/sessions");
+    expect(await screen.findByText("<b>x</b>")).toBeTruthy();
+    expect(document.querySelector("b")).toBeNull();
+  });
+
+  it("clicking_rename_opens_the_dialog_for_that_row", async () => {
+    api([summary("s1"), summary("s2", { name: "Second" })]);
+    renderRoute("/sessions");
+    await screen.findByText("Second");
+    fireEvent.click(screen.getAllByRole("button", { name: "Rename" })[1]);
+    const dialog = await screen.findByRole("dialog");
+    expect((within(dialog).getByRole("textbox", { name: "Name" }) as HTMLInputElement).value).toBe("Second");
+  });
+
+  it("reopening_rename_starts_with_the_current_name", async () => {
+    api([summary("s1"), summary("s2")]);
+    renderRoute("/sessions");
+    await screen.findByText("s1");
+    const input = () => screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement;
+    fireEvent.click(screen.getAllByRole("button", { name: "Rename" })[0]);
+    await screen.findByRole("dialog");
+    fireEvent.change(input(), { target: { value: "foo" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getAllByRole("button", { name: "Rename" })[0]);
+    await screen.findByRole("dialog");
+    expect(input().value).toBe("");
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(input(), { target: { value: "bar" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getAllByRole("button", { name: "Rename" })[1]);
+    await screen.findByRole("dialog");
+    expect(input().value).toBe("");
+  });
+
   it("sends no DELETE when the confirmation is cancelled", async () => {
     const calls = api([summary("s1")]);
     renderRoute("/sessions");

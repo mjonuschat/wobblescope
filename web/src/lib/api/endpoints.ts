@@ -106,6 +106,14 @@ export function pinSession(id: string, pinned: boolean) {
   });
 }
 
+export function renameSession(id: string, name: string | null) {
+  return apiJson<Summary>(`sessions/${encodeURIComponent(id)}/name`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+}
+
 export function deleteSession(id: string) {
   return apiJson<void>(`sessions/${encodeURIComponent(id)}`, { method: "DELETE" });
 }

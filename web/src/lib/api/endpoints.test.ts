@@ -16,6 +16,7 @@ import {
   importGroup,
   listSessions,
   pinSession,
+  renameSession,
   copyResult,
   saveResult,
   startAxesMap,
@@ -55,6 +56,20 @@ describe("endpoints", () => {
     await pinSession("s1", true);
     expect(http.init().method).toBe("PATCH");
     expect(http.init().body).toBe('{"pinned":true}');
+  });
+
+  it("renameSession_sends_a_put_with_the_name", async () => {
+    const http = stubFetch({ body: { id: "s1", name: "After belt swap" } });
+    await renameSession("s1", "After belt swap");
+    expect(http.init().method).toBe("PUT");
+    expect(http.url()).toMatch(/\/api\/sessions\/s1\/name$/);
+    expect(http.init().body).toBe('{"name":"After belt swap"}');
+  });
+
+  it("renameSession_sends_null_to_clear", async () => {
+    const http = stubFetch({ body: { id: "s1", name: null } });
+    await renameSession("s1", null);
+    expect(http.init().body).toBe('{"name":null}');
   });
 
   it("deletes with DELETE", async () => {

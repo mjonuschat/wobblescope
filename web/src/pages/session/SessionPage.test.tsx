@@ -96,6 +96,32 @@ async function openSaveDialog() {
 }
 
 describe("the session view", () => {
+  function serveNamed(name: string | null) {
+    stubApi(({ url }) =>
+      url.pathname.endsWith("/sessions/s1")
+        ? { body: { summary: summary("s1", { name }), meta: twoAxisMeta() } }
+        : { status: 404, body: { error: "not_found", message: "no such session" } },
+    );
+  }
+
+  it("a_named_session_has_the_name_as_its_title_and_the_id_beneath", async () => {
+    serveNamed("After belt swap");
+    renderRoute("/sessions/s1");
+    const title = await screen.findByRole("heading", { level: 1, name: "After belt swap" });
+    expect(title.className).not.toContain("font-mono");
+    const id = title.parentElement?.nextElementSibling;
+    expect(id?.textContent).toBe("s1");
+    expect(id?.className).toContain("font-mono");
+  });
+
+  it("an_unnamed_session_keeps_the_id_as_its_mono_title", async () => {
+    serveNamed(null);
+    renderRoute("/sessions/s1");
+    const title = await screen.findByRole("heading", { level: 1, name: "s1" });
+    expect(title.className).toContain("font-mono");
+    expect(title.parentElement?.nextElementSibling?.tagName).not.toBe("P");
+  });
+
   it("covers AE3: an imported session shows a copyable snippet", async () => {
     const a = analysis();
     a.per_chip = [{ ...a.per_chip[0], chip: "adxl345" }];

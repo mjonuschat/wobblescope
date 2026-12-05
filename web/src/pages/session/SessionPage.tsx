@@ -23,8 +23,8 @@ export function SessionPage({ id }: { id: string }) {
   return (
     <div className={`mx-auto space-y-6 ${wide ? "max-w-[1600px]" : "max-w-5xl"}`}>
       <PageHeader
-        title={id}
-        mono
+        title={session?.summary.name ?? id}
+        mono={!session?.summary.name}
         leading={
           <Button render={<Link to="/sessions" />} variant="outline" size="icon" aria-label="Back to sessions">
             <ArrowLeftIcon />
@@ -45,6 +45,7 @@ export function SessionPage({ id }: { id: string }) {
           </>
         }
       />
+      {session?.summary.name ? <p className="font-mono text-sm text-muted-foreground">{id}</p> : null}
       <SessionResults
         id={id}
         header={(save, summary) => (
