@@ -476,7 +476,7 @@ export function speedProfileOption(
     grid: { top: 48, left: 64, right: 64, bottom: 40 },
     xAxis: { type: "value", name: "Speed (mm/s)", min: "dataMin", max: "dataMax", splitLine: splitLine(theme) },
     yAxis: [
-      { type: "value", name: "Energy", splitLine: splitLine(theme) },
+      { type: "value", name: "Energy", axisLabel: { formatter: siEnergy }, splitLine: splitLine(theme) },
       { type: "value", show: false, splitLine: { show: false } },
     ],
     series: [
@@ -671,7 +671,7 @@ export function angularProfilesOption(
     ],
     grid: { top: 116, left: 64, right: 64, bottom: 40 },
     xAxis: { type: "value", name: "Speed (mm/s)", min: "dataMin", max: "dataMax", splitLine: splitLine(theme) },
-    yAxis: { type: "value", name: "Energy", splitLine: splitLine(theme) },
+    yAxis: { type: "value", name: "Energy", axisLabel: { formatter: siEnergy }, splitLine: splitLine(theme) },
     series,
   };
 }
@@ -762,7 +762,7 @@ export function motorProfileOption(
     legend: { type: "scroll", top: 0, textStyle: { color: theme.text } },
     grid: { top: 48, left: 64, right: 64, bottom: 40 },
     xAxis: { type: "value", name: "Frequency (Hz)", min: 0, max: maxFreq, splitLine: splitLine(theme) },
-    yAxis: { type: "value", name: "Energy", splitLine: splitLine(theme) },
+    yAxis: { type: "value", name: "Energy", axisLabel: { formatter: siEnergy }, splitLine: splitLine(theme) },
     series: [
       {
         name: "Combined",

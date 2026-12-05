@@ -722,6 +722,21 @@ describe("motorProfileOption", () => {
   });
 });
 
+describe("the energy axes", () => {
+  it("write their ticks with the SI suffix of the tooltip", () => {
+    const axes = [
+      (speedProfileOption(vibrationsResult()) as Loose).yAxis[0],
+      (angularProfilesOption(vibrationsResult(), "corexy") as Loose).yAxis,
+      (motorProfileOption(motorResult(), 100, "corexy") as Loose).yAxis,
+    ];
+    for (const axis of axes) {
+      expect(axis.axisLabel.formatter(2_000_000)).toBe("2M");
+      expect(axis.axisLabel.formatter(1.5e14)).toBe("150T");
+      expect(axis.axisLabel.formatter(0)).toBe("0");
+    }
+  });
+});
+
 describe("siEnergy", () => {
   it("writes an energy with a short SI suffix", () => {
     expect(siEnergy(22_600_000)).toBe("22.6M");
