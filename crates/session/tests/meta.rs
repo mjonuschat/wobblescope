@@ -9,7 +9,7 @@ use wobblescope_session::codec::MAX_SAMPLES;
 use wobblescope_session::meta::{
     AXES_MAP_DIRECTIONS, AxesMapRun, ChipMeta, Mode, Outcome, PrinterInfo, ProbePoint, SegmentFile,
     SegmentMeta, SessionKind, SessionMeta, Source, StepMeta, SweepSettings, TimeDomain, TimeWindow,
-    VibrationsRun, sample_file_name, validate_session_id,
+    VibrationsRun, normalize_name, sample_file_name, validate_session_id,
 };
 
 fn chip(name: &str, chip_type: Option<&str>, rate: Option<f64>) -> ChipMeta {
@@ -42,6 +42,7 @@ fn capture_meta() -> SessionMeta {
         format_version: 1,
         id: "ws_x-1".to_owned(),
         created_at: "2026-10-31T19:00:00Z".to_owned(),
+        name: None,
         source: Source::Capture,
         time_domain: TimeDomain::KlipperPrintTime,
         mode: Some(Mode::Sweep),
@@ -970,4 +971,52 @@ parity_test! {
         let parsed = SessionMeta::from_json(&json_with).unwrap();
         assert_eq!(parsed.segments[0].steps[0].stroke_mm, Some(155.0));
     }
+}
+
+#[test]
+fn normalize_name_collapses_and_trims() {
+    assert_eq!(
+        normalize_name("  after   belt\tswap \n"),
+        Some("after belt swap".to_owned())
+    );
+}
+
+#[test]
+fn normalize_name_clears_on_only_whitespace_or_newline() {
+    for input in ["", "   ", "\n", "\t \n"] {
+        assert_eq!(normalize_name(input), None, "{input:?}");
+    }
+}
+
+#[test]
+fn normalize_name_cuts_at_80_chars_and_trims() {
+    let long = "a".repeat(90);
+    assert_eq!(normalize_name(&long).unwrap().chars().count(), 80);
+    let spaced = format!("{} {}", "a".repeat(79), "b".repeat(10));
+    assert_eq!(normalize_name(&spaced), Some("a".repeat(79)));
+}
+
+#[test]
+fn normalize_name_keeps_emoji_and_combining_marks() {
+    assert_eq!(
+        normalize_name("belt 🛠 e\u{301}"),
+        Some("belt 🛠 e\u{301}".to_owned())
+    );
+}
+
+#[test]
+fn a_session_without_a_name_field_reads_as_none() {
+    let mut value: serde_json::Value =
+        serde_json::from_str(&capture_meta().to_json().unwrap()).unwrap();
+    value.as_object_mut().unwrap().remove("name");
+    let meta = SessionMeta::from_json(&value.to_string()).unwrap();
+    assert_eq!(meta.name, None);
+}
+
+#[test]
+fn a_new_meta_serialises_name_null() {
+    let value: serde_json::Value =
+        serde_json::from_str(&capture_meta().to_json().unwrap()).unwrap();
+    assert_eq!(value["name"], serde_json::Value::Null);
+    assert!(value.as_object().unwrap().contains_key("name"));
 }

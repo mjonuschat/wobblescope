@@ -153,6 +153,7 @@ pub fn build_klipper_group(
         format_version: FORMAT_VERSION,
         id: request.id.clone(),
         created_at: request.created_at.clone(),
+        name: None,
         source,
         time_domain: TimeDomain::KlipperPrintTime,
         axes_map_run: None,

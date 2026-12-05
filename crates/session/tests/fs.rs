@@ -11,7 +11,7 @@ use wobblescope_core::fit::Axis;
 use wobblescope_session::SessionError;
 use wobblescope_session::codec::encode_samples;
 use wobblescope_session::fs::{
-    list_sealed, open_session, remove_session, sweep_leftovers, write_session,
+    list_sealed, open_session, remove_session, set_session_name, sweep_leftovers, write_session,
 };
 use wobblescope_session::meta::{
     ChipMeta, Outcome, ProbePoint, SegmentFile, SegmentMeta, SessionMeta, Source, TimeDomain,
@@ -52,6 +52,7 @@ fn meta(id: &str) -> SessionMeta {
         format_version: 1,
         id: id.to_owned(),
         created_at: "2026-10-31T19:00:00Z".to_owned(),
+        name: None,
         source: Source::Capture,
         time_domain: TimeDomain::KlipperPrintTime,
         axes_map_run: None,
@@ -547,4 +548,89 @@ mod links {
         assert!(names(root.path()).is_empty());
         assert!(elsewhere.path().join("e").join("meta.json").exists());
     }
+}
+
+#[test]
+fn set_session_name_sets_changes_and_clears() {
+    let root = TempDir::new().unwrap();
+    write_session(root.path(), &meta("run1"), source).unwrap();
+    set_session_name(root.path(), "run1", Some("first")).unwrap();
+    assert_eq!(
+        open_session(root.path(), "run1").unwrap().meta().name,
+        Some("first".to_owned())
+    );
+    set_session_name(root.path(), "run1", Some("second")).unwrap();
+    assert_eq!(
+        open_session(root.path(), "run1").unwrap().meta().name,
+        Some("second".to_owned())
+    );
+    assert_eq!(set_session_name(root.path(), "run1", None).unwrap(), None);
+    assert_eq!(open_session(root.path(), "run1").unwrap().meta().name, None);
+}
+
+#[test]
+fn set_session_name_returns_the_normalised_name() {
+    let root = TempDir::new().unwrap();
+    write_session(root.path(), &meta("run1"), source).unwrap();
+    assert_eq!(
+        set_session_name(root.path(), "run1", Some("  a   b\n")).unwrap(),
+        Some("a b".to_owned())
+    );
+    assert_eq!(
+        set_session_name(root.path(), "run1", Some(" \n ")).unwrap(),
+        None
+    );
+}
+
+#[test]
+fn set_session_name_keeps_samples_other_fields_and_an_unknown_top_level_field() {
+    let root = TempDir::new().unwrap();
+    write_session(root.path(), &meta("run1"), source).unwrap();
+    let dir = root.path().join("run1");
+    let mut value: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(dir.join("meta.json")).unwrap()).unwrap();
+    value["from_the_future"] = serde_json::json!({"k": [1, 2]});
+    fs::write(dir.join("meta.json"), value.to_string()).unwrap();
+    let before = snapshot(&dir);
+
+    set_session_name(root.path(), "run1", Some("named")).unwrap();
+
+    let after = snapshot(&dir);
+    assert_eq!(
+        before.iter().map(|(n, _)| n).collect::<Vec<_>>(),
+        after.iter().map(|(n, _)| n).collect::<Vec<_>>()
+    );
+    for ((n, b), (_, a)) in before.iter().zip(&after) {
+        if n != "meta.json" {
+            assert_eq!(b, a, "{n}");
+        }
+    }
+    let mut expected = value.clone();
+    expected["name"] = serde_json::json!("named");
+    let actual: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(dir.join("meta.json")).unwrap()).unwrap();
+    assert_eq!(actual, expected);
+}
+
+#[test]
+fn set_session_name_replaces_a_stale_staging_file() {
+    let root = TempDir::new().unwrap();
+    write_session(root.path(), &meta("run1"), source).unwrap();
+    let dir = root.path().join("run1");
+    fs::write(dir.join("meta.json.tmp"), b"stale").unwrap();
+    set_session_name(root.path(), "run1", Some("named")).unwrap();
+    assert_eq!(
+        open_session(root.path(), "run1").unwrap().meta().name,
+        Some("named".to_owned())
+    );
+    assert!(!dir.join("meta.json.tmp").exists());
+}
+
+#[test]
+fn set_session_name_on_a_missing_session_is_not_sealed() {
+    let root = TempDir::new().unwrap();
+    assert!(matches!(
+        set_session_name(root.path(), "nope", Some("x")),
+        Err(SessionError::NotSealed { .. })
+    ));
 }

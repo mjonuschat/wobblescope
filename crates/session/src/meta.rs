@@ -30,6 +30,23 @@ pub const AXES_MAP_DIRECTIONS: [Direction; 3] = [
 
 const MAX_ID_LEN: usize = 64;
 
+/// The longest session name in characters (Unicode scalar values).
+pub const MAX_NAME_CHARS: usize = 80;
+
+/// Normalises a session name: control characters become spaces, whitespace runs collapse to one
+/// space, the ends are trimmed, the result is cut to [`MAX_NAME_CHARS`] characters and trimmed
+/// again. `None` when nothing is left.
+pub fn normalize_name(input: &str) -> Option<String> {
+    let spaced: String = input
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let collapsed = spaced.split_whitespace().collect::<Vec<_>>().join(" ");
+    let cut: String = collapsed.chars().take(MAX_NAME_CHARS).collect();
+    let name = cut.trim_end();
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
 /// Where a session came from.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
@@ -353,6 +370,9 @@ pub struct SessionMeta {
     pub id: String,
     /// Creation time as an RFC 3339 UTC string, supplied by the caller.
     pub created_at: String,
+    /// A name the user gave the session; absent or null shows the id.
+    #[serde(default)]
+    pub name: Option<String>,
     /// Where the session came from.
     pub source: Source,
     /// Clock of all timestamps.

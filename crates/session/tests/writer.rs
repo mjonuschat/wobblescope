@@ -43,6 +43,7 @@ fn base(id: &str) -> SessionMeta {
         format_version: 1,
         id: id.to_owned(),
         created_at: "2026-11-01T12:00:00Z".to_owned(),
+        name: None,
         source: Source::Capture,
         time_domain: TimeDomain::KlipperPrintTime,
         axes_map_run: None,

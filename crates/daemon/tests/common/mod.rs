@@ -93,6 +93,7 @@ impl Spec {
             format_version: 1,
             id: self.id.clone(),
             created_at: self.created_at.clone(),
+            name: None,
             source: self.source.clone(),
             time_domain: TimeDomain::KlipperPrintTime,
             axes_map_run: None,

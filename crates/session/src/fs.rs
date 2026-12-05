@@ -14,7 +14,7 @@ use wobblescope_core::RawSamples;
 
 use crate::SessionError;
 use crate::codec::{decode_samples, encode_samples};
-use crate::meta::{SegmentFile, SessionMeta, validate_session_id};
+use crate::meta::{SegmentFile, SessionMeta, normalize_name, validate_session_id};
 
 pub(crate) const META_FILE: &str = "meta.json";
 
@@ -130,6 +130,51 @@ pub fn open_session(root: &Path, id: &str) -> Result<Session, SessionError> {
     let text = fs::read_to_string(regular_file(&meta_path)?)?;
     let meta = SessionMeta::from_json(&text)?;
     Ok(Session { dir, meta })
+}
+
+/// Sets or clears the name of the sealed session `id`, replacing its `meta.json` atomically, and
+/// returns the stored (normalised) name.
+///
+/// The original JSON object is edited, so fields this version does not know survive. The new
+/// file is staged as `meta.json.tmp` and renamed over `meta.json`; a failure before the rename
+/// removes the staging file. The final sync of the session directory is best-effort.
+///
+/// # Errors
+/// [`SessionError::NotSealed`] for a missing session, any [`open_session`] error, or an I/O or
+/// JSON error.
+pub fn set_session_name(
+    root: &Path,
+    id: &str,
+    name: Option<&str>,
+) -> Result<Option<String>, SessionError> {
+    let session = open_session(root, id)?;
+    let dir = session.dir;
+    let stored = name.and_then(normalize_name);
+    let meta_path = dir.join(META_FILE);
+    let staging = dir.join(format!("{META_FILE}.tmp"));
+    let stage = || -> Result<(), SessionError> {
+        let mut value: serde_json::Value = serde_json::from_str(&fs::read_to_string(&meta_path)?)?;
+        let object = value.as_object_mut().ok_or_else(|| SessionError::Invalid {
+            field: META_FILE.to_owned(),
+            reason: "not a JSON object".to_owned(),
+        })?;
+        object.insert(
+            "name".to_owned(),
+            stored.clone().map_or(serde_json::Value::Null, Into::into),
+        );
+        if fs::symlink_metadata(&staging).is_ok() {
+            remove_entry(&staging)?;
+        }
+        write_synced(&staging, serde_json::to_string(&value)?.as_bytes())?;
+        fs::rename(&staging, &meta_path)?;
+        Ok(())
+    };
+    if let Err(e) = stage() {
+        let _ = fs::remove_file(&staging);
+        return Err(e);
+    }
+    sync_dir(&dir);
+    Ok(stored)
 }
 
 /// Writes `meta` and the recordings `source` supplies, then seals the session by renaming its

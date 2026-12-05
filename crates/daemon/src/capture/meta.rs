@@ -78,6 +78,7 @@ pub fn initial(
         format_version: format_version(stepped.is_some()),
         id: id.to_owned(),
         created_at: created_at.to_owned(),
+        name: None,
         source: Source::Capture,
         time_domain: TimeDomain::KlipperPrintTime,
         axes_map_run: None,
