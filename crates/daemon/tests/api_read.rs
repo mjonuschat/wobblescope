@@ -399,3 +399,44 @@ async fn the_kind_filter_keeps_only_sessions_of_that_kind() {
         assert!(ids(&body).is_empty(), "{kind}");
     }
 }
+
+fn disposition(headers: &axum::http::HeaderMap) -> &str {
+    headers["content-disposition"].to_str().unwrap()
+}
+
+async fn download_disposition(name: Option<&str>) -> String {
+    let dir = TempDir::new().unwrap();
+    seal_in(dir.path(), &Spec::new("s1", "2026-10-01T10:00:00Z"));
+    let (s, _) = open(dir.path(), BIG);
+    if let Some(name) = name {
+        s.set_name("s1", Some(name)).unwrap();
+    }
+    let (status, headers, _) =
+        send(&app(Some(s)), request("GET", "/api/sessions/s1/download")).await;
+    assert_eq!(status, StatusCode::OK);
+    disposition(&headers).to_owned()
+}
+
+#[tokio::test]
+async fn the_download_is_named_after_the_slug() {
+    assert_eq!(
+        download_disposition(Some("After belt swap")).await,
+        "attachment; filename=\"after-belt-swap.zip\""
+    );
+}
+
+#[tokio::test]
+async fn a_session_without_a_name_downloads_as_its_id() {
+    assert_eq!(
+        download_disposition(None).await,
+        "attachment; filename=\"s1.zip\""
+    );
+}
+
+#[tokio::test]
+async fn a_name_of_only_punctuation_downloads_as_its_id() {
+    assert_eq!(
+        download_disposition(Some("///")).await,
+        "attachment; filename=\"s1.zip\""
+    );
+}

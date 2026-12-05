@@ -10,6 +10,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use tokio::io::AsyncReadExt;
 
+use super::download_name::download_file_name;
 use super::error::{ApiError, ApiPath};
 use super::{Store, blocking};
 use crate::results::container::sha256_hex;
@@ -72,8 +73,12 @@ pub(super) async fn download_session(
     Store(storage): Store,
     ApiPath(id): ApiPath<String>,
 ) -> Result<Response, ApiError> {
-    let name = id.clone();
-    let (file, guard) = blocking(move || Ok(storage.session_zip(&id)?)).await?;
+    let (file, guard, file_name) = blocking(move || {
+        let (file, guard) = storage.session_zip(&id)?;
+        let name = storage.get(&id).and_then(|summary| summary.name);
+        Ok((file, guard, download_file_name(name.as_deref(), &id)))
+    })
+    .await?;
     let length = file
         .metadata()
         .map_err(|e| ApiError::internal(format!("reading the archive failed: {e}")))?
@@ -100,7 +105,7 @@ pub(super) async fn download_session(
             (CONTENT_LENGTH, length.to_string()),
             (
                 CONTENT_DISPOSITION,
-                format!("attachment; filename=\"{name}.zip\""),
+                format!("attachment; filename=\"{file_name}\""),
             ),
         ],
         Body::from_stream(stream),

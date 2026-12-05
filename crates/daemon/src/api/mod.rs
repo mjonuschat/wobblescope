@@ -2,6 +2,7 @@
 //! on a blocking thread.
 
 mod access;
+mod download_name;
 mod error;
 mod hold;
 mod imports;
