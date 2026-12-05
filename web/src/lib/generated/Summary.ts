@@ -13,6 +13,10 @@ export type Summary = {
  */
 id: string, 
 /**
+ * The user's name for the session, when set.
+ */
+name: string | null, 
+/**
  * The writer's RFC 3339 timestamp, as recorded.
  */
 created_at: string, 

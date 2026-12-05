@@ -28,6 +28,10 @@ id: string,
  */
 created_at: string, 
 /**
+ * A name the user gave the session; absent or null shows the id.
+ */
+name: string | null, 
+/**
  * Where the session came from.
  */
 source: Source, 

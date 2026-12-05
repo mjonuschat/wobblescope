@@ -265,3 +265,12 @@ fn an_empty_sessions_directory_gives_an_empty_index() {
     assert_eq!(index.len(), 0);
     assert_eq!(index.used_bytes(), 0);
 }
+
+#[test]
+fn a_session_written_without_a_name_has_none_in_its_summary() {
+    let dir = TempDir::new().unwrap();
+    seal(dir.path(), &Spec::new("s1", "2026-10-01T10:00:00Z"));
+    let (index, skipped) = scan_dir(dir.path(), &Pins::default());
+    assert!(skipped.is_empty());
+    assert_eq!(index.get("s1").unwrap().name, None);
+}

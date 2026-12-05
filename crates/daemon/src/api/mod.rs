@@ -25,7 +25,7 @@ use axum::Router;
 use axum::extract::{DefaultBodyLimit, FromRequestParts};
 use axum::http::request::Parts;
 use axum::middleware;
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 
 pub use access::AccessGuard;
 pub use error::ApiError;
@@ -33,7 +33,7 @@ pub use hold::{HoldClientMessage, HoldServerMessage, HoldSocketTimings};
 pub use motor_tuning::{MotorRegisters, MotorTuning, Register, RegisterDifference};
 pub use printer::{HomeAxes, Homed, LevelKind, Levelled, PrinterState};
 pub use results::ResultList;
-pub use sessions::{ImportQuery, ListQuery, PinRequest, SessionDetail, SessionList};
+pub use sessions::{ImportQuery, ListQuery, NameRequest, PinRequest, SessionDetail, SessionList};
 pub use status::{StatusResponse, StorageState, StorageStatus};
 pub use tests::{StartedTest, StopDispatched};
 
@@ -276,6 +276,7 @@ fn session_routes() -> Router<ApiState> {
                 .patch(sessions::pin)
                 .delete(sessions::delete),
         )
+        .route("/sessions/{id}/name", put(sessions::rename))
         .route(
             "/sessions/{id}/samples/{chip}/{segment}",
             get(samples::download),

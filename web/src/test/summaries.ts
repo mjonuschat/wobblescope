@@ -5,6 +5,7 @@ export function summary(id: string, over: Partial<Summary> = {}): Summary {
   return {
     id,
     created_at: "2026-10-31T12:00:00Z",
+    name: null,
     created_at_unix: 1793448000,
     source: "Capture",
     outcome: "Complete",

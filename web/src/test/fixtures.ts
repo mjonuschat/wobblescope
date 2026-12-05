@@ -49,6 +49,7 @@ export function twoAxisMeta(id = "s1"): SessionMeta {
     format_version: 1,
     id,
     created_at: "2026-10-31T12:00:00Z",
+    name: null,
     source: "Capture",
     time_domain: "KlipperPrintTime",
     mode: null,

@@ -41,6 +41,8 @@ pub enum OutcomeKind {
 pub struct Summary {
     /// Session id, also its directory name.
     pub id: String,
+    /// The user's name for the session, when set.
+    pub name: Option<String>,
     /// The writer's RFC 3339 timestamp, as recorded.
     pub created_at: String,
     /// `created_at` as seconds since the Unix epoch, used for ordering and range filters.
@@ -83,6 +85,7 @@ impl Summary {
     pub fn from_meta(meta: &SessionMeta, size_bytes: u64, pinned: bool) -> Result<Self, String> {
         Ok(Self {
             id: meta.id.clone(),
+            name: meta.name.clone(),
             created_at: meta.created_at.clone(),
             created_at_unix: created_at_unix(&meta.created_at)?,
             source: match meta.source {
@@ -185,6 +188,14 @@ impl Index {
     pub fn set_pinned(&mut self, id: &str, pinned: bool) {
         if let Some(s) = self.sessions.get_mut(id) {
             s.pinned = pinned;
+        }
+    }
+
+    /// Records the name of `id` and the bytes it now occupies.
+    pub fn set_name(&mut self, id: &str, name: Option<String>, size_bytes: u64) {
+        if let Some(s) = self.sessions.get_mut(id) {
+            s.name = name;
+            s.size_bytes = size_bytes;
         }
     }
 

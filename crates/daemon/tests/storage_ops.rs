@@ -196,3 +196,69 @@ fn usage_reports_every_number() {
     assert_eq!(u.free_bytes, 777);
     assert_eq!(u.session_count, 2);
 }
+
+fn dir_size(dir: &std::path::Path) -> u64 {
+    fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().metadata().unwrap().len())
+        .sum()
+}
+
+#[test]
+fn set_name_updates_the_summary_and_the_meta() {
+    let dir = TempDir::new().unwrap();
+    seal_in(dir.path(), &Spec::new("s1", "2026-10-01T10:00:00Z"));
+    let (s, _) = open(dir.path(), BIG);
+    let summary = s.set_name("s1", Some("  Belt  test ")).unwrap();
+    assert_eq!(summary.name.as_deref(), Some("Belt test"));
+    assert_eq!(s.get("s1").unwrap().name.as_deref(), Some("Belt test"));
+    let (summary, meta) = s.session("s1").unwrap();
+    assert_eq!(summary.name.as_deref(), Some("Belt test"));
+    assert_eq!(meta.name.as_deref(), Some("Belt test"));
+}
+
+#[test]
+fn set_name_clears_with_none_and_with_whitespace() {
+    let dir = TempDir::new().unwrap();
+    seal_in(dir.path(), &Spec::new("s1", "2026-10-01T10:00:00Z"));
+    let (s, _) = open(dir.path(), BIG);
+    s.set_name("s1", Some("a")).unwrap();
+    assert_eq!(s.set_name("s1", None).unwrap().name, None);
+    s.set_name("s1", Some("a")).unwrap();
+    assert_eq!(s.set_name("s1", Some(" \n ")).unwrap().name, None);
+    assert_eq!(s.session("s1").unwrap().1.name, None);
+}
+
+#[test]
+fn set_name_survives_a_restart() {
+    let dir = TempDir::new().unwrap();
+    seal_in(dir.path(), &Spec::new("s1", "2026-10-01T10:00:00Z"));
+    let (s, _) = open(dir.path(), BIG);
+    s.set_name("s1", Some("Keep me")).unwrap();
+    drop(s);
+    let (s, _) = open(dir.path(), BIG);
+    assert_eq!(s.get("s1").unwrap().name.as_deref(), Some("Keep me"));
+}
+
+#[test]
+fn set_name_of_an_unknown_session_is_not_found() {
+    let dir = TempDir::new().unwrap();
+    let (s, _) = open(dir.path(), BIG);
+    let err = s.set_name("nope", Some("x")).unwrap_err();
+    assert!(matches!(err, StorageError::NotFound(id) if id == "nope"));
+}
+
+#[test]
+fn set_name_refreshes_size_bytes() {
+    let dir = TempDir::new().unwrap();
+    seal_in(dir.path(), &Spec::new("s1", "2026-10-01T10:00:00Z"));
+    let (s, _) = open(dir.path(), BIG);
+    let before = s.set_name("s1", Some("a")).unwrap().size_bytes;
+    let summary = s.set_name("s1", Some(&"n".repeat(80))).unwrap();
+    assert!(summary.size_bytes > before);
+    assert_eq!(
+        summary.size_bytes,
+        dir_size(&sessions_dir(dir.path()).join("s1"))
+    );
+    assert_eq!(size_of(&s, "s1"), summary.size_bytes);
+}

@@ -114,6 +114,7 @@ export function calibrationMeta(id = "cal1"): SessionMeta {
     format_version: 2,
     id,
     created_at: "2026-11-12T00:00:00Z",
+    name: null,
     source: "Capture",
     time_domain: "KlipperPrintTime",
     mode: null,

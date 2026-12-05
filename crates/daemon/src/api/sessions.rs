@@ -124,6 +124,24 @@ pub struct PinRequest {
     pub pinned: bool,
 }
 
+/// The body of `PUT /api/sessions/{id}/name`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct NameRequest {
+    /// The new name; `null` or a name of only whitespace clears it.
+    pub name: Option<String>,
+}
+
+pub(super) async fn rename(
+    Store(storage): Store,
+    ApiPath(id): ApiPath<String>,
+    ApiJson(request): ApiJson<NameRequest>,
+) -> Result<Json<Summary>, ApiError> {
+    let summary = blocking(move || Ok(storage.set_name(&id, request.name.as_deref())?)).await?;
+    Ok(Json(summary))
+}
+
 pub(super) async fn pin(
     Store(storage): Store,
     ApiPath(id): ApiPath<String>,

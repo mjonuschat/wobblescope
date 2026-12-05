@@ -546,3 +546,93 @@ async fn the_capture_writes_are_refused_across_sites_and_nothing_is_started() {
         assert_eq!(body_json(&body)["error"], "cross_origin", "{uri}");
     }
 }
+
+fn put_name(uri: &str, body: &str) -> Request<Body> {
+    write(
+        "PUT",
+        uri,
+        &[
+            ("x-wobblescope-client", "1"),
+            ("content-type", "application/json"),
+        ],
+        body.as_bytes().to_vec(),
+    )
+}
+
+#[tokio::test]
+async fn put_name_sets_it_and_returns_the_summary() {
+    let (_d, s) = one_session();
+    let app = app(Some(s));
+    let (status, _, body) = send(
+        &app,
+        put_name("/api/sessions/s1/name", r#"{"name": "Belt test"}"#),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let v = body_json(&body);
+    assert_eq!(v["id"], "s1");
+    assert_eq!(v["name"], "Belt test");
+    let (_, got) = json(&app, "GET", "/api/sessions/s1").await;
+    assert_eq!(got["summary"]["name"], "Belt test");
+    assert_eq!(got["meta"]["name"], "Belt test");
+}
+
+#[tokio::test]
+async fn put_null_clears_the_name() {
+    let (_d, s) = one_session();
+    let app = app(Some(s));
+    send(&app, put_name("/api/sessions/s1/name", r#"{"name": "x"}"#)).await;
+    let (status, _, body) =
+        send(&app, put_name("/api/sessions/s1/name", r#"{"name": null}"#)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body_json(&body)["name"].is_null());
+}
+
+#[tokio::test]
+async fn put_cuts_a_long_name_instead_of_refusing_it() {
+    let (_d, s) = one_session();
+    let app = app(Some(s));
+    let long = "a".repeat(100);
+    let (status, _, body) = send(
+        &app,
+        put_name("/api/sessions/s1/name", &format!(r#"{{"name": "{long}"}}"#)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body_json(&body)["name"], "a".repeat(80));
+}
+
+#[tokio::test]
+async fn put_with_only_a_newline_clears_the_name() {
+    let (_d, s) = one_session();
+    let app = app(Some(s));
+    send(&app, put_name("/api/sessions/s1/name", r#"{"name": "x"}"#)).await;
+    let (status, _, body) =
+        send(&app, put_name("/api/sessions/s1/name", r#"{"name": "\n"}"#)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body_json(&body)["name"].is_null());
+}
+
+#[tokio::test]
+async fn put_with_an_unknown_field_is_400() {
+    let (_d, s) = one_session();
+    let app = app(Some(s));
+    let (status, _, _) = send(
+        &app,
+        put_name("/api/sessions/s1/name", r#"{"name": "x", "y": 1}"#),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn put_on_an_unknown_session_is_404() {
+    let (_d, s) = one_session();
+    let app = app(Some(s));
+    let (status, _, _) = send(
+        &app,
+        put_name("/api/sessions/nope/name", r#"{"name": "x"}"#),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

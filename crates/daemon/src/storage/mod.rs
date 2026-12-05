@@ -22,7 +22,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde::Serialize;
 use wobblescope_session::SessionError;
-use wobblescope_session::fs::{Session, open_session, remove_session, sweep_leftovers};
+use wobblescope_session::fs::{
+    Session, open_session, remove_session, set_session_name, sweep_leftovers,
+};
 use wobblescope_session::meta::SessionMeta;
 use wobblescope_session::writer::{Recovery, recover_unsealed};
 
@@ -446,6 +448,32 @@ impl Storage {
         st.pins = next;
         st.index.set_pinned(id, false);
         Ok(())
+    }
+
+    /// Sets or clears the name of a session. The name is normalized; `None` or a name that
+    /// normalizes to nothing clears it.
+    ///
+    /// # Errors
+    /// [`StorageError::NotFound`] for an unknown or vanished session, or the error from
+    /// rewriting its metadata.
+    pub fn set_name(&self, id: &str, name: Option<&str>) -> Result<Summary, StorageError> {
+        let mut st = self.inner.lock();
+        if st.index.get(id).is_none() {
+            return Err(StorageError::NotFound(id.to_owned()));
+        }
+        let stored = match set_session_name(&self.inner.sessions_dir, id, name) {
+            Ok(stored) => stored,
+            Err(SessionError::NotSealed { .. }) => {
+                return Err(StorageError::NotFound(id.to_owned()));
+            }
+            Err(e) => return Err(e.into()),
+        };
+        let size = self.open_sealed(id)?.size_bytes()?;
+        st.index.set_name(id, stored, size);
+        st.index
+            .get(id)
+            .cloned()
+            .ok_or_else(|| StorageError::NotFound(id.to_owned()))
     }
 
     /// Deletes a session.
