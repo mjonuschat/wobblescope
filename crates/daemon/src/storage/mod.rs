@@ -469,10 +469,8 @@ impl Storage {
             Err(e) => return Err(e.into()),
         };
         let size = self.open_sealed(id)?.size_bytes()?;
-        st.index.set_name(id, stored, size);
         st.index
-            .get(id)
-            .cloned()
+            .set_name(id, stored, size)
             .ok_or_else(|| StorageError::NotFound(id.to_owned()))
     }
 

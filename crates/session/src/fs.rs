@@ -162,6 +162,9 @@ pub fn set_session_name(
             "name".to_owned(),
             stored.clone().map_or(serde_json::Value::Null, Into::into),
         );
+        // A crash between writing the staging file and renaming it can leave one behind, and
+        // `write_synced` uses `create_new`, which would refuse it. Remove it first; a symlink
+        // there is unlinked, not followed.
         if fs::symlink_metadata(&staging).is_ok() {
             remove_entry(&staging)?;
         }

@@ -191,12 +191,13 @@ impl Index {
         }
     }
 
-    /// Records the name of `id` and the bytes it now occupies.
-    pub fn set_name(&mut self, id: &str, name: Option<String>, size_bytes: u64) {
-        if let Some(s) = self.sessions.get_mut(id) {
-            s.name = name;
-            s.size_bytes = size_bytes;
-        }
+    /// Records the name of `id` and the bytes it now occupies, and returns the updated summary,
+    /// or `None` if `id` is not indexed.
+    pub fn set_name(&mut self, id: &str, name: Option<String>, size_bytes: u64) -> Option<Summary> {
+        let s = self.sessions.get_mut(id)?;
+        s.name = name;
+        s.size_bytes = size_bytes;
+        Some(s.clone())
     }
 
     /// All summaries.

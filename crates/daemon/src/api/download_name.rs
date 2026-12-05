@@ -1,6 +1,5 @@
 //! The file name of a session download.
 
-/// The longest slug, in characters.
 const SLUG_LIMIT: usize = 60;
 
 /// An ASCII slug of `name`: lowercase letters and digits, runs of anything else as one `-`, no

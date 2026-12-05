@@ -1,5 +1,5 @@
-//! `pins.json`: the ids of sessions the user pinned. Sealed sessions are immutable, so pin
-//! state lives here, beside the sessions directory.
+//! `pins.json`: the ids of sessions the user pinned. Pin state is not kept in the session
+//! directory, so it lives here, beside the sessions directory.
 
 use std::collections::BTreeSet;
 use std::fs::{self, File};
