@@ -14,12 +14,17 @@ import { PrinterControls } from "@/components/PrinterControls";
 import { StatusBanner } from "@/components/StatusBanner";
 import { StatusDots } from "@/components/StatusDots";
 import { useRecoverStorage, useSettings, useStatus } from "@/lib/api/queries";
+import { parseLayout, setResultsLayout, useResultsLayout } from "@/lib/resultsLayout";
 import { offersBelts, offersVibrations } from "@/pages/run/kinds";
 import { PROFILE_LABELS } from "@/pages/session/SelectionControls";
 import { parseProfile, PROFILES, setDefaultProfile, useDefaultProfile } from "@/pages/session/selectionStore";
 import { PreferencesMenu } from "@mjonuschat/ui-kit/PreferencesMenu";
 import { AppShell, type NavEntry, type ProductBranding } from "@mjonuschat/ui-kit/shell";
 
+const layoutOptions = [
+  { value: "tabs", label: "Tabs" },
+  { value: "side-by-side", label: "Side by side" },
+];
 const profileOptions = PROFILES.map((profile) => ({ value: profile, label: PROFILE_LABELS[profile] }));
 
 const base = import.meta.env.BASE_URL;
@@ -37,6 +42,7 @@ export const pageKey = (path: string) => (/^\/(sessions|results)$/.test(path) ? 
 export function RootLayout() {
   useRecoverStorage();
   const defaultProfile = useDefaultProfile();
+  const resultsLayout = useResultsLayout();
   const version = useStatus().data?.version;
   const kinematics = useSettings().data?.machine.kinematics;
   const beltsOffered = offersBelts(kinematics);
@@ -70,11 +76,20 @@ export function RootLayout() {
           <PrinterControls />
           <div className="ml-3">
             <PreferencesMenu
-              defaultProfile={{
-                value: defaultProfile,
-                options: profileOptions,
-                onChange: (value) => setDefaultProfile(parseProfile(value)),
-              }}
+              preferences={[
+                {
+                  label: "Results layout",
+                  value: resultsLayout,
+                  options: layoutOptions,
+                  onChange: (value) => setResultsLayout(parseLayout(value)),
+                },
+                {
+                  label: "Default profile",
+                  value: defaultProfile,
+                  options: profileOptions,
+                  onChange: (value) => setDefaultProfile(parseProfile(value)),
+                },
+              ]}
             />
           </div>
         </>

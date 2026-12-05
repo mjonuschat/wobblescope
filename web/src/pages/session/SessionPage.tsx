@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { Button } from "@mjonuschat/ui-kit/ui/button";
 import { sessionDownloadUrl } from "@/lib/api/endpoints";
 import { useSession } from "@/lib/api/queries";
-import { useResultsLayout } from "@mjonuschat/ui-kit/resultsLayout";
+import { useResultsLayout } from "@/lib/resultsLayout";
 
 import { sessionAxes } from "./axes";
 import { SessionResults } from "./SessionResults";

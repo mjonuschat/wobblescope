@@ -11,7 +11,7 @@ import { fakeSelect } from "@/test/selection";
 import { stubApiWithStatus as stubApi } from "@/test/status";
 import { renderRoute } from "@/test/render";
 import { summary } from "@/test/summaries";
-import { setResultsLayout } from "@mjonuschat/ui-kit/resultsLayout";
+import { setResultsLayout } from "@/lib/resultsLayout";
 
 const fake = vi.hoisted(() => ({
   analyze: vi.fn(),

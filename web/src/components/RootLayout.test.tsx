@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { toast } from "sonner";
 
+import { setResultsLayout } from "@/lib/resultsLayout";
 import { setDefaultProfile } from "@/pages/session/selectionStore";
 import { renderRoute } from "@/test/render";
 import { stubApiWithStatus } from "@/test/status";
@@ -32,6 +33,20 @@ describe("the root layout", () => {
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Rethonance" }));
     expect(window.localStorage.getItem("wobblescope-default-profile")).toBe("rethonance");
     act(() => setDefaultProfile("balanced"));
+    window.localStorage.clear();
+  });
+
+  it("changes the results layout from the preferences menu", async () => {
+    stubApiWithStatus(() => ({ status: 404, body: { error: "not_found", message: "no" } }));
+    renderRoute("/");
+    fireEvent.click(await screen.findByRole("button", { name: "Preferences" }));
+    expect((await screen.findByRole("menuitemradio", { name: "Side by side" })).getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    expect(screen.getByRole("menuitemradio", { name: "Tabs" }).getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Tabs" }));
+    expect(window.localStorage.getItem("wobblescope-results-layout")).toBe("tabs");
+    act(() => setResultsLayout("side-by-side"));
     window.localStorage.clear();
   });
 });

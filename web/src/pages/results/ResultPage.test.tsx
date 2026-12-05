@@ -9,7 +9,7 @@ import { fakeSelect } from "@/test/selection";
 import { renderRoute } from "@/test/render";
 import { SAVED_SNIPPET, resultDetail, resultSummary } from "@/test/results";
 import { stubApiWithStatus as stubApi } from "@/test/status";
-import { setResultsLayout } from "@mjonuschat/ui-kit/resultsLayout";
+import { setResultsLayout } from "@/lib/resultsLayout";
 
 const fake = vi.hoisted(() => ({
   analyze: vi.fn(),

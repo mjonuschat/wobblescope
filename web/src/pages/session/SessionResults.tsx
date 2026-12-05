@@ -2,8 +2,8 @@ import { type ReactNode, useState } from "react";
 
 import { useSessionAnalysis } from "@/analysis/useSessionAnalysis";
 import { Panel } from "@mjonuschat/ui-kit/Panel";
-import { axisTabClass, axisTabsListClass } from "@mjonuschat/ui-kit/axisTabs";
-import { useResultsLayout } from "@mjonuschat/ui-kit/resultsLayout";
+import { axisTabClass, axisTabsListClass } from "@/lib/axisTabs";
+import { useResultsLayout } from "@/lib/resultsLayout";
 import { Waiting } from "@/components/Waiting";
 import { Tabs, TabsList, TabsTrigger } from "@mjonuschat/ui-kit/ui/tabs";
 import { useSession } from "@/lib/api/queries";

@@ -7,7 +7,7 @@ import { useSessionAnalysis } from "@/analysis/useSessionAnalysis";
 import { ArrowLeftIcon } from "lucide-react";
 
 import { DownloadProgress } from "@/components/DownloadProgress";
-import { axisTabClass, axisTabsListClass } from "@mjonuschat/ui-kit/axisTabs";
+import { axisTabClass, axisTabsListClass } from "@/lib/axisTabs";
 import { Waiting } from "@/components/Waiting";
 import { Button } from "@mjonuschat/ui-kit/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@mjonuschat/ui-kit/ui/tabs";
@@ -31,7 +31,7 @@ import { type AxisInput, useSelection } from "../session/useSelection";
 import { compareAnalyses } from "./compare";
 import { Alert } from "@mjonuschat/ui-kit/Alert";
 import { PageHeader } from "@mjonuschat/ui-kit/PageHeader";
-import { useResultsLayout } from "@mjonuschat/ui-kit/resultsLayout";
+import { useResultsLayout } from "@/lib/resultsLayout";
 
 type AxisSnapshot = ResultDetail["record"]["axes"][number];
 
