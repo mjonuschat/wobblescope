@@ -19,7 +19,6 @@ import {
   LABEL_LIFT,
   axisTooltip,
   base,
-  formatReading,
   interp,
   labelLevels,
   palette,
@@ -227,7 +226,7 @@ export function psdOption({
     ...base(null, maxFreq, theme),
     // A shaper's curve is the share of vibration it lets through; a measured curve is a strength.
     tooltip: axisTooltip("Hz", (value, item) =>
-      shapers.includes(item.seriesName ?? "") ? `${Math.round(value * 100)}%` : formatReading(value),
+      shapers.includes(item.seriesName ?? "") ? `${Math.round(value * 100)}%` : siEnergy(value),
     ),
     grid: {
       top: shapers.length > 0 ? (shaped.length > 0 ? 112 : 84) : 52,

@@ -261,7 +261,7 @@ describe("psdOption shaper curves", () => {
       { seriesName: rec.all[0].name, marker: "", value: [48.2, 0.3897912564667283] },
       { seriesName: "Sum", marker: "", value: [48.2, 26069.403862649157] },
     ]).split("<br/>");
-    expect(lines).toEqual(["48.2 Hz", `${rec.all[0].name}: 39%`, "Sum: 26,070"]);
+    expect(lines).toEqual(["48.2 Hz", `${rec.all[0].name}: 39%`, "Sum: 26.1k"]);
   });
 });
 
@@ -276,6 +276,13 @@ describe("pointLabel", () => {
 
 describe("summedOption", () => {
   const option = summedOption(analysis().summed!, 200);
+
+  it("writes a reading in the tooltip with an SI suffix", () => {
+    const { formatter } = (option as { tooltip: { formatter: (items: unknown) => string } }).tooltip;
+    expect(formatter([{ seriesName: "Total", marker: "", value: [50, 1341.6751077824945] }])).toBe(
+      "50 Hz<br/>Total: 1.34k",
+    );
+  });
 
   it("writes the axis labels with an SI suffix", () => {
     const { formatter } = (option as { yAxis: { axisLabel: { formatter: (v: number) => string } } }).yAxis.axisLabel;
@@ -328,6 +335,13 @@ describe("liveSpectrumOption", () => {
   };
   const live = (option as { series: Live[] }).series;
   const byName = (name: string) => live.find((s) => s.name === name)!;
+
+  it("writes a reading in the tooltip with an SI suffix", () => {
+    const { formatter } = (option as { tooltip: { formatter: (items: unknown) => string } }).tooltip;
+    expect(formatter([{ seriesName: "Total", marker: "", value: [50, 1341.6751077824945] }])).toBe(
+      "50 Hz<br/>Total: 1.34k",
+    );
+  });
 
   it("writes the axis labels with an SI suffix", () => {
     const { formatter } = (option as { yAxis: { axisLabel: { formatter: (v: number) => string } } }).yAxis.axisLabel;
@@ -528,6 +542,16 @@ describe("psdOption peaks, thresholds and scale", () => {
 
   const leftAxis = (o: unknown) =>
     (o as { yAxis: { min: number; max: number; axisLabel: { formatter: (v: number) => string } }[] }).yAxis[0];
+
+  it("writes a measured reading in the tooltip with an SI suffix", () => {
+    expect(
+      (
+        psdOption({ chip: one, recommendation: null, maxFreq: 200 }) as unknown as {
+          tooltip: { formatter: (items: unknown) => string };
+        }
+      ).tooltip.formatter([{ seriesName: "Total", marker: "", value: [50, 1341.6751077824945] }]),
+    ).toBe("50 Hz<br/>Total: 1.34k");
+  });
 
   it("writes the left axis labels with an SI suffix and three significant digits", () => {
     const { formatter } = leftAxis(psdOption({ chip: one, recommendation: null, maxFreq: 200 })).axisLabel;

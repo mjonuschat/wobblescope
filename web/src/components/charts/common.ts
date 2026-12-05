@@ -1,7 +1,7 @@
 import type { EChartsCoreOption } from "echarts/core";
 
 import type { ChartTheme } from "@mjonuschat/ui-kit/chartTheme";
-import { formatFrequency } from "./format";
+import { formatFrequency, siEnergy } from "./format";
 
 /** Pairs each value with its bin. `xs` may be longer than `ys`: a shaper whose range ends lower has fewer values. */
 export const zip = (xs: number[], ys: number[]) => ys.map((y, i) => [xs[i], y]);
@@ -52,13 +52,7 @@ export interface AxisTooltipItem {
   value?: unknown;
 }
 
-export function formatReading(value: number): string {
-  if (!Number.isFinite(value)) return "";
-  if (value !== 0 && Math.abs(value) < 0.01) return value.toExponential(3);
-  return value.toLocaleString("en-US", { maximumSignificantDigits: 4 });
-}
-
-export function axisTooltip(xUnit = "Hz", format: (value: number, item: AxisTooltipItem) => string = formatReading) {
+export function axisTooltip(xUnit = "Hz", format: (value: number, item: AxisTooltipItem) => string = siEnergy) {
   return {
     trigger: "axis" as const,
     formatter: (params: AxisTooltipItem | AxisTooltipItem[]): string => {
