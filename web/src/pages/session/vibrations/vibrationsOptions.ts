@@ -4,6 +4,7 @@ import type { MotorResult } from "@/lib/generated/MotorResult";
 import type { VibrationsResult } from "@/lib/generated/VibrationsResult";
 import { INFERNO, ON_HEATMAP } from "@/components/charts/colormaps";
 import { axisTooltip, zoomControls } from "@/components/charts/common";
+import { siEnergy } from "@/components/charts/format";
 import { clampIndex, closestIndex } from "@/components/charts/indexes";
 import { LEGEND_LEFT } from "@/components/charts/options";
 import { mixColors } from "@mjonuschat/ui-kit/color";
@@ -47,14 +48,6 @@ const base = (theme: ChartTheme): EChartsCoreOption => ({
   textStyle: { color: theme.text },
   color: [theme.accent, ...theme.series],
 });
-
-export function siEnergy(value: number): string {
-  if (!Number.isFinite(value) || value === 0) return "0";
-  const units = ["", "k", "M", "G", "T"];
-  const power = Math.max(0, Math.min(units.length - 1, Math.floor(Math.log10(Math.abs(value)) / 3)));
-  const scaled = value / 1000 ** power;
-  return `${Number(scaled.toPrecision(3))}${units[power]}`;
-}
 
 /** Log10 of the cells, a cell at or below zero taking the log of the smallest positive cell. */
 function logGrid(rows: number[][]): { logs: number[][]; min: number; max: number } {

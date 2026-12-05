@@ -26,6 +26,7 @@ import {
   splitLine,
   zip,
 } from "./common";
+import { siEnergy } from "./format";
 
 /** Where a probe point is, or its number when its position is not known. */
 export function pointLabel(index: number, probePoints: ProbePoint[]): string {
@@ -260,10 +261,7 @@ export function psdOption({
         splitLine: splitLine(theme),
         min: 0,
         max: maxScale && maxScale > 0 ? maxScale : autoscale(chip, maxFreq),
-        axisLabel: {
-          formatter: (value: number) =>
-            Number(value.toPrecision(3)).toLocaleString("en-US", { maximumFractionDigits: 20 }),
-        },
+        axisLabel: { formatter: siEnergy },
       },
       {
         type: "value",
@@ -304,7 +302,13 @@ export function summedOption(
       selected: { X: false, Y: false, Z: false },
       textStyle: { color: theme.text },
     },
-    yAxis: { type: "value", name: "Vibration strength", splitLine: splitLine(theme), max },
+    yAxis: {
+      type: "value",
+      name: "Vibration strength",
+      axisLabel: { formatter: siEnergy },
+      splitLine: splitLine(theme),
+      max,
+    },
     series: curves.map(([name, values]) => ({
       name,
       type: "line",
@@ -405,7 +409,7 @@ export function liveSpectrumOption({
     ...base(null, maxHz, theme),
     grid: { top: 64, left: 64, right: 24, bottom: 40 },
     legend: { type: "scroll", top: 0, left: 56, textStyle: { color: theme.text } },
-    yAxis: { type: "value", name: "PSD", splitLine: splitLine(theme) },
+    yAxis: { type: "value", name: "PSD", axisLabel: { formatter: siEnergy }, splitLine: splitLine(theme) },
     series,
   };
 }

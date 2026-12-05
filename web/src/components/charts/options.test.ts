@@ -277,6 +277,12 @@ describe("pointLabel", () => {
 describe("summedOption", () => {
   const option = summedOption(analysis().summed!, 200);
 
+  it("writes the axis labels with an SI suffix", () => {
+    const { formatter } = (option as { yAxis: { axisLabel: { formatter: (v: number) => string } } }).yAxis.axisLabel;
+    expect(formatter(2_000_000)).toBe("2M");
+    expect(formatter(1500)).toBe("1.5k");
+  });
+
   it("has no heading of its own and a plain axis name", () => {
     expect((option as { title?: unknown }).title).toBeUndefined();
     expect((option as { yAxis: { name: string } }).yAxis.name).toBe("Vibration strength");
@@ -322,6 +328,12 @@ describe("liveSpectrumOption", () => {
   };
   const live = (option as { series: Live[] }).series;
   const byName = (name: string) => live.find((s) => s.name === name)!;
+
+  it("writes the axis labels with an SI suffix", () => {
+    const { formatter } = (option as { yAxis: { axisLabel: { formatter: (v: number) => string } } }).yAxis.axisLabel;
+    expect(formatter(2_000_000)).toBe("2M");
+    expect(formatter(1500)).toBe("1.5k");
+  });
 
   it("does not animate, since it is rebuilt several times a second", () => {
     expect((option as { animation?: boolean }).animation).toBe(false);
@@ -517,9 +529,10 @@ describe("psdOption peaks, thresholds and scale", () => {
   const leftAxis = (o: unknown) =>
     (o as { yAxis: { min: number; max: number; axisLabel: { formatter: (v: number) => string } }[] }).yAxis[0];
 
-  it("writes the left axis labels to three significant digits", () => {
+  it("writes the left axis labels with an SI suffix and three significant digits", () => {
     const { formatter } = leftAxis(psdOption({ chip: one, recommendation: null, maxFreq: 200 })).axisLabel;
-    expect(formatter(1341.6751077824945)).toBe("1,340");
+    expect(formatter(1341.6751077824945)).toBe("1.34k");
+    expect(formatter(2_500_000)).toBe("2.5M");
     expect(formatter(300)).toBe("300");
     expect(formatter(0.0123456)).toBe("0.0123");
     expect(formatter(0)).toBe("0");

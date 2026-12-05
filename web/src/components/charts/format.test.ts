@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatFrequency, formatPsd } from "./format";
+import { formatFrequency, formatPsd, siEnergy } from "./format";
 
 describe("formatFrequency", () => {
   it.each([
@@ -37,5 +37,17 @@ describe("formatPsd", () => {
 
   it("writes nothing for a value that is not finite", () => {
     expect(formatPsd(Number.POSITIVE_INFINITY)).toBe("");
+  });
+});
+
+describe("siEnergy", () => {
+  it("writes an energy with a short SI suffix", () => {
+    expect(siEnergy(22_600_000)).toBe("22.6M");
+    expect(siEnergy(801_000)).toBe("801k");
+    expect(siEnergy(1234)).toBe("1.23k");
+    expect(siEnergy(5)).toBe("5");
+    expect(siEnergy(3.2e9)).toBe("3.2G");
+    expect(siEnergy(0)).toBe("0");
+    expect(siEnergy(Number.NaN)).toBe("0");
   });
 });

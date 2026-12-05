@@ -13,3 +13,12 @@ export function formatPsd(value: number): string {
   if (value === 0) return "0";
   return value.toExponential(3);
 }
+
+/** A value to three significant digits with a short SI suffix (k, M, G, T): 1.94M. */
+export function siEnergy(value: number): string {
+  if (!Number.isFinite(value) || value === 0) return "0";
+  const units = ["", "k", "M", "G", "T"];
+  const power = Math.max(0, Math.min(units.length - 1, Math.floor(Math.log10(Math.abs(value)) / 3)));
+  const scaled = value / 1000 ** power;
+  return `${Number(scaled.toPrecision(3))}${units[power]}`;
+}

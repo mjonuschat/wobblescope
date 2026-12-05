@@ -20,7 +20,6 @@ import {
   motorProfileOption,
   polarAngleOption,
   polarHeatmapOption,
-  siEnergy,
   speedProfileOption,
   type MinorTier,
 } from "./vibrationsOptions";
@@ -734,18 +733,6 @@ describe("the energy axes", () => {
       expect(axis.axisLabel.formatter(1.5e14)).toBe("150T");
       expect(axis.axisLabel.formatter(0)).toBe("0");
     }
-  });
-});
-
-describe("siEnergy", () => {
-  it("writes an energy with a short SI suffix", () => {
-    expect(siEnergy(22_600_000)).toBe("22.6M");
-    expect(siEnergy(801_000)).toBe("801k");
-    expect(siEnergy(1234)).toBe("1.23k");
-    expect(siEnergy(5)).toBe("5");
-    expect(siEnergy(3.2e9)).toBe("3.2G");
-    expect(siEnergy(0)).toBe("0");
-    expect(siEnergy(Number.NaN)).toBe("0");
   });
 });
 
