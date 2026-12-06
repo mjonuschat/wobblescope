@@ -18,13 +18,13 @@ import { TONES } from "./EligibilityPanel";
 import { effectiveSettings } from "./fit";
 import { subheadingClass } from "@mjonuschat/ui-kit/CardLabel";
 
-function outcomeText(outcome: Outcome): string {
+export function outcomeText(outcome: Outcome): string {
   if (outcome === "Complete") return "Complete";
   if ("Incomplete" in outcome) return `Incomplete: ${outcome.Incomplete.reason}`;
   return `Failed: ${outcome.Failed.reason}`;
 }
 
-function sourceText(meta: SessionMeta): string {
+export function sourceText(meta: SessionMeta): string {
   return meta.source === "Capture" ? "Wobblescope" : "CSV";
 }
 
