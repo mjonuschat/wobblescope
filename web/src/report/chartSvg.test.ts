@@ -1,0 +1,32 @@
+import { describe, expect, it } from "vitest";
+
+import { analysis } from "@/test/fixtures";
+import type { ReportChart } from "./reportData";
+import { lightChartTheme } from "./lightTheme";
+import { chartSvg } from "./chartSvg";
+
+const theme = lightChartTheme();
+const size = { width: 520, height: 260 };
+
+function expectCleanChartSvg(svg: string) {
+  expect(svg.startsWith("<svg")).toBe(true);
+  expect(svg).toContain('width="520"');
+  expect(svg).not.toContain("oklch");
+  expect(svg).not.toContain("Reset zoom");
+  expect(svg).not.toContain("Zoom");
+}
+
+describe("chartSvg", () => {
+  it("renders a chip chart without interactive parts", () => {
+    const a = analysis();
+    const chip: ReportChart = { kind: "chip", chip: a.per_chip[0], recommendation: a.per_chip[0].recommendation };
+    expectCleanChartSvg(chartSvg(chip, 200, theme, size));
+  });
+
+  it("renders a summed chart without interactive parts", () => {
+    const a = analysis();
+    if (!a.summed) throw new Error("fixture has no summed PSD");
+    const summed: ReportChart = { kind: "summed", summed: a.summed };
+    expectCleanChartSvg(chartSvg(summed, 200, theme, size));
+  });
+});

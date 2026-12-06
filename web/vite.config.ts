@@ -31,6 +31,10 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
+    // Vitest stubs every CSS import to an empty string by default, even with a `?raw` query; the
+    // light chart theme reads actual token values from these two stylesheets, so they need the
+    // real content.
+    css: { include: [/tokens\.css/, /brand\.css/] },
   },
   server: {
     proxy: {
