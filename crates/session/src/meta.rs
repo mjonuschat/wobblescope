@@ -226,6 +226,34 @@ pub struct PrinterInfo {
     pub damping_ratio_y: Option<f64>,
 }
 
+/// One stepper's driver settings and `[autotune_tmc]` section as the printer had them when the
+/// test started. A value the stepper does not have is None.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct MotorSettings {
+    pub stepper: String,
+    pub driver: Option<String>,
+    pub run_current: Option<f64>,
+    pub hold_current: Option<f64>,
+    pub microsteps: Option<u32>,
+    pub motor: Option<String>,
+    pub tuning_goal: Option<String>,
+    pub extra_hysteresis: Option<f64>,
+    pub tbl: Option<f64>,
+    pub toff: Option<f64>,
+    pub tpfd: Option<f64>,
+    pub sgt: Option<f64>,
+    pub sg4_thrs: Option<f64>,
+    pub semin: Option<f64>,
+    pub semax: Option<f64>,
+    pub seup: Option<f64>,
+    pub sedn: Option<f64>,
+    pub seimin: Option<f64>,
+    pub voltage: Option<f64>,
+    pub overvoltage_vth: Option<f64>,
+    pub pwm_freq_target: Option<f64>,
+}
+
 /// How a session ended.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
@@ -386,6 +414,9 @@ pub struct SessionMeta {
     /// Printer identity, when known.
     #[serde(default)]
     pub printer: Option<PrinterInfo>,
+    /// The steppers' settings when the test started; empty when not recorded.
+    #[serde(default)]
+    pub motors: Vec<MotorSettings>,
     /// How the session ended.
     pub outcome: Outcome,
     /// The moves of an axes-map calibration; present exactly when [`SessionMeta::kind`] is

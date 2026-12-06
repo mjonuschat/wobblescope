@@ -47,6 +47,7 @@ fn base(id: &str) -> SessionMeta {
         source: Source::Capture,
         time_domain: TimeDomain::KlipperPrintTime,
         axes_map_run: None,
+        motors: vec![],
         vibrations_run: None,
         mode: None,
         settings: None,

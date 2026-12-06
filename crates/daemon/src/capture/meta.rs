@@ -82,6 +82,7 @@ pub fn initial(
         source: Source::Capture,
         time_domain: TimeDomain::KlipperPrintTime,
         axes_map_run: None,
+        motors: vec![],
         vibrations_run: stepped.map(|v| v.run.clone()),
         mode: swept.then_some(plan.mode),
         settings: swept.then(|| plan.sweep_settings()),
