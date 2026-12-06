@@ -19,10 +19,13 @@ const fake = vi.hoisted(() => ({
   select: vi.fn(),
 }));
 
+const exportReportMock = vi.hoisted(() => vi.fn());
+
 vi.mock("@/analysis/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/analysis/client")>()),
   getAnalysisClient: () => fake,
 }));
+vi.mock("@/report/exportReport", () => ({ exportReport: exportReportMock }));
 vi.mock("@/components/charts/EChart", () => ({
   EChart: ({ label }: { label: string }) => <div role="img" aria-label={label} />,
 }));
@@ -50,6 +53,8 @@ beforeEach(() => {
   fake.spectrogram.mockReset();
   fake.select.mockReset();
   fake.select.mockImplementation(fakeSelect);
+  exportReportMock.mockReset();
+  exportReportMock.mockResolvedValue(undefined);
 });
 
 function pending(_job: unknown, signal?: AbortSignal) {
@@ -154,6 +159,25 @@ describe("the result page", () => {
     renderRoute("/results/r1");
     expect(await screen.findByText("the manifest does not match")).toBeTruthy();
     expect(fake.analyze).not.toHaveBeenCalled();
+  });
+
+  it("exports the shown selection, including a chosen profile", async () => {
+    fake.analyze.mockImplementation(pending);
+    serve();
+    renderRoute("/results/r1");
+    const button = (await screen.findByRole("button", { name: /Export report/ })) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+
+    const profileSelect = await screen.findByRole("combobox", { name: "Profile" });
+    fireEvent.click(profileSelect);
+    fireEvent.keyDown(await screen.findByRole("option", { name: /Performance/ }), { key: "Enter" });
+    await screen.findByText("Not saved");
+
+    fireEvent.click(button);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "PDF document" }));
+    await waitFor(() => expect(exportReportMock).toHaveBeenCalledTimes(1));
+    const [data] = exportReportMock.mock.calls[0];
+    expect(data.profile).toBe("Performance");
   });
 
   it("a saved result gets the spectrogram panel and fetches from the result route", async () => {

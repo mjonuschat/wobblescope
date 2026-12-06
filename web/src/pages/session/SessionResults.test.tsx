@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setResultsLayout } from "@/lib/resultsLayout";
@@ -21,6 +21,7 @@ const fake = vi.hoisted(() => ({
   vibrations: vi.fn(),
   forget: vi.fn(),
   select: vi.fn(),
+  prefetch: vi.fn(),
 }));
 
 vi.mock("@/analysis/client", async (importOriginal) => ({
@@ -65,6 +66,7 @@ beforeEach(() => {
   fake.vibrations.mockReset();
   fake.select.mockReset();
   fake.select.mockImplementation(fakeSelect);
+  fake.prefetch.mockReset();
 });
 
 describe("the session results", () => {
@@ -91,6 +93,36 @@ describe("the session results", () => {
     expect(profile.compareDocumentPosition(tab) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it("axes_enables_export_report_once_both_axes_are_ready", async () => {
+    fake.analyze.mockResolvedValue({ analysis: analysis(), snippets: { perChip: [null, null] } });
+    serve("axes", twoAxisMeta());
+    renderResults();
+    const button = (await screen.findByRole("button", { name: /Export report/ })) as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(false));
+  });
+
+  it("axes_disables_export_report_while_an_axis_is_pending", async () => {
+    fake.analyze.mockImplementation((job: { axis: string }) =>
+      job.axis === "X"
+        ? Promise.resolve({ analysis: analysis(), snippets: { perChip: [null, null] } })
+        : new Promise(() => {}),
+    );
+    serve("axes", twoAxisMeta());
+    renderResults();
+    await screen.findByRole("tab", { name: "Axis X" });
+    const button = screen.getByRole("button", { name: /Export report/ }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+  });
+
+  it("axes_hides_export_report_when_the_session_has_no_recordings", async () => {
+    const meta = twoAxisMeta();
+    meta.segments = [];
+    serve("axes", meta);
+    renderResults();
+    expect(await screen.findByText("This session has no recordings to analyse.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Export report/ })).toBeNull();
+  });
+
   it("belts_renders_the_belt_view", async () => {
     fake.belts.mockResolvedValue(beltsComparison());
     serve("belts", vectorMeta());
@@ -98,6 +130,7 @@ describe("the session results", () => {
     expect(await screen.findByRole("img", { name: "Belt overlay of adxl345" })).toBeTruthy();
     expect(screen.queryByRole("tab", { name: "Axis X" })).toBeNull();
     expect(fake.analyze).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: /Export report/ })).toBeNull();
   });
 
   it("belts_history_page_shows_the_similarity_in_a_result_card_at_the_top", async () => {
