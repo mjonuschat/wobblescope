@@ -8,7 +8,8 @@ export interface TextStyle {
 /** The width of `text` in points when set in `style`, measured by the caller (a canvas, in the app). */
 export type Measure = (text: string, style: TextStyle) => number;
 
-const FAMILY_STACKS: Record<TextStyle["family"], string> = {
+/** The font stacks the SVG names for each family, matching the PDF's built-in Helvetica and Courier. */
+export const FAMILY_STACKS: Record<TextStyle["family"], string> = {
   sans: "Helvetica, Arial, sans-serif",
   mono: 'Courier, "Courier New", monospace',
 };
