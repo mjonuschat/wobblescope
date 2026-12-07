@@ -110,7 +110,7 @@ async function exportPdf(layout: ReportLayout, name: string): Promise<void> {
 export async function exportReport(data: ReportData, format: ReportFormat, exportedAt: Date): Promise<void> {
   const theme = lightChartTheme();
   const measure = createMeasure();
-  const charts = data.axes.map((axis) => chartSvg(axis.chart, axis.maxFreq, theme, CHART_SIZE));
+  const charts = data.axes.map((axis) => chartSvg(axis, theme, CHART_SIZE));
   const layout = layoutReport(data, charts, measure, theme);
   const name = reportFileName(data.stem, format, exportedAt);
   if (format === "png") await exportPng(layout, name);
