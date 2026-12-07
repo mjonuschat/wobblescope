@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { analysis, defaultParams, recommendation, twoAxisMeta } from "@/test/fixtures";
+import { analysis, recommendation, twoAxisMeta } from "@/test/fixtures";
 import { fakeSnippet } from "@/test/selection";
 import type { Analysis } from "@/lib/generated/Analysis";
 import type { AxisSelection } from "@/lib/generated/AxisSelection";
@@ -32,8 +32,6 @@ function inputOf(): Omit<ReportInput, "exportedAt"> {
   const a: Analysis = analysis();
   return {
     meta,
-    params: defaultParams,
-    overrides: [],
     axes: [
       { axis: "X", analysis: a },
       { axis: "Y", analysis: a },

@@ -351,8 +351,6 @@ function ResultContent({ rid, detail }: { rid: string; detail: ResultDetail }) {
       ? null
       : {
           meta,
-          params: record.fit_params,
-          overrides: record.overrides,
           axes: record.axes.map((a) => ({ axis: a.axis, analysis: a.analysis })),
           selection,
           saved: {
@@ -360,6 +358,8 @@ function ResultContent({ rid, detail }: { rid: string; detail: ResultDetail }) {
             label: record.label,
             createdAt: record.created_at,
             daemonVersion: record.daemon_version,
+            // Always false until the export button reads the page's unsaved selection.
+            explored: false,
           },
         };
 

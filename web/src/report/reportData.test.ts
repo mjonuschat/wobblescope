@@ -1,35 +1,45 @@
 import { describe, expect, it } from "vitest";
 
-import { analysis, recommendation, twoAxisMeta } from "@/test/fixtures";
-import { BUILD_VERSION } from "@/lib/version";
+import { analysis, candidate, recommendation, settings, twoAxisMeta } from "@/test/fixtures";
 import { formatTime } from "@/lib/format";
-import { fakeSnippet } from "@/test/selection";
-import { baselineForAxes } from "@/pages/session/fit";
-import { pairSnippet } from "@/pages/session/pairSnippet";
+import { BUILD_VERSION } from "@/lib/version";
 import { UNAVAILABLE_TEXT } from "@/pages/session/RecommendationPanel";
 import type { Analysis } from "@/lib/generated/Analysis";
 import type { Axis } from "@/lib/generated/Axis";
 import type { AxisSelection } from "@/lib/generated/AxisSelection";
+import type { MotorSettings } from "@/lib/generated/MotorSettings";
 import type { Recommendation } from "@/lib/generated/Recommendation";
 import type { Selection } from "@/lib/generated/Selection";
 import type { SessionMeta } from "@/lib/generated/SessionMeta";
 
-import { buildReport, fitChanges, type ReportInput } from "./reportData";
+import { buildReport, type ReportInput } from "./reportData";
 
 const meta = twoAxisMeta();
 
-function metaWithPrinter(over: Partial<NonNullable<SessionMeta["printer"]>> = {}): SessionMeta {
+function motorOf(over: Partial<MotorSettings> = {}): MotorSettings {
   return {
-    ...meta,
-    printer: {
-      name: "Voron",
-      klipper_version: null,
-      mcu_firmware: [],
-      square_corner_velocity: 5,
-      damping_ratio_x: null,
-      damping_ratio_y: null,
-      ...over,
-    },
+    stepper: "stepper_x",
+    driver: "tmc5160",
+    run_current: 1.4,
+    hold_current: 1,
+    microsteps: 32,
+    motor: null,
+    tuning_goal: null,
+    extra_hysteresis: null,
+    tbl: null,
+    toff: null,
+    tpfd: null,
+    sgt: null,
+    sg4_thrs: null,
+    semin: null,
+    semax: null,
+    seup: null,
+    sedn: null,
+    seimin: null,
+    voltage: null,
+    overvoltage_vth: null,
+    pwm_freq_target: null,
+    ...over,
   };
 }
 
@@ -44,13 +54,13 @@ function axisSelectionOf(
     chip,
     pick: { name: rec.best.name, freq: rec.best.freq },
     contributors,
-    snippet: fakeSnippet(rec, axis),
+    snippet: null,
     unavailable: null,
   };
 }
 
 function selectionOf(axes: AxisSelection[], over: Partial<Selection> = {}): Selection {
-  return { profile: "balanced", choice: "combined", best_y: null, axes, ...over };
+  return { profile: "performance", choice: "combined", best_y: null, axes, ...over };
 }
 
 function inputOf(over: Partial<ReportInput> = {}): ReportInput {
@@ -58,8 +68,6 @@ function inputOf(over: Partial<ReportInput> = {}): ReportInput {
   const a: Analysis = analysis();
   return {
     meta,
-    params: baselineForAxes(meta, ["X", "Y"]).params,
-    overrides: [],
     axes: [
       { axis: "X", analysis: a },
       { axis: "Y", analysis: a },
@@ -71,291 +79,199 @@ function inputOf(over: Partial<ReportInput> = {}): ReportInput {
   };
 }
 
-describe("fitChanges", () => {
-  it("returns nothing when the params match the baseline and there are no overrides", () => {
-    const baseline = baselineForAxes(meta, ["X", "Y"]).params;
-    expect(fitChanges(meta, ["X", "Y"], baseline, [])).toEqual([]);
-  });
+function metaWithSweep(over: Partial<NonNullable<SessionMeta["settings"]>> = {}): SessionMeta {
+  return {
+    ...meta,
+    settings: {
+      freq_start: 5,
+      freq_end: 135,
+      hz_per_sec: 1,
+      accel_per_hz: 60,
+      sweeping_accel: 400,
+      sweeping_period: 1.2,
+      ...over,
+    },
+  };
+}
 
-  it("names a changed max smoothing, with auto on the unset side", () => {
-    const baseline = baselineForAxes(meta, ["X", "Y"]).params;
-    expect(fitChanges(meta, ["X", "Y"], { ...baseline, max_smoothing: 0.2 }, [])).toEqual([
-      { label: "Max smoothing", value: "auto -> 0.2 mm" },
+describe("buildReport settings", () => {
+  it("lists the labels in order, with the fit's max smoothing", () => {
+    const withSettings = metaWithSweep();
+    const a: Analysis = {
+      ...analysis(),
+      worst_case: { ...recommendation(), settings: { ...settings, max_smoothing: 0.12 } },
+    };
+    const report = buildReport(inputOf({ meta: withSettings, axes: [{ axis: "X", analysis: a }] }));
+    expect(report.settings.map((f) => f.label)).toEqual([
+      "SCV",
+      "Max smoothing",
+      "Sweep",
+      "Accel per Hz",
+      "Sweeping",
+      "Analysed",
     ]);
+    expect(report.settings.find((f) => f.label === "Max smoothing")?.value).toBe("0.12 mm");
+    expect(report.settings.find((f) => f.label === "Sweep")?.value).toBe("5 to 135 Hz, 1 Hz/s");
+    expect(report.settings.find((f) => f.label === "Accel per Hz")?.value).toBe("60 mm/s²");
+    expect(report.settings.find((f) => f.label === "Sweeping")?.value).toBe("400 mm/s², 1.2 s");
+    expect(report.settings.find((f) => f.label === "Analysed")?.value).toBe("to 200 Hz");
+    expect(report.settings.some((f) => f.label.toLowerCase().includes("version"))).toBe(false);
   });
 
-  it("names a changed square corner velocity against what the printer recorded", () => {
-    const withPrinter = metaWithPrinter({ square_corner_velocity: 5 });
-    const baseline = baselineForAxes(withPrinter, ["X", "Y"]).params;
-    expect(fitChanges(withPrinter, ["X", "Y"], { ...baseline, scv: 8 }, [])).toEqual([
-      { label: "Square corner velocity", value: "5 mm/s -> 8 mm/s" },
-    ]);
+  it("shows auto when the fit used no max smoothing limit", () => {
+    const report = buildReport(inputOf());
+    expect(report.settings.find((f) => f.label === "Max smoothing")?.value).toBe("auto");
   });
 
-  it("names a changed max vibrations as a percentage", () => {
-    const baseline = baselineForAxes(meta, ["X", "Y"]).params;
-    const changes = fitChanges(meta, ["X", "Y"], { ...baseline, max_vibrations: 0.05 }, []);
-    expect(changes).toHaveLength(1);
-    expect(changes[0].value.endsWith("-> 5%")).toBe(true);
+  it("omits Sweep, Accel per Hz and Sweeping for an import without sweep settings", () => {
+    const report = buildReport(inputOf());
+    expect(report.settings.map((f) => f.label)).toEqual(["SCV", "Max smoothing", "Analysed"]);
   });
 
-  it("names every override", () => {
-    const baseline = baselineForAxes(meta, ["X", "Y"]).params;
-    expect(fitChanges(meta, ["X", "Y"], baseline, ["adxl@0"])).toEqual([{ label: "Override", value: "adxl@0" }]);
+  it("omits Sweeping alone when its accel or period is not set", () => {
+    const withSettings = metaWithSweep({ sweeping_accel: null, sweeping_period: null });
+    const report = buildReport(inputOf({ meta: withSettings }));
+    expect(report.settings.some((f) => f.label === "Sweeping")).toBe(false);
+  });
+
+  it("appends Saved with the save date for a saved result", () => {
+    const report = buildReport(
+      inputOf({
+        saved: {
+          id: "r1",
+          label: "after belts",
+          createdAt: "2026-11-10T12:00:00Z",
+          daemonVersion: "0.9.0",
+          explored: false,
+        },
+      }),
+    );
+    expect(report.settings[report.settings.length - 1]).toEqual({
+      label: "Saved",
+      value: formatTime("2026-11-10T12:00:00Z"),
+    });
   });
 });
 
-describe("buildReport", () => {
-  it("builds a chip pick's chart and rows", () => {
-    const rec = recommendation();
-    const a = analysis();
-    const report = buildReport(
-      inputOf({
-        axes: [{ axis: "X", analysis: a }],
-        selection: selectionOf([axisSelectionOf("X", "a", rec)]),
-      }),
-    );
-    expect(report.axes).toHaveLength(1);
-    const [axis] = report.axes;
-    expect(axis.chart.kind).toBe("chip");
-    if (axis.chart.kind !== "chip") throw new Error("expected a chip chart");
-    expect(axis.chart.chip.chip).toBe("a");
-    const picked = axis.rows.filter((r) => r.picked);
-    expect(picked).toHaveLength(1);
-    expect(picked[0].name).toBe(rec.best.name);
-    expect(picked[0].freq).toBe(`${rec.best.freq.toFixed(1)} Hz`);
+describe("buildReport motors", () => {
+  it("is null when no motors were recorded", () => {
+    const report = buildReport(inputOf());
+    expect(report.motors).toBeNull();
   });
 
-  it("builds a Combined pick's chart and rows from the worst case", () => {
-    const rec = recommendation();
-    const a = analysis();
+  it("treats a meta from a daemon built before motors existed as none recorded", () => {
+    const { motors: _motors, ...withoutMotors } = meta;
+    const report = buildReport(inputOf({ meta: withoutMotors as SessionMeta }));
+    expect(report.motors).toBeNull();
+  });
+
+  it("keeps only stepper_x and stepper_y steppers, sorted by name", () => {
+    const motors = [
+      motorOf({ stepper: "stepper_z" }),
+      motorOf({ stepper: "stepper_y" }),
+      motorOf({ stepper: "stepper_x1" }),
+      motorOf({ stepper: "stepper_x" }),
+    ];
+    const report = buildReport(inputOf({ meta: { ...meta, motors } }));
+    expect(report.motors?.rows.map((r) => r[0])).toEqual(["stepper_x", "stepper_x1", "stepper_y"]);
+  });
+
+  it("shows the plain columns and formats currents and µsteps, without autotune data", () => {
+    const motors = [motorOf()];
+    const report = buildReport(inputOf({ meta: { ...meta, motors } }));
+    expect(report.motors?.autotune).toBe(false);
+    expect(report.motors?.columns.map((c) => c.label)).toEqual(["Stepper", "Driver", "Run", "Hold", "µsteps"]);
+    expect(report.motors?.rows[0]).toEqual(["stepper_x", "tmc5160", "1.40 A", "1.00 A", "32"]);
+  });
+
+  it("shows the autotune columns and formats voltage when any stepper has autotune data", () => {
+    const motors = [motorOf({ motor: "ldo-42sth48", tuning_goal: "auto", voltage: 48 })];
+    const report = buildReport(inputOf({ meta: { ...meta, motors } }));
+    expect(report.motors?.autotune).toBe(true);
+    expect(report.motors?.columns.map((c) => c.label)).toEqual([
+      "Stepper",
+      "Driver",
+      "Motor",
+      "Run",
+      "µsteps",
+      "Autotune",
+      "V",
+    ]);
+    expect(report.motors?.rows[0]).toEqual(["stepper_x", "tmc5160", "ldo-42sth48", "1.40 A", "32", "auto", "48"]);
+  });
+
+  it("drops a column whose values are all null", () => {
+    const motors = [motorOf({ driver: null })];
+    const report = buildReport(inputOf({ meta: { ...meta, motors } }));
+    expect(report.motors?.columns.map((c) => c.label)).toEqual(["Stepper", "Run", "Hold", "µsteps"]);
+  });
+});
+
+describe("buildReport picks and axes", () => {
+  it("builds a chip pick's context, pick, details and the matching axis", () => {
+    const rec: Recommendation = {
+      ...recommendation(candidate("zv", 50, { vibrs: 0.028, smoothing: 0.067, max_accel: 9700 })),
+      settings: { ...settings, damping_ratio: 0.078, resonance_freq: 49.9 },
+    };
+    const a: Analysis = {
+      ...analysis(),
+      per_chip: [
+        {
+          chip: "a",
+          health: "Ok",
+          datasets: [
+            [0, { name: "a#0", freq_bins: [], psd_x: [], psd_y: [], psd_z: [], psd_sum: [], normalized: true }],
+          ],
+          windows: [],
+          peaks: [],
+          recommendation: rec,
+        },
+      ],
+    };
     const report = buildReport(
       inputOf({
         axes: [{ axis: "X", analysis: a }],
+        selection: selectionOf([axisSelectionOf("X", "a", rec)], { choice: { chip: "a" } }),
+      }),
+    );
+    expect(report.picks[0].context).toBe("X · Performance · a");
+    expect(report.picks[0].pick).toBe("ZV at 50.0 Hz");
+    expect(report.picks[0].details).toBe("vibrations 2.8% · smoothing 0.067 mm · max accel 9700 mm/s² · ζ 0.078");
+
+    const [axis] = report.axes;
+    expect(axis.pickedShaper).toBe("zv");
+    expect(axis.spectrogram).toEqual({ chip: "a", point: 0, peaks: null });
+    expect(axis.rows.filter((r) => r.picked)).toHaveLength(1);
+  });
+
+  it("builds a Combined pick's summed chart with the worst case and the first contributor's spectrogram", () => {
+    const rec = recommendation();
+    const report = buildReport(
+      inputOf({
+        axes: [{ axis: "X", analysis: analysis() }],
         selection: selectionOf([axisSelectionOf("X", null, rec, ["a", "b"])]),
       }),
     );
     const [axis] = report.axes;
     expect(axis.chart.kind).toBe("summed");
-    expect(axis.title).toBe("Axis X, all chips (a, b)");
-    expect(report.source).toBe("Combined");
-    expect(axis.rows.map((r) => r.name)).toEqual(a.worst_case?.all.map((c) => c.name));
+    expect(axis.spectrogram).toEqual({ chip: "a", point: 0, peaks: null });
+    expect(report.picks[0].context).toBe("X · Performance · Combined");
   });
 
-  it("shows the no-recommendation text for an unavailable axis but keeps the first chip's chart", () => {
+  it("carries the contributing chip's own peaks on a Combined pick's spectrogram", () => {
     const rec = recommendation();
+    const peaks = {
+      peaks: [{ freq: 54.6, level: 1, above_effect: true }],
+      detect_threshold: 0.1,
+      effect_threshold: 0.3,
+    };
     const a: Analysis = {
       ...analysis(),
       per_chip: [
-        { chip: "a", health: "Ok", datasets: [], windows: [], peaks: [], recommendation: null },
-        { chip: "b", health: "Ok", datasets: [], windows: [], peaks: [], recommendation: rec },
+        { ...analysis().per_chip[0], chip: "a", peaks: [[0, peaks]] },
+        { ...analysis().per_chip[1], chip: "b" },
       ],
     };
-    const report = buildReport(
-      inputOf({
-        axes: [
-          { axis: "X", analysis: analysis() },
-          { axis: "Y", analysis: a },
-        ],
-        selection: selectionOf([
-          axisSelectionOf("X", "a", rec),
-          { axis: "Y", chip: null, pick: null, contributors: [], snippet: null, unavailable: "no_recommendation" },
-        ]),
-      }),
-    );
-    expect(report.picks[1].value).toBe(UNAVAILABLE_TEXT.no_recommendation);
-    const y = report.axes.find((ax) => ax.axis === "Y");
-    expect(y?.chart.kind).toBe("chip");
-    if (y?.chart.kind !== "chip") throw new Error("expected a chip chart");
-    expect(y.chart.chip.chip).toBe("a");
-    expect(y.rows).toEqual([]);
-    expect(y.note).toBe(UNAVAILABLE_TEXT.no_recommendation);
-  });
-
-  it("agrees with the pick's reason when the axis has no such chip, not the generic no-recommendation text", () => {
-    const a: Analysis = {
-      ...analysis(),
-      per_chip: [{ chip: "a", health: "Ok", datasets: [], windows: [], peaks: [], recommendation: null }],
-    };
-    const report = buildReport(
-      inputOf({
-        axes: [{ axis: "X", analysis: a }],
-        selection: selectionOf([
-          { axis: "X", chip: "gone", pick: null, contributors: [], snippet: null, unavailable: "no_such_chip" },
-        ]),
-      }),
-    );
-    const [axis] = report.axes;
-    expect(report.picks[0].value).toBe(UNAVAILABLE_TEXT.no_such_chip);
-    expect(axis.note).toBe(report.picks[0].value);
-    expect(axis.note).toBe(UNAVAILABLE_TEXT.no_such_chip);
-  });
-
-  it("gives a single-axis input one axis and one pick", () => {
-    const rec = recommendation();
-    const report = buildReport(
-      inputOf({
-        axes: [{ axis: "X", analysis: analysis() }],
-        selection: selectionOf([axisSelectionOf("X", "a", rec)]),
-      }),
-    );
-    expect(report.axes).toHaveLength(1);
-    expect(report.picks).toHaveLength(1);
-  });
-
-  it("shows the saved result's title and header fields", () => {
-    const report = buildReport(
-      inputOf({ saved: { id: "r1", label: "after belts", createdAt: "2026-11-10T12:00:00Z", daemonVersion: "0.9.0" } }),
-    );
-    expect(report.title).toBe("after belts");
-    expect(report.header).toContainEqual({ label: "Session", value: meta.name ?? meta.id });
-    expect(report.header).toContainEqual({ label: "Saved", value: formatTime("2026-11-10T12:00:00Z") });
-    expect(report.header).toContainEqual({ label: "Saved with", value: "0.9.0" });
-  });
-
-  it("titles a saved result without a label by its id, and names the result in the header", () => {
-    const report = buildReport(
-      inputOf({ saved: { id: "r1", label: null, createdAt: "2026-11-10T12:00:00Z", daemonVersion: "0.9.0" } }),
-    );
-    expect(report.title).toBe("r1");
-    expect(report.stem).toBe("r1");
-    expect(report.header).toContainEqual({ label: "Result", value: "r1" });
-  });
-
-  it("falls back to the session name or id when there is no saved result", () => {
-    const report = buildReport(inputOf({ saved: null }));
-    expect(report.title).toBe(meta.name ?? meta.id);
-  });
-
-  it("builds the config from both axes' snippets, with one [input_shaper] line", () => {
-    const rec = recommendation();
-    const input = inputOf({
-      selection: selectionOf([axisSelectionOf("X", "a", rec), axisSelectionOf("Y", "a", rec)]),
-    });
-    const report = buildReport(input);
-    const x = input.selection.axes.find((a) => a.axis === "X")?.snippet ?? null;
-    const y = input.selection.axes.find((a) => a.axis === "Y")?.snippet ?? null;
-    expect(report.config).toBe(pairSnippet(x, y));
-    expect(report.config.match(/\[input_shaper\]/g)).toHaveLength(1);
-  });
-
-  it("builds the config from one axis's snippet when the input has only one", () => {
-    const rec = recommendation();
-    const report = buildReport(
-      inputOf({
-        axes: [{ axis: "X", analysis: analysis() }],
-        selection: selectionOf([axisSelectionOf("X", "a", rec)]),
-      }),
-    );
-    expect(report.config).toBe(fakeSnippet(rec, "X"));
-  });
-
-  it("places unfitted shapers after the fitted rows with their columns dashed", () => {
-    const rec = recommendation();
-    const withUnfitted: Recommendation = { ...rec, unfitted: [{ name: "ei", max_damping: 0.15 }] };
-    const a: Analysis = {
-      ...analysis(),
-      per_chip: [{ chip: "a", health: "Ok", datasets: [], windows: [], peaks: [], recommendation: withUnfitted }],
-      worst_case: withUnfitted,
-    };
-    const report = buildReport(
-      inputOf({
-        axes: [{ axis: "X", analysis: a }],
-        selection: selectionOf([axisSelectionOf("X", "a", withUnfitted)]),
-      }),
-    );
-    const [axis] = report.axes;
-    const last = axis.rows[axis.rows.length - 1];
-    expect(last).toEqual({
-      name: "ei",
-      freq: "-",
-      vibrations: "-",
-      smoothing: "-",
-      maxAccel: "-",
-      picked: false,
-      unfitted: true,
-    });
-    expect(axis.rows.filter((r) => r.unfitted)).toHaveLength(1);
-    expect(axis.rows[0].unfitted).toBe(false);
-  });
-
-  it("shows Best Y's chip in the source text when one was chosen", () => {
-    const rec = recommendation();
-    const report = buildReport(
-      inputOf({
-        selection: selectionOf([axisSelectionOf("X", "a", rec), axisSelectionOf("Y", "a", rec)], {
-          choice: "best_y",
-          best_y: "a",
-        }),
-      }),
-    );
-    expect(report.source).toBe("Best Y (a)");
-  });
-
-  it("names the build and export time in the footer", () => {
-    const report = buildReport(inputOf());
-    expect(report.footer).toBe(`Wobblescope ${BUILD_VERSION}, exported ${formatTime("2026-12-05T12:00:00Z")}`);
-  });
-
-  it("shares one maxFreq across axes, the larger of the two analyses'", () => {
-    const rec = recommendation();
-    const shortAnalysis: Analysis = {
-      ...analysis(),
-      worst_case: { ...rec, settings: { ...rec.settings, max_freq: 220 } },
-    };
-    const longAnalysis: Analysis = {
-      ...analysis(),
-      worst_case: { ...rec, settings: { ...rec.settings, max_freq: 400 } },
-    };
-    const report = buildReport(
-      inputOf({
-        axes: [
-          { axis: "X", analysis: shortAnalysis },
-          { axis: "Y", analysis: longAnalysis },
-        ],
-        selection: selectionOf([axisSelectionOf("X", "a", rec), axisSelectionOf("Y", "a", rec)]),
-      }),
-    );
-    expect(report.axes.map((a) => a.maxFreq)).toEqual([400, 400]);
-  });
-
-  it("omits an axis whose analysis has no chips and no summed chart", () => {
-    const rec = recommendation();
-    const empty: Analysis = { ...analysis(), per_chip: [], summed: null };
-    const report = buildReport(
-      inputOf({
-        axes: [
-          { axis: "X", analysis: empty },
-          { axis: "Y", analysis: analysis() },
-        ],
-        selection: selectionOf([axisSelectionOf("X", "a", rec), axisSelectionOf("Y", "a", rec)]),
-      }),
-    );
-    expect(report.axes.map((a) => a.axis)).toEqual(["Y"]);
-  });
-
-  it("falls back to the no-recommendation text when the pick has no matching row", () => {
-    const report = buildReport(
-      inputOf({
-        axes: [{ axis: "X", analysis: analysis() }],
-        selection: selectionOf([
-          {
-            axis: "X",
-            chip: "a",
-            pick: { name: "gone", freq: 999 },
-            contributors: [],
-            snippet: null,
-            unavailable: null,
-          },
-        ]),
-      }),
-    );
-    expect(report.picks[0].value).toBe(UNAVAILABLE_TEXT.no_recommendation);
-  });
-
-  it("shows the first chip's chart for a Combined pick whose analysis has no summed data", () => {
-    const rec = recommendation();
-    const a: Analysis = { ...analysis(), summed: null };
     const report = buildReport(
       inputOf({
         axes: [{ axis: "X", analysis: a }],
@@ -363,9 +279,100 @@ describe("buildReport", () => {
       }),
     );
     const [axis] = report.axes;
+    expect(axis.spectrogram).toEqual({ chip: "a", point: 0, peaks });
+  });
+
+  it("shows no pick, the unavailable text, the first chip's chart and no picked row", () => {
+    const report = buildReport(
+      inputOf({
+        axes: [{ axis: "X", analysis: analysis() }],
+        selection: selectionOf([
+          { axis: "X", chip: null, pick: null, contributors: [], snippet: null, unavailable: "no_recommendation" },
+        ]),
+      }),
+    );
+    expect(report.picks[0].pick).toBeNull();
+    expect(report.picks[0].details).toBe(UNAVAILABLE_TEXT.no_recommendation);
+    const [axis] = report.axes;
     expect(axis.chart.kind).toBe("chip");
     if (axis.chart.kind !== "chip") throw new Error("expected a chip chart");
-    expect(axis.chart.chip.chip).toBe(a.per_chip[0].chip);
-    expect(axis.rows.map((r) => r.name)).toEqual(a.worst_case?.all.map((c) => c.name));
+    expect(axis.chart.chip.chip).toBe("a");
+    expect(axis.pickedShaper).toBeNull();
+    expect(axis.rows.some((r) => r.picked)).toBe(false);
+  });
+
+  it("names the heading from the recommendation's resonance frequency and damping ratio", () => {
+    const rec: Recommendation = {
+      ...recommendation(),
+      settings: { ...settings, resonance_freq: 49.9, damping_ratio: 0.078 },
+    };
+    const a: Analysis = { ...analysis(), per_chip: [{ ...analysis().per_chip[0], recommendation: rec }] };
+    const report = buildReport(
+      inputOf({
+        axes: [{ axis: "X", analysis: a }],
+        selection: selectionOf([axisSelectionOf("X", "a", rec)]),
+      }),
+    );
+    expect(report.axes[0].heading).toBe("Axis X frequency profile (ω0 49.9 Hz, ζ 0.078)");
+  });
+
+  it("shows n/a for the resonance frequency when it is null", () => {
+    const report = buildReport(
+      inputOf({
+        axes: [{ axis: "X", analysis: analysis() }],
+        selection: selectionOf([axisSelectionOf("X", "a", recommendation())]),
+      }),
+    );
+    expect(report.axes[0].heading).toBe("Axis X frequency profile (ω0 n/a, ζ 0.100)");
+  });
+});
+
+describe("buildReport title and explored", () => {
+  it("falls back to the session name or id when there is no saved result", () => {
+    const report = buildReport(inputOf({ saved: null }));
+    expect(report.title).toBe(meta.name ?? meta.id);
+    expect(report.explored).toBe(false);
+  });
+
+  it("titles a saved result by its label, or its id without one", () => {
+    const report = buildReport(
+      inputOf({
+        saved: {
+          id: "r1",
+          label: "after belts",
+          createdAt: "2026-11-10T12:00:00Z",
+          daemonVersion: "0.9.0",
+          explored: false,
+        },
+      }),
+    );
+    expect(report.title).toBe("after belts");
+    expect(report.stem).toBe("after belts");
+
+    const withoutLabel = buildReport(
+      inputOf({
+        saved: { id: "r1", label: null, createdAt: "2026-11-10T12:00:00Z", daemonVersion: "0.9.0", explored: false },
+      }),
+    );
+    expect(withoutLabel.title).toBe("r1");
+  });
+
+  it("is true for a saved result showing an unsaved selection", () => {
+    const report = buildReport(
+      inputOf({
+        saved: { id: "r1", label: null, createdAt: "2026-11-10T12:00:00Z", daemonVersion: "0.9.0", explored: true },
+      }),
+    );
+    expect(report.explored).toBe(true);
+  });
+});
+
+describe("buildReport footer", () => {
+  it("names the build and export time", () => {
+    const report = buildReport(inputOf());
+    expect(report.footer).toEqual({
+      left: `Wobblescope ${BUILD_VERSION}`,
+      right: `Exported ${formatTime("2026-12-05T12:00:00Z")}`,
+    });
   });
 });

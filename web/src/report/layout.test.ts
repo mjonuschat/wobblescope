@@ -33,8 +33,15 @@ function rowOf(over: Partial<ShaperRow> = {}): ShaperRow {
 function axisOf(axis: "X" | "Y", over: Partial<ReportAxis> = {}): ReportAxis {
   return {
     axis,
-    title: `Axis ${axis}, adxl345`,
-    chart: { kind: "summed", summed: { freq_bins: [], psd: [], psd_x: [], psd_y: [], psd_z: [] } },
+    heading: `Axis ${axis} frequency profile`,
+    chart: {
+      kind: "summed",
+      summed: { freq_bins: [], psd: [], psd_x: [], psd_y: [], psd_z: [] },
+      recommendation: null,
+      peaks: null,
+    },
+    pickedShaper: null,
+    spectrogram: null,
     maxFreq: 200,
     rows: [
       rowOf({ name: `ZV-${axis}` }),
@@ -46,26 +53,37 @@ function axisOf(axis: "X" | "Y", over: Partial<ReportAxis> = {}): ReportAxis {
   };
 }
 
+// The field and pick shapes below are the A3 report data's; the block layout itself is still the
+// A4 one the A3 page replaces.
 function dataOf(over: Partial<ReportData> = {}): ReportData {
   return {
     title: "Voron 2.4 belts",
     stem: "voron-2-4-belts",
-    header: [
+    subtitle: "Resonance test · 5 Dec 2026, 12:00 · Voron · Klipper v0.13.0",
+    settings: [
       { label: "Source", value: "Capture" },
       { label: "Created", value: "5 Dec 2026, 12:00" },
       { label: "Printer", value: "Voron" },
       { label: "Frequency range", value: "5 to 133 Hz" },
     ],
-    changes: [{ label: "Max smoothing", value: "0.2 mm → 0.1 mm" }],
-    profile: "Balanced",
-    source: "Combined",
+    motors: null,
     picks: [
-      { label: "X", value: "EI at 54.6 Hz, from all chips (a, b)" },
-      { label: "Y", value: "MZV at 48.2 Hz, from adxl345" },
+      {
+        axis: "X",
+        context: "X · Balanced · Combined",
+        pick: "EI at 54.6 Hz",
+        details: "vibrations 0.0% · smoothing 0.100 mm · max accel 4500 mm/s² · ζ 0.100",
+      },
+      {
+        axis: "Y",
+        context: "Y · Balanced · adxl345",
+        pick: "MZV at 48.2 Hz",
+        details: "vibrations 0.0% · smoothing 0.100 mm · max accel 4500 mm/s² · ζ 0.100",
+      },
     ],
     axes: [axisOf("X"), axisOf("Y")],
-    config: "[input_shaper]\nshaper_type_x: ei\nshaper_freq_x: 54.6",
-    footer: "Wobblescope 0.1.0, exported 5 Dec 2026, 12:30",
+    footer: { left: "Wobblescope 0.1.0", right: "Exported 5 Dec 2026, 12:30" },
+    explored: false,
     ...over,
   };
 }
@@ -98,28 +116,6 @@ function styleOf(el: Element): TextStyle {
   };
 }
 
-function monoTexts(svg: string): string[] {
-  return own(parse(svg), "text")
-    .filter((el) => styleOf(el).family === "mono")
-    .map((el) => el.textContent ?? "");
-}
-
-/** The width left for text inside the config block's grey box, read back from its padding. */
-function configInnerWidth(svg: string): number {
-  const doc = parse(svg);
-  const mono = own(doc, "text").find((el) => styleOf(el).family === "mono");
-  if (!mono) throw new Error("no config text on this page");
-  const textX = Number(mono.getAttribute("x"));
-  const box = own(doc, "rect").find((rect) => {
-    const x = Number(rect.getAttribute("x"));
-    const width = Number(rect.getAttribute("width"));
-    return width < PAGE.width && x <= textX && x + width >= textX;
-  });
-  if (!box) throw new Error("no config box on this page");
-  const padding = textX - Number(box.getAttribute("x"));
-  return Number(box.getAttribute("width")) - 2 * padding;
-}
-
 describe("layoutReport", () => {
   it("writes well formed SVG with escaped text", () => {
     const data = dataOf({ title: 'Voron <&>" test' });
@@ -136,7 +132,7 @@ describe("layoutReport", () => {
 
     expect(pages.length).toBeGreaterThanOrEqual(1);
     expect(texts(pages[0])).toContain(data.title);
-    expect(texts(pages[pages.length - 1])).toContain(data.footer);
+    expect(texts(pages[pages.length - 1]).join(" ")).toContain(data.footer.left);
   });
 
   it("keeps an axis chart and its table on one page", () => {
@@ -146,23 +142,14 @@ describe("layoutReport", () => {
     const pageOf = (needle: string) => pages.findIndex((page) => page.includes(needle));
     const axisY = pageOf('id="chart-Y"');
     expect(axisY).toBeGreaterThan(pageOf('id="chart-X"'));
-    expect(texts(pages[axisY])).toContain("Axis Y, adxl345");
+    expect(texts(pages[axisY])).toContain("Axis Y frequency profile");
     expect(texts(pages[axisY])).toContain("ZV-Y");
     expect(texts(pages[axisY])).toContain("3HUMP-Y");
   });
 
-  it("splits the config between lines and loses none", () => {
-    const lines = Array.from({ length: 120 }, (_, i) => `shaper_freq_${i}: 54.6`);
-    const data = dataOf({ config: lines.join("\n") });
-    const { pages } = layoutReport(data, chartsFor(data), measure, theme);
-
-    expect(pages.length).toBeGreaterThan(1);
-    expect(pages.flatMap(monoTexts)).toEqual(lines);
-  });
-
-  it("wraps a header value wider than the content width", () => {
+  it("wraps a settings value wider than the content width", () => {
     const value = "a printer with a very long description ".repeat(6).trim();
-    const data = dataOf({ header: [{ label: "Printer", value }] });
+    const data = dataOf({ settings: [{ label: "Printer", value }] });
     const { pages } = layoutReport(data, chartsFor(data), measure, theme);
 
     const printed = pages.flatMap(texts).filter((text) => value.includes(text));
@@ -175,26 +162,6 @@ describe("layoutReport", () => {
     }
   });
 
-  it("breaks a long config line at the last space, or hard without one", () => {
-    const spaced = "comment ".repeat(40).trim();
-    const solid = "x".repeat(400);
-    const data = dataOf({ config: `${spaced}\n${solid}`, axes: [] });
-    const { pages } = layoutReport(data, [], measure, theme);
-
-    const inner = configInnerWidth(pages[0]);
-    const printed = pages.flatMap(monoTexts);
-    const style: TextStyle = { family: "mono", size: 8, weight: "normal" };
-    for (const line of printed) expect(measure(line, style)).toBeLessThanOrEqual(inner);
-
-    const spacedLines = printed.filter((line) => line.startsWith("comment"));
-    expect(spacedLines.join(" ")).toBe(spaced);
-    for (const line of spacedLines.slice(0, -1)) expect(measure(`${line} comment`, style)).toBeGreaterThan(inner);
-
-    const solidLines = printed.filter((line) => line.startsWith("x"));
-    expect(solidLines.join("")).toBe(solid);
-    for (const line of solidLines.slice(0, -1)) expect(measure(`${line}x`, style)).toBeGreaterThan(inner);
-  });
-
   it("puts the pages' text in one tall image whose height is the blocks plus the margins", () => {
     const data = dataOf();
     const { pages, image } = layoutReport(data, chartsFor(data), measure, theme);
@@ -202,16 +169,6 @@ describe("layoutReport", () => {
     expect(image.width).toBe(PAGE.width);
     expect(texts(image.svg)).toEqual(pages.flatMap(texts));
     expect(parse(image.svg).documentElement.getAttribute("height")).toBe(String(image.height));
-
-    // No page slack: ten more config lines add ten line heights, however the pages break.
-    const heightWith = (count: number) => {
-      const config = Array.from({ length: count }, (_, i) => `shaper_freq_${i}: 54.6`).join("\n");
-      const extended = dataOf({ config });
-      return layoutReport(extended, chartsFor(extended), measure, theme).image.height;
-    };
-    const perLine = heightWith(6) - heightWith(5);
-    expect(perLine).toBeGreaterThan(0);
-    expect(heightWith(16) - heightWith(6)).toBeCloseTo(10 * perLine, 6);
   });
 
   it("marks the picked row and mutes the unfitted ones", () => {
@@ -240,7 +197,6 @@ describe("layoutReport", () => {
   it("lays out one axis without a recommendation", () => {
     const data = dataOf({
       axes: [axisOf("X", { rows: [], note: "No recommendation for this axis" })],
-      changes: [],
     });
     const { pages, image } = layoutReport(data, chartsFor(data), measure, theme);
 

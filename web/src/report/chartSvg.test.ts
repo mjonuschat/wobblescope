@@ -26,7 +26,7 @@ describe("chartSvg", () => {
   it("renders a summed chart without interactive parts", () => {
     const a = analysis();
     if (!a.summed) throw new Error("fixture has no summed PSD");
-    const summed: ReportChart = { kind: "summed", summed: a.summed };
+    const summed: ReportChart = { kind: "summed", summed: a.summed, recommendation: a.worst_case, peaks: null };
     expectCleanChartSvg(chartSvg(summed, 200, theme, size));
   });
 });

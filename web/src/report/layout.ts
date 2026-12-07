@@ -24,7 +24,6 @@ const AXIS_TITLE: TextStyle = { family: "sans", size: 12, weight: "bold" };
 /** Labels, values and table cells; what tells them apart is their fill and their column. */
 const BODY: TextStyle = { family: "sans", size: 9, weight: "normal" };
 const COLUMN_HEAD: TextStyle = { family: "sans", size: 9, weight: "bold" };
-const MONO: TextStyle = { family: "mono", size: 8, weight: "normal" };
 const FOOTER: TextStyle = { family: "sans", size: 8, weight: "normal" };
 
 const TITLE_LINE = 23;
@@ -33,7 +32,6 @@ const HEADING_LINE = 18;
 const AXIS_TITLE_LINE = 17;
 const FIELD_LINE = 12;
 const ROW_LINE = 14;
-const MONO_LINE = 11;
 const FOOTER_LINE = 11;
 
 const BLOCK_GAP = 14;
@@ -192,7 +190,7 @@ function tableMarkup(rows: ShaperRow[], top: number, measure: Measure, theme: Ch
 }
 
 function axisBlock(axis: ReportAxis, chart: string, measure: Measure, theme: ChartTheme): Block {
-  const title = wrapText(axis.title, CONTENT_WIDTH, AXIS_TITLE, measure);
+  const title = wrapText(axis.heading, CONTENT_WIDTH, AXIS_TITLE, measure);
   const titleHeight = title.length * AXIS_TITLE_LINE;
   const { markup: chartMarkup, height: chartHeight } = nestChart(chart, CONTENT_WIDTH);
   const note = axis.note === null ? [] : wrapText(axis.note, CONTENT_WIDTH, BODY, measure);
@@ -214,36 +212,9 @@ function axisBlock(axis: ReportAxis, chart: string, measure: Measure, theme: Cha
   };
 }
 
-/** The Klipper lines, monospaced on a grey box. The only block that may break between pages. */
-function configBlock(configLines: string[], heading: boolean, theme: ChartTheme): Block {
-  const headingHeight = heading ? HEADING_LINE : 0;
-  const boxHeight = 2 * BOX_PADDING + configLines.length * MONO_LINE;
-  const fixedHeight = headingHeight + 2 * BOX_PADDING + BLOCK_GAP;
-
-  return {
-    height: fixedHeight + configLines.length * MONO_LINE,
-    render: (top) => {
-      const boxTop = top + headingHeight;
-      return (
-        (heading ? lines(["Config"], LEFT, top, HEADING_LINE, HEADING, theme.text) : "") +
-        `<rect x="${coord(LEFT)}" y="${coord(boxTop)}" width="${coord(CONTENT_WIDTH)}"` +
-        ` height="${coord(boxHeight)}" fill="${theme.grid}"/>` +
-        lines(configLines, LEFT + BOX_PADDING, boxTop + BOX_PADDING, MONO_LINE, MONO, theme.text)
-      );
-    },
-    split: (available) => {
-      const fitting = Math.floor((available - fixedHeight) / MONO_LINE);
-      if (fitting < 1 || fitting >= configLines.length) return null;
-      return [
-        configBlock(configLines.slice(0, fitting), heading, theme),
-        configBlock(configLines.slice(fitting), false, theme),
-      ];
-    },
-  };
-}
-
 function footerBlock(data: ReportData, measure: Measure, theme: ChartTheme): Block {
-  const texts = wrapText(data.footer, CONTENT_WIDTH, FOOTER, measure);
+  // The A4 footer joins both texts into one run; the A3 page places them apart.
+  const texts = wrapText(`${data.footer.left}    ${data.footer.right}`, CONTENT_WIDTH, FOOTER, measure);
   return {
     height: BOX_PADDING + texts.length * FOOTER_LINE,
     render: (top) => rule(top, theme) + lines(texts, LEFT, top + BOX_PADDING, FOOTER_LINE, FOOTER, theme.muted),
@@ -251,24 +222,16 @@ function footerBlock(data: ReportData, measure: Measure, theme: ChartTheme): Blo
 }
 
 function buildBlocks(data: ReportData, charts: string[], measure: Measure, theme: ChartTheme): Block[] {
-  const blocks: Block[] = [titleBlock(data, measure, theme), fieldsBlock(null, data.header, 2, measure, theme)];
-  if (data.changes.length > 0) {
-    blocks.push(fieldsBlock("Changes from the recording", data.changes, 1, measure, theme));
-  }
-  const picks: ReportField[] = [
-    { label: "Profile", value: data.profile },
-    { label: "Source", value: data.source },
-    ...data.picks.map((pick) => ({ label: `Axis ${pick.label}`, value: pick.value })),
-  ];
+  const blocks: Block[] = [titleBlock(data, measure, theme), fieldsBlock(null, data.settings, 2, measure, theme)];
+  // The A4 layout has no recommendation strip, so the picks go in a field block instead.
+  const picks: ReportField[] = data.picks.flatMap((pick) => [
+    { label: `Axis ${pick.axis}`, value: pick.context },
+    { label: "Pick", value: pick.pick ?? pick.details },
+  ]);
   blocks.push(fieldsBlock("Recommendation", picks, 1, measure, theme));
   data.axes.forEach((axis, index) => {
     blocks.push(axisBlock(axis, charts[index], measure, theme));
   });
-  const configWidth = CONTENT_WIDTH - 2 * BOX_PADDING;
-  const config = data.config.replace(/\s+$/, "");
-  const configLines =
-    config === "" ? [] : config.split("\n").flatMap((line) => wrapText(line, configWidth, MONO, measure));
-  if (configLines.length > 0) blocks.push(configBlock(configLines, true, theme));
   blocks.push(footerBlock(data, measure, theme));
   return blocks;
 }

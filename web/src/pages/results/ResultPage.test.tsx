@@ -177,7 +177,7 @@ describe("the result page", () => {
     fireEvent.click(await screen.findByRole("menuitem", { name: "PDF document" }));
     await waitFor(() => expect(exportReportMock).toHaveBeenCalledTimes(1));
     const [data] = exportReportMock.mock.calls[0];
-    expect(data.profile).toBe("Performance");
+    expect(data.picks.some((pick: { context: string }) => pick.context.includes("Performance"))).toBe(true);
   });
 
   it("a saved result gets the spectrogram panel and fetches from the result route", async () => {

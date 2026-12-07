@@ -211,7 +211,7 @@ function Loaded({ id, meta, header }: { id: string; meta: SessionMeta; header: H
   const reportInput: Omit<ReportInput, "exportedAt"> | null =
     selection === null || pending || readyAxes.length !== axes.length
       ? null
-      : { meta, params, overrides, axes: readyAxes, selection, saved: null };
+      : { meta, axes: readyAxes, selection, saved: null };
   const actions =
     axis === null ? null : (
       <>
