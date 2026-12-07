@@ -1,15 +1,71 @@
+import type { EChartsCoreOption } from "echarts/core";
+import * as echarts from "echarts/core";
+import { CanvasRenderer } from "echarts/renderers";
+
+import { getAnalysisClient } from "@/analysis/client";
+import { CHART_PARTS } from "@/components/charts/register";
+import type { ChartTheme } from "@mjonuschat/ui-kit/chartTheme";
+import type { SessionMeta } from "@/lib/generated/SessionMeta";
+
 import { chartSvg } from "./chartSvg";
 import { reportFileName, type ReportFormat } from "./fileName";
-import { chartSlots, layoutReport, PAGE } from "./layout";
+import { chartSlots, type ColumnCharts, layoutReport, PAGE } from "./layout";
 import { lightChartTheme } from "./lightTheme";
-import type { ReportData } from "./reportData";
-import { FAMILY_STACKS, type Measure, type TextStyle } from "./svgText";
+import { printSpectrogramOption } from "./printSpectrogram";
+import type { ReportAxis, ReportData } from "./reportData";
+import { FAMILY_STACKS, type Measure, SVG_NS, type TextStyle } from "./svgText";
 import { toWinAnsi } from "./winAnsi";
 
-const NO_CANVAS_CONTEXT = "a 2D canvas context is not available";
+/** The off-screen spectrogram is drawn to a canvas, so this module needs the canvas renderer; the app's own charts register it too. */
+echarts.use([CanvasRenderer, ...CHART_PARTS]);
 
-/** The scale the PNG is rendered at, so text stays sharp in forum previews. */
-const PNG_SCALE = 2;
+const NO_CANVAS_CONTEXT = "a 2D canvas context is not available";
+const SPECTROGRAM_FAILURE = "The spectrogram could not be made";
+
+/** The page at 250 dpi: 4134 x 2923 px. 300 dpi would exceed the canvas size iPhone Safari allows. */
+const PNG_WIDTH = 4134;
+const PNG_HEIGHT = 2923;
+const PNG_SCALE = PNG_WIDTH / PAGE.width;
+
+/**
+ * How much sharper than its slot a spectrogram's rasterised image is, so the option's point-sized
+ * fonts come out at their real size once the image is drawn back into the slot (a canvas twice
+ * the slot's logical size draws fonts at half their intended size once scaled back down). This is
+ * `getDataURL`'s own `pixelRatio`, not the renderer's `devicePixelRatio` set at `init` (see
+ * `spectrogramPng`): it must stay above `SPECTROGRAM_INIT_DPR` for every spectrogram to paint.
+ */
+const SPECTROGRAM_SCALE = 2;
+
+/**
+ * The off-screen renderer's own pixel ratio, deliberately lower than `SPECTROGRAM_SCALE`: a
+ * heatmap of tens of thousands of cells only paints every cell in one synchronous pass when
+ * `getDataURL`'s `pixelRatio` is above this (see `spectrogramPng`).
+ */
+const SPECTROGRAM_INIT_DPR = 1;
+
+/**
+ * Fails the export rather than let the spectrogram paint only in part: `spectrogramPng` depends
+ * on the capture ratio staying above the renderer's own, and an ECharts or zrender upgrade that
+ * changed either one could bring the half-painted spectrogram back unnoticed.
+ */
+export function assertSpectrogramScale(scale: number, initDpr: number): void {
+  if (scale <= initDpr) {
+    throw new Error(
+      `the spectrogram would be painted only in part: its capture ratio (${scale}) must stay above the ` +
+        `renderer's own (${initDpr})`,
+    );
+  }
+}
+
+assertSpectrogramScale(SPECTROGRAM_SCALE, SPECTROGRAM_INIT_DPR);
+
+/** Where a report's data comes from: the session's own samples, or a saved result's. */
+export interface ReportSource {
+  sessionId: string;
+  /** A saved result to fetch the samples from; `sessionId` is then only the cache key. */
+  resultId?: string;
+  meta: SessionMeta;
+}
 
 function fontOf(style: TextStyle): string {
   const weight = style.weight === "bold" ? "bold " : "";
@@ -48,19 +104,20 @@ function downloadBlob(blob: Blob, name: string): void {
   }
 }
 
-/** The page, rasterised at `PNG_SCALE` onto a white canvas, and downloaded as a PNG. */
+/** The page, rasterised onto a white 4134 x 2923 canvas, and downloaded as a PNG. */
 async function exportPng(page: string, name: string): Promise<void> {
   const svgUrl = URL.createObjectURL(new Blob([page], { type: "image/svg+xml" }));
   try {
     const image = await loadImage(svgUrl);
     const canvas = document.createElement("canvas");
-    canvas.width = PAGE.width * PNG_SCALE;
-    canvas.height = PAGE.height * PNG_SCALE;
+    canvas.width = PNG_WIDTH;
+    canvas.height = PNG_HEIGHT;
     const context = canvas.getContext("2d");
     if (!context) throw new Error(NO_CANVAS_CONTEXT);
     context.fillStyle = "white";
     context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    context.scale(PNG_SCALE, PNG_SCALE);
+    context.drawImage(image, 0, 0, PAGE.width, PAGE.height);
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
     if (!blob) throw new Error("the report image failed to encode as PNG");
     downloadBlob(blob, name);
@@ -88,26 +145,161 @@ function foldToWinAnsi(root: Element): void {
   }
 }
 
+/** The ASCII letter jsPDF's built-in Symbol font draws as each Greek letter the report uses. */
+const GREEK_AS_SYMBOL: Record<string, string> = { ω: "w", ζ: "z" };
+const HAS_GREEK = /[ωζ]/;
+
+/**
+ * `toWinAnsi` folds ω and ζ to "?", since WinAnsi cannot encode them. This instead splits each
+ * occurrence into its own `<tspan font-family="symbol">`, holding the ASCII letter that jsPDF's
+ * built-in Symbol font draws as that Greek letter, so the PDF keeps ω and ζ instead of losing
+ * them to the fold. Runs before `foldToWinAnsi`, which then passes the ASCII letters inside those
+ * `tspan`s through unchanged.
+ */
+function wrapGreekForPdf(root: Element): void {
+  for (const element of Array.from(root.querySelectorAll("text, tspan"))) {
+    for (const node of Array.from(element.childNodes)) {
+      if (node.nodeType !== Node.TEXT_NODE || !node.textContent || !HAS_GREEK.test(node.textContent)) continue;
+      const document_ = element.ownerDocument;
+      const replacement = document_.createDocumentFragment();
+      for (const part of node.textContent.split(/([ωζ])/)) {
+        if (part === "") continue;
+        const letter = GREEK_AS_SYMBOL[part];
+        if (letter === undefined) {
+          replacement.append(document_.createTextNode(part));
+          continue;
+        }
+        const tspan = document_.createElementNS(SVG_NS, "tspan");
+        // svg2pdf.js resolves this lower-case spelling to jsPDF's built-in Symbol font, not the
+        // title-case SVG-spec spelling.
+        tspan.setAttribute("font-family", "symbol");
+        // jsPDF's Symbol font has no bold style, only normal; without this reset, bold inherited
+        // from a heading or pick line would leave `symbol` with no matching style and svg2pdf.js
+        // would fall through to a font with no Greek letter there.
+        tspan.setAttribute("font-weight", "normal");
+        tspan.textContent = letter;
+        replacement.append(tspan);
+      }
+      element.replaceChild(replacement, node);
+    }
+  }
+}
+
 /** The page, converted to the single vector A3 landscape page of a jsPDF document, and downloaded. */
-async function exportPdf(page: string, name: string): Promise<void> {
+async function exportPdf(page: string, name: string, title: string): Promise<void> {
   const [{ jsPDF }, { svg2pdf }] = await Promise.all([import("jspdf"), import("svg2pdf.js")]);
   const doc = new jsPDF({ unit: "pt", format: "a3", orientation: "landscape" });
+  doc.setProperties({ title, subject: "Wobblescope resonance report" });
+  doc.setLanguage("en");
   const parsed = new DOMParser().parseFromString(page, "image/svg+xml");
   stripStyleElements(parsed.documentElement);
+  wrapGreekForPdf(parsed.documentElement);
   foldToWinAnsi(parsed.documentElement);
   await svg2pdf(parsed.documentElement, doc, { x: 0, y: 0, width: PAGE.width, height: PAGE.height });
   doc.save(name);
 }
 
-/** Renders `data` as a report and downloads it as `format`. Lazy-loaded, so jsPDF never loads with the app. */
-export async function exportReport(data: ReportData, format: ReportFormat, exportedAt: Date): Promise<void> {
+/**
+ * `option` drawn on an off-screen canvas sized to `slot` (so its point-sized fonts land at their
+ * real size), as a PNG data URL.
+ *
+ * A heatmap this large (tens of thousands of cells, one `Rect` each) is not painted onto the
+ * canvas in one pass: zrender's canvas painter budgets 15ms of painting per animation frame for
+ * any layer it treats as incremental, and a heatmap's cells default to incremental regardless of
+ * the series' own `progressive: 0` (an ECharts quirk: `HeatmapView`'s plain, non-progressive
+ * render path still calls `getIncrementalId` without an explicit `false`, whose
+ * `retrieve2(undefined, true)` default treats the omission as `true`). Neither `rendered` nor
+ * `finished` waits for that painting: zrender fires `rendered` once, synchronously, right after
+ * the *first* 15ms slice, while the rest of the cells paint across further animation frames that
+ * nothing here is told about; a tab backgrounding this off-screen `<div>` (likely, since it sits
+ * at `left:-10000px`) only widens the gap between the first slice and the rest. That is why
+ * capturing on `rendered`, even after a settle delay, cut the heatmap off at a different point
+ * each export: the amount one slice paints before the event fires is a timing accident.
+ *
+ * `getDataURL`'s `pixelRatio`, when it is above the renderer's own `devicePixelRatio` set at
+ * `init`, takes a different, synchronous path in zrender's `Painter.getRenderedCanvas`: it reads
+ * the complete, already-built display list directly and paints every element in one blocking
+ * loop, bypassing the incremental per-layer cursor (and its 15ms budget) entirely. Since ECharts'
+ * own series building (not zrender's painting) already runs fully synchronously within
+ * `setOption` when `progressive: 0`, every cell already exists by the time `setOption` returns;
+ * this only has to force zrender to paint all of them now instead of a slice now and the rest
+ * later. `SPECTROGRAM_INIT_DPR` (the `init` ratio) stays strictly below `SPECTROGRAM_SCALE` (the
+ * `getDataURL` ratio) so this path is always taken.
+ */
+function spectrogramPng(option: EChartsCoreOption, slot: { width: number; height: number }): string {
+  const div = document.createElement("div");
+  div.style.cssText = `position:fixed;left:-10000px;top:0;width:${slot.width}px;height:${slot.height}px`;
+  document.body.append(div);
+  const instance = echarts.init(div, null, {
+    renderer: "canvas",
+    width: slot.width,
+    height: slot.height,
+    devicePixelRatio: SPECTROGRAM_INIT_DPR,
+  });
+  try {
+    instance.setOption(option);
+    return instance.getDataURL({ type: "png", backgroundColor: "#fff", pixelRatio: SPECTROGRAM_SCALE });
+  } finally {
+    instance.dispose();
+    div.remove();
+  }
+}
+
+/**
+ * `axis`' spectrogram image, fetched through the analysis client the page's Spectrogram panel
+ * uses (so a map it already made comes from the query cache) and rasterised to fill `slot`. A
+ * failure becomes the page's failure text, so the rest of the report still writes.
+ */
+async function spectrogramChart(
+  axis: ReportAxis,
+  slot: { width: number; height: number },
+  theme: ChartTheme,
+  source: ReportSource,
+  onProgress?: (text: string) => void,
+): Promise<ColumnCharts["spectrogram"]> {
+  if (axis.spectrogram === null) return null;
+  onProgress?.(`Computing spectrogram ${axis.axis}…`);
+  try {
+    const spectrogram = await getAnalysisClient().spectrogram({
+      sessionId: source.sessionId,
+      resultId: source.resultId,
+      meta: source.meta,
+      axis: axis.axis,
+      chip: axis.spectrogram.chip,
+      point: axis.spectrogram.point,
+      maxFreq: axis.maxFreq,
+    });
+    const option = printSpectrogramOption(spectrogram, axis.spectrogram.peaks, axis.maxFreq, theme);
+    const href = spectrogramPng(option, slot);
+    return { href };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return { error: `${SPECTROGRAM_FAILURE}: ${message}` };
+  }
+}
+
+/**
+ * Renders `data` as a report and downloads it as `format`. Lazy-loaded, so jsPDF never loads with
+ * the app. `onProgress` is called once per axis while its spectrogram is being computed.
+ */
+export async function exportReport(
+  data: ReportData,
+  format: ReportFormat,
+  exportedAt: Date,
+  source: ReportSource,
+  onProgress?: (text: string) => void,
+): Promise<void> {
   const theme = lightChartTheme();
   const measure = createMeasure();
   const slots = chartSlots(data, measure);
-  // No spectrograms yet: a column shows its frequency profile alone.
-  const charts = data.axes.map((axis) => ({ psd: chartSvg(axis, theme, slots.psd), spectrogram: null }));
+  const charts: ColumnCharts[] = [];
+  for (const axis of data.axes) {
+    const psd = chartSvg(axis, theme, slots.psd);
+    const spectrogram = await spectrogramChart(axis, slots.spectrogram, theme, source, onProgress);
+    charts.push({ psd, spectrogram });
+  }
   const page = layoutReport(data, charts, measure, theme);
   const name = reportFileName(data.stem, format, exportedAt);
   if (format === "png") await exportPng(page, name);
-  else await exportPdf(page, name);
+  else await exportPdf(page, name, data.title);
 }

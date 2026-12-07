@@ -358,8 +358,7 @@ function ResultContent({ rid, detail }: { rid: string; detail: ResultDetail }) {
             label: record.label,
             createdAt: record.created_at,
             daemonVersion: record.daemon_version,
-            // Always false until the export button reads the page's unsaved selection.
-            explored: false,
+            explored: explored !== null,
           },
         };
 
@@ -372,7 +371,9 @@ function ResultContent({ rid, detail }: { rid: string; detail: ResultDetail }) {
             <ArrowLeftIcon />
           </Button>
         }
-        actions={<ExportReportButton input={reportInput} />}
+        actions={
+          <ExportReportButton input={reportInput} source={{ sessionId: `result:${rid}`, resultId: rid, meta }} />
+        }
       />
       <p className="text-sm text-muted-foreground">
         Saved {formatTime(record.created_at)} from session{" "}

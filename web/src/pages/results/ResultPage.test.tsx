@@ -178,6 +178,20 @@ describe("the result page", () => {
     await waitFor(() => expect(exportReportMock).toHaveBeenCalledTimes(1));
     const [data] = exportReportMock.mock.calls[0];
     expect(data.picks.some((pick: { context: string }) => pick.context.includes("Performance"))).toBe(true);
+    expect(data.explored).toBe(true);
+  });
+
+  it("exports the saved selection as not explored when nothing was changed", async () => {
+    fake.analyze.mockImplementation(pending);
+    serve();
+    renderRoute("/results/r1");
+    const button = (await screen.findByRole("button", { name: /Export report/ })) as HTMLButtonElement;
+
+    fireEvent.click(button);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "PDF document" }));
+    await waitFor(() => expect(exportReportMock).toHaveBeenCalledTimes(1));
+    const [data] = exportReportMock.mock.calls[0];
+    expect(data.explored).toBe(false);
   });
 
   it("a saved result gets the spectrogram panel and fetches from the result route", async () => {

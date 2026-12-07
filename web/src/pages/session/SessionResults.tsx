@@ -216,7 +216,7 @@ function Loaded({ id, meta, header }: { id: string; meta: SessionMeta; header: H
     axis === null ? null : (
       <>
         {save}
-        <ExportReportButton input={reportInput} />
+        <ExportReportButton input={reportInput} source={{ sessionId: id, meta }} />
       </>
     );
   const column = (a: Axis): PairColumn => ({

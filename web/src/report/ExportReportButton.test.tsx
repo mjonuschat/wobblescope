@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { analysis, recommendation, twoAxisMeta } from "@/test/fixtures";
@@ -16,6 +16,7 @@ vi.mock("@/report/exportReport", () => ({ exportReport: exportReportMock }));
 import { ExportReportButton } from "./ExportReportButton";
 
 const meta = twoAxisMeta();
+const source = { sessionId: meta.id, meta };
 
 function axisSelectionOf(axis: "X" | "Y", chip: string | null, rec = recommendation()): AxisSelection {
   return {
@@ -58,27 +59,28 @@ async function openMenu() {
 
 describe("ExportReportButton", () => {
   it("is disabled when the input is not ready", () => {
-    render(<ExportReportButton input={null} />);
+    render(<ExportReportButton input={null} source={source} />);
     const button = screen.getByRole("button", { name: /Export report/ }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
   });
 
   it("offers PNG image and PDF document, and exports a PDF", async () => {
     exportReportMock.mockResolvedValue(undefined);
-    render(<ExportReportButton input={inputOf()} />);
+    render(<ExportReportButton input={inputOf()} source={source} />);
     await openMenu();
     expect(screen.getByRole("menuitem", { name: "PNG image" })).toBeTruthy();
     const pdfItem = screen.getByRole("menuitem", { name: "PDF document" });
     fireEvent.click(pdfItem);
     await waitFor(() => expect(exportReportMock).toHaveBeenCalledTimes(1));
-    const [data, format] = exportReportMock.mock.calls[0];
+    const [data, format, , calledSource] = exportReportMock.mock.calls[0];
     expect(data.title).toBe(meta.id);
     expect(format).toBe("pdf");
+    expect(calledSource).toBe(source);
   });
 
   it("shows the export failure as a toast", async () => {
     exportReportMock.mockRejectedValue(new Error("boom"));
-    render(<ExportReportButton input={inputOf()} />);
+    render(<ExportReportButton input={inputOf()} source={source} />);
     await openMenu();
     fireEvent.click(screen.getByRole("menuitem", { name: "PDF document" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Export failed: boom"));
@@ -92,7 +94,7 @@ describe("ExportReportButton", () => {
           resolveExport = resolve;
         }),
     );
-    render(<ExportReportButton input={inputOf()} />);
+    render(<ExportReportButton input={inputOf()} source={source} />);
     await openMenu();
     fireEvent.click(screen.getByRole("menuitem", { name: "PDF document" }));
     await waitFor(() => {
@@ -103,5 +105,32 @@ describe("ExportReportButton", () => {
     await waitFor(() => expect(exportReportMock).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole("button", { name: /Export report/ }));
     expect(exportReportMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the spectrogram progress in the button label while exporting, then resets it", async () => {
+    let onProgress: ((text: string) => void) | undefined;
+    let resolveExport: (() => void) | undefined;
+    exportReportMock.mockImplementation((_data, _format, _exportedAt, _source, progress) => {
+      onProgress = progress;
+      return new Promise<void>((resolve) => {
+        resolveExport = resolve;
+      });
+    });
+    render(<ExportReportButton input={inputOf()} source={source} />);
+    await openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "PDF document" }));
+    await waitFor(() => expect(onProgress).toBeDefined());
+
+    act(() => onProgress?.("Computing spectrogram X…"));
+    await waitFor(() => {
+      const button = screen.getByRole("button", { name: /Computing spectrogram X…/ }) as HTMLButtonElement;
+      expect(button.disabled).toBe(true);
+    });
+
+    resolveExport?.();
+    await waitFor(() => {
+      const button = screen.getByRole("button", { name: /Export report/ }) as HTMLButtonElement;
+      expect(button.disabled).toBe(false);
+    });
   });
 });
