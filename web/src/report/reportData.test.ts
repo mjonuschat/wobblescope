@@ -95,46 +95,77 @@ function metaWithSweep(over: Partial<NonNullable<SessionMeta["settings"]>> = {})
 }
 
 describe("buildReport settings", () => {
-  it("lists the labels in order, with the fit's max smoothing", () => {
-    const withSettings = metaWithSweep();
+  it("lists the labels in a Pulse session's fixed positions, with the fit's max smoothing", () => {
+    const withSettings: SessionMeta = { ...metaWithSweep(), mode: "Pulse" };
     const a: Analysis = {
       ...analysis(),
       worst_case: { ...recommendation(), settings: { ...settings, max_smoothing: 0.12 } },
     };
     const report = buildReport(inputOf({ meta: withSettings, axes: [{ axis: "X", analysis: a }] }));
-    expect(report.settings.map((f) => f.label)).toEqual([
+    expect(report.settings.map((f) => f?.label ?? null)).toEqual([
       "SCV",
       "Max smoothing",
       "Sweep",
       "Accel per Hz",
-      "Sweeping",
+      "Mode",
       "Analysed",
     ]);
-    expect(report.settings.find((f) => f.label === "Max smoothing")?.value).toBe("0.12 mm");
-    expect(report.settings.find((f) => f.label === "Sweep")?.value).toBe("5 to 135 Hz, 1 Hz/s");
-    expect(report.settings.find((f) => f.label === "Accel per Hz")?.value).toBe("60 mm/s²");
-    expect(report.settings.find((f) => f.label === "Sweeping")?.value).toBe("400 mm/s², 1.2 s");
-    expect(report.settings.find((f) => f.label === "Analysed")?.value).toBe("to 200 Hz");
-    expect(report.settings.some((f) => f.label.toLowerCase().includes("version"))).toBe(false);
+    expect(report.settings[1]?.value).toBe("0.12 mm");
+    expect(report.settings[2]?.value).toBe("5 to 135 Hz, 1 Hz/s");
+    expect(report.settings[3]?.value).toBe("60 mm/s²");
+    expect(report.settings[4]?.value).toBe("Pulse");
+    expect(report.settings[5]?.value).toBe("to 200 Hz");
+    expect(report.settings.some((f) => f?.label.toLowerCase().includes("version"))).toBe(false);
+  });
+
+  it("shows Sweeping with the sweeping accel and period for a Sweep session", () => {
+    const withSettings: SessionMeta = { ...metaWithSweep(), mode: "Sweep" };
+    const report = buildReport(inputOf({ meta: withSettings }));
+    expect(report.settings[4]).toEqual({ label: "Mode", value: "Sweeping, 400 mm/s², 1.2 s" });
   });
 
   it("shows auto when the fit used no max smoothing limit", () => {
     const report = buildReport(inputOf());
-    expect(report.settings.find((f) => f.label === "Max smoothing")?.value).toBe("auto");
+    expect(report.settings[1]?.value).toBe("auto");
   });
 
-  it("omits Sweep, Accel per Hz and Sweeping for an import without sweep settings", () => {
+  it("leaves Sweep, Accel per Hz and Mode null for an import without sweep settings or mode", () => {
     const report = buildReport(inputOf());
-    expect(report.settings.map((f) => f.label)).toEqual(["SCV", "Max smoothing", "Analysed"]);
+    expect(report.settings.map((f) => f?.label ?? null)).toEqual([
+      "SCV",
+      "Max smoothing",
+      null,
+      null,
+      null,
+      "Analysed",
+    ]);
   });
 
-  it("omits Sweeping alone when its accel or period is not set", () => {
-    const withSettings = metaWithSweep({ sweeping_accel: null, sweeping_period: null });
+  it("drops the sweeping accel and period from Mode when either is not set", () => {
+    const withSettings: SessionMeta = {
+      ...metaWithSweep({ sweeping_accel: null, sweeping_period: null }),
+      mode: "Sweep",
+    };
     const report = buildReport(inputOf({ meta: withSettings }));
-    expect(report.settings.some((f) => f.label === "Sweeping")).toBe(false);
+    expect(report.settings[4]).toEqual({ label: "Mode", value: "Sweeping" });
   });
 
-  it("appends Saved with the save date for a saved result", () => {
+  it("leaves Mode null and keeps Analysed in place when no mode was recorded", () => {
+    const report = buildReport(inputOf());
+    expect(report.settings[4]).toBeNull();
+    expect(report.settings[5]?.label).toBe("Analysed");
+  });
+
+  it("leaves SCV, Max smoothing and Analysed null when no axis could be fitted", () => {
+    const withSettings = metaWithSweep();
+    const a: Analysis = { ...analysis(), per_chip: [], worst_case: null };
+    const report = buildReport(inputOf({ meta: withSettings, axes: [{ axis: "X", analysis: a }] }));
+    expect(report.settings[0]).toBeNull();
+    expect(report.settings[1]).toBeNull();
+    expect(report.settings[5]).toBeNull();
+  });
+
+  it("puts Saved at index 6 for a saved result", () => {
     const report = buildReport(
       inputOf({
         saved: {
@@ -146,10 +177,12 @@ describe("buildReport settings", () => {
         },
       }),
     );
-    expect(report.settings[report.settings.length - 1]).toEqual({
-      label: "Saved",
-      value: formatTime("2026-11-10T12:00:00Z"),
-    });
+    expect(report.settings[6]).toEqual({ label: "Saved", value: formatTime("2026-11-10T12:00:00Z") });
+  });
+
+  it("trims the trailing Saved cell when the result is not saved", () => {
+    const report = buildReport(inputOf());
+    expect(report.settings).toHaveLength(6);
   });
 });
 

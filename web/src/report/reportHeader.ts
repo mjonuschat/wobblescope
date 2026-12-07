@@ -1,6 +1,6 @@
 import type { ChartTheme } from "@mjonuschat/ui-kit/chartTheme";
 
-import type { MotorTable, ReportData, ReportField } from "./reportData";
+import { PAIRS_PER_ROW, type MotorTable, type ReportData, type ReportField } from "./reportData";
 import { baselineOf, coord, type Measure, textElement, textLines, type TextStyle, wrapText } from "./svgText";
 
 const TITLE: TextStyle = { family: "sans", size: 20, weight: "bold" };
@@ -17,7 +17,6 @@ const NOTE_GAP = 9;
 const GRID_GAP = 10;
 const LABEL_GAP = 8;
 const GRID_TOP = 3;
-const PAIRS_PER_ROW = 3;
 const CELL_PADDING = 5;
 const MOTORS_GAP = 20;
 /** However wide the motors table measures, the title and the settings keep this share of the width. */
@@ -66,25 +65,38 @@ function titlePart(data: ReportData, width: number, measure: Measure): Part {
   };
 }
 
-/** The settings as label and value pairs, three pairs to a row, each value wrapped in its pair. */
-function settingsPart(fields: ReportField[], width: number, measure: Measure): Part {
+/**
+ * The settings as label and value pairs, three pairs to a row at fixed positions (see `ReportData.settings`).
+ * A null cell draws nothing but still holds its column; column label widths and row heights come
+ * from the non-null cells only, so an entirely null row costs no height.
+ */
+function settingsPart(fields: (ReportField | null)[], width: number, measure: Measure): Part {
   const pairWidth = (width - (PAIRS_PER_ROW - 1) * GRID_GAP) / PAIRS_PER_ROW;
   const labelWidths = Array.from({ length: PAIRS_PER_ROW }, (_, pair) => {
-    const labels = fields.filter((_, index) => index % PAIRS_PER_ROW === pair).map((f) => measure(f.label, SECONDARY));
+    const labels = fields
+      .filter((_, index) => index % PAIRS_PER_ROW === pair)
+      .filter((f): f is ReportField => f !== null)
+      .map((f) => measure(f.label, SECONDARY));
     return Math.min(pairWidth * 0.6, Math.max(0, ...labels) + LABEL_GAP);
   });
 
-  const rows: { label: string[]; value: string[] }[][] = [];
+  const rows: ({ label: string[]; value: string[] } | null)[][] = [];
   for (let index = 0; index < fields.length; index += PAIRS_PER_ROW) {
     rows.push(
-      fields.slice(index, index + PAIRS_PER_ROW).map((field, pair) => ({
-        label: wrapText(field.label, labelWidths[pair] - LABEL_GAP, SECONDARY, measure),
-        value: wrapText(field.value, pairWidth - labelWidths[pair], SECONDARY, measure),
-      })),
+      fields.slice(index, index + PAIRS_PER_ROW).map((field, pair) =>
+        field === null
+          ? null
+          : {
+              label: wrapText(field.label, labelWidths[pair] - LABEL_GAP, SECONDARY, measure),
+              value: wrapText(field.value, pairWidth - labelWidths[pair], SECONDARY, measure),
+            },
+      ),
     );
   }
   const heights = rows.map(
-    (row) => Math.max(...row.map((entry) => Math.max(entry.label.length, entry.value.length))) * SECONDARY_LINE,
+    (row) =>
+      Math.max(0, ...row.map((entry) => (entry ? Math.max(entry.label.length, entry.value.length) : 0))) *
+      SECONDARY_LINE,
   );
 
   return {
@@ -94,6 +106,7 @@ function settingsPart(fields: ReportField[], width: number, measure: Measure): P
       let y = top;
       rows.forEach((row, index) => {
         row.forEach((entry, pair) => {
+          if (entry === null) return;
           const pairX = x + pair * (pairWidth + GRID_GAP);
           markup += textLines(entry.label, pairX, y, SECONDARY_LINE, SECONDARY, theme.muted);
           markup += textLines(entry.value, pairX + labelWidths[pair], y, SECONDARY_LINE, SECONDARY, theme.text);

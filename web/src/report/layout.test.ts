@@ -74,7 +74,7 @@ function dataOf(over: Partial<ReportData> = {}): ReportData {
       { label: "Max smoothing", value: "0.12 mm" },
       { label: "Sweep", value: "5 to 135 Hz, 1 Hz/s" },
       { label: "Accel per Hz", value: "60 mm/s²" },
-      { label: "Sweeping", value: "400 mm/s², 1.2 s" },
+      { label: "Mode", value: "Pulse" },
       { label: "Analysed", value: "to 200 Hz" },
     ],
     motors: MOTORS,
@@ -284,6 +284,7 @@ describe("layoutReport", () => {
     const order = readingOrder(render(data));
 
     for (const field of data.settings) {
+      if (field === null) continue;
       expect(order).toContain(field.label);
       expect(order).toContain(field.value);
     }
@@ -351,6 +352,44 @@ describe("layoutReport", () => {
     expect(parts.length).toBeGreaterThan(1);
     expect(parts.join(" ")).toBe(value);
     expect(Math.max(...left.map((box) => box.right))).toBeLessThanOrEqual(Math.min(...motors.map((box) => box.x)));
+  });
+
+  it("draws Analysed under Sweep whether the session is a pulse or a sweep test", () => {
+    const pulse = dataOf();
+    const sweep = dataOf({
+      settings: [
+        ...dataOf().settings.slice(0, 4),
+        { label: "Mode", value: "Sweeping, 400 mm/s², 1.2 s" },
+        dataOf().settings[5],
+      ],
+    });
+    for (const data of [pulse, sweep]) {
+      const svg = render(data);
+      expect(textAt(svg, "Analysed").x).toBe(textAt(svg, "Sweep").x);
+    }
+  });
+
+  it("draws Mode under Max smoothing", () => {
+    const svg = render(dataOf());
+    expect(textAt(svg, "Mode").x).toBe(textAt(svg, "Max smoothing").x);
+  });
+
+  it("draws no text for a null settings cell but keeps the following cell's column", () => {
+    const data = dataOf({
+      settings: [
+        dataOf().settings[0],
+        dataOf().settings[1],
+        dataOf().settings[2],
+        null,
+        dataOf().settings[4],
+        dataOf().settings[5],
+      ],
+    });
+    const svg = render(data);
+    const order = readingOrder(svg);
+
+    expect(order).not.toContain("Accel per Hz");
+    expect(textAt(svg, "Mode").x).toBe(textAt(svg, "Max smoothing").x);
   });
 
   it("leaves the motors block out without recorded motors", () => {

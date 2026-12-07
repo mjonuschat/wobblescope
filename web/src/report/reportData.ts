@@ -8,6 +8,7 @@ import type { Analysis } from "@/lib/generated/Analysis";
 import type { Axis } from "@/lib/generated/Axis";
 import type { ChipAnalysis } from "@/lib/generated/ChipAnalysis";
 import type { FitSettings } from "@/lib/generated/FitSettings";
+import type { Mode } from "@/lib/generated/Mode";
 import type { MotorSettings } from "@/lib/generated/MotorSettings";
 import type { Pick as ShaperPick } from "@/lib/generated/Pick";
 import type { PsdPeaks } from "@/lib/generated/PsdPeaks";
@@ -15,11 +16,15 @@ import type { Recommendation } from "@/lib/generated/Recommendation";
 import type { Selection } from "@/lib/generated/Selection";
 import type { SessionMeta } from "@/lib/generated/SessionMeta";
 import type { SummedPsd } from "@/lib/generated/SummedPsd";
+import type { SweepSettings } from "@/lib/generated/SweepSettings";
 
 export interface ReportField {
   label: string;
   value: string;
 }
+
+/** `settings`' fixed grid is laid out this many cells to a row; see `settingsPart` in `reportHeader.ts`. */
+export const PAIRS_PER_ROW = 3;
 
 export interface ShaperRow {
   name: string;
@@ -70,7 +75,8 @@ export interface ReportData {
   stem: string;
   /** "Resonance test · 2026-11-20 23:22 · buster · Klipper v0.13.0-827" */
   subtitle: string;
-  settings: ReportField[];
+  /** Fixed positions: SCV, Max smoothing, Sweep, Accel per Hz, Mode, Analysed, Saved. Null where the source is missing; trailing empty rows are trimmed. */
+  settings: (ReportField | null)[];
   motors: MotorTable | null;
   picks: ReportPick[];
   axes: ReportAxis[];
@@ -151,38 +157,54 @@ function buildSubtitle(meta: SessionMeta): string {
   return parts.join(" · ");
 }
 
+/** "Pulse", or "Sweeping" with the sweeping accel and period when both are recorded; null for an import with no recorded mode. */
+function buildMode(mode: Mode | null, sweep: SweepSettings | null): ReportField | null {
+  if (mode === null) return null;
+  if (mode === "Pulse") return { label: "Mode", value: "Pulse" };
+  let value = "Sweeping";
+  if (sweep && sweep.sweeping_accel !== null && sweep.sweeping_period !== null) {
+    value += `, ${sweep.sweeping_accel} mm/s², ${sweep.sweeping_period} s`;
+  }
+  return { label: "Mode", value };
+}
+
+/** Drops trailing rows of `PAIRS_PER_ROW` cells that are entirely null, so a blank row costs no height. */
+function trimTrailingEmptyRows(fields: (ReportField | null)[]): (ReportField | null)[] {
+  let end = fields.length;
+  while (end > 0) {
+    const rowStart = Math.floor((end - 1) / PAIRS_PER_ROW) * PAIRS_PER_ROW;
+    if (!fields.slice(rowStart, end).every((f) => f === null)) break;
+    end = rowStart;
+  }
+  return fields.slice(0, end);
+}
+
 /**
- * The settings grid: SCV, max smoothing and the analysis range come from the first axis' fit; the
- * sweep, accel per Hz and sweeping settings come from the session's recorded sweep settings. A
- * field whose source is missing (an import without sweep settings, or an axis with no analysis)
- * is left out.
+ * The settings grid in its fixed positions: SCV, Max smoothing, Sweep, Accel per Hz, Mode,
+ * Analysed, Saved. SCV, max smoothing and the analysis range come from the first axis' fit; the
+ * sweep, accel per Hz and mode come from the session's recorded settings. A cell whose source is
+ * missing (an import without sweep settings, or an axis with no analysis) stays null in place;
+ * only a wholly empty trailing row is dropped.
  */
 function buildSettings(
   meta: SessionMeta,
   axes: { axis: Axis; analysis: Analysis }[],
   saved: ReportInput["saved"],
-): ReportField[] {
-  const fields: ReportField[] = [];
+): (ReportField | null)[] {
   const fit = axes[0] ? effectiveSettings(axes[0].analysis) : null;
-
-  if (fit) {
-    fields.push({ label: "SCV", value: `${fit.scv} mm/s` });
-    fields.push({ label: "Max smoothing", value: fit.max_smoothing !== null ? `${fit.max_smoothing} mm` : "auto" });
-  }
-
   const s = meta.settings;
-  if (s) {
-    fields.push({ label: "Sweep", value: `${s.freq_start} to ${s.freq_end} Hz, ${s.hz_per_sec} Hz/s` });
-    fields.push({ label: "Accel per Hz", value: `${s.accel_per_hz} mm/s²` });
-    if (s.sweeping_accel !== null && s.sweeping_period !== null) {
-      fields.push({ label: "Sweeping", value: `${s.sweeping_accel} mm/s², ${s.sweeping_period} s` });
-    }
-  }
 
-  if (fit) fields.push({ label: "Analysed", value: `to ${fit.max_freq} Hz` });
-  if (saved) fields.push({ label: "Saved", value: formatTime(saved.createdAt) });
+  const scv = fit ? { label: "SCV", value: `${fit.scv} mm/s` } : null;
+  const maxSmoothing = fit
+    ? { label: "Max smoothing", value: fit.max_smoothing !== null ? `${fit.max_smoothing} mm` : "auto" }
+    : null;
+  const sweep = s ? { label: "Sweep", value: `${s.freq_start} to ${s.freq_end} Hz, ${s.hz_per_sec} Hz/s` } : null;
+  const accelPerHz = s ? { label: "Accel per Hz", value: `${s.accel_per_hz} mm/s²` } : null;
+  const mode = buildMode(meta.mode, s);
+  const analysed = fit ? { label: "Analysed", value: `to ${fit.max_freq} Hz` } : null;
+  const savedField = saved ? { label: "Saved", value: formatTime(saved.createdAt) } : null;
 
-  return fields;
+  return trimTrailingEmptyRows([scv, maxSmoothing, sweep, accelPerHz, mode, analysed, savedField]);
 }
 
 function selectionSourceText(selection: Selection): string {
