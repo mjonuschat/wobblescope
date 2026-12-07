@@ -1,300 +1,242 @@
 import type { ChartTheme } from "@mjonuschat/ui-kit/chartTheme";
 
-import type { ReportAxis, ReportData, ReportField, ShaperRow } from "./reportData";
-import { coord, escapeXml, type Measure, textElement, type TextStyle, wrapText } from "./svgText";
+import { headerLayout, type ReportHeader } from "./reportHeader";
+import type { ReportData, ReportPick } from "./reportData";
+import { shaperTableLayout, type ShaperTable } from "./shaperTable";
+import {
+  baselineOf,
+  coord,
+  escapeXml,
+  type Measure,
+  SVG_NS,
+  textElement,
+  textLines,
+  type TextStyle,
+  wrapText,
+} from "./svgText";
 
-/** A4 portrait in points, the unit `svg2pdf.js` hands to jsPDF. */
-export const PAGE = { width: 595, height: 842, margin: 36 } as const;
+/** A3 landscape in points, the unit `svg2pdf.js` hands to jsPDF. */
+export const PAGE = { width: 1191, height: 842, margin: { x: 24, top: 18, bottom: 12 } } as const;
 
-const CONTENT_WIDTH = PAGE.width - 2 * PAGE.margin;
-const LEFT = PAGE.margin;
-const RIGHT = PAGE.width - PAGE.margin;
+const LEFT = PAGE.margin.x;
+const RIGHT = PAGE.width - PAGE.margin.x;
+const CONTENT_WIDTH = RIGHT - LEFT;
 
-export interface ReportLayout {
-  /** One A4 page each, in order, for the PDF. */
-  pages: string[];
-  /** The same content as one tall image, for the PNG. */
-  image: { svg: string; width: number; height: number };
-}
+const SECONDARY: TextStyle = { family: "sans", size: 12, weight: "normal" };
+const PICK: TextStyle = { family: "sans", size: 16, weight: "bold" };
+const HEADING: TextStyle = { family: "sans", size: 14, weight: "bold" };
+const FOOTER: TextStyle = { family: "sans", size: 10, weight: "normal" };
 
-const TITLE: TextStyle = { family: "sans", size: 18, weight: "bold" };
-const SUBTITLE: TextStyle = { family: "sans", size: 10, weight: "normal" };
-const HEADING: TextStyle = { family: "sans", size: 11, weight: "bold" };
-const AXIS_TITLE: TextStyle = { family: "sans", size: 12, weight: "bold" };
-/** Labels, values and table cells; what tells them apart is their fill and their column. */
-const BODY: TextStyle = { family: "sans", size: 9, weight: "normal" };
-const COLUMN_HEAD: TextStyle = { family: "sans", size: 9, weight: "bold" };
-const FOOTER: TextStyle = { family: "sans", size: 8, weight: "normal" };
+const SECONDARY_LINE = 15;
+const PICK_LINE = 21;
+const HEADING_LINE = 17;
+const FOOTER_LINE = 13;
 
-const TITLE_LINE = 23;
-const SUBTITLE_LINE = 14;
-const HEADING_LINE = 18;
-const AXIS_TITLE_LINE = 17;
-const FIELD_LINE = 12;
-const ROW_LINE = 14;
-const FOOTER_LINE = 11;
-
-const BLOCK_GAP = 14;
+const BLOCK_GAP = 7;
 const COLUMN_GAP = 20;
-const CELL_PADDING = 7;
-const BOX_PADDING = 8;
-const CHART_GAP = 6;
+const CHART_GAP = 2;
+const TABLE_GAP = 5;
+
+const STRIP_PADDING = { x: 10, y: 5 };
+const STRIP_RADIUS = 3;
+const STRIP_FILL = "rgb(246, 247, 249)";
 const PAGE_BACKGROUND = "rgb(255, 255, 255)";
 
-const SUBTITLE_TEXT = "Resonance analysis";
-const TABLE_HEADS = ["Shaper", "Frequency", "Vibrations", "Smoothing", "Max accel"] as const;
+/** The share of a column's chart height the frequency profile gets; the spectrogram gets the rest. */
+const PSD_SHARE = 0.6;
 
-/** A piece of the report that is laid out as a whole. Only the config block can be split. */
-interface Block {
-  height: number;
-  render: (top: number) => string;
-  /** The block cut so its first part is at most `available` high, or null when it cannot be cut. */
-  split?: (available: number) => [Block, Block] | null;
+export interface ChartSlots {
+  psd: { width: number; height: number };
+  spectrogram: { width: number; height: number };
 }
 
-/** Where a line of `style` sits in a box of `lineHeight`, leaving room for the descenders. */
-function baselineOf(top: number, lineHeight: number, style: TextStyle): number {
-  return top + lineHeight - style.size * 0.3;
-}
-
-function lines(texts: string[], x: number, top: number, lineHeight: number, style: TextStyle, fill: string): string {
-  return texts
-    .map((text, i) => textElement(text, x, baselineOf(top + i * lineHeight, lineHeight, style), style, fill))
-    .join("");
-}
-
-function rule(top: number, theme: ChartTheme): string {
-  return `<line x1="${coord(LEFT)}" y1="${coord(top)}" x2="${coord(RIGHT)}" y2="${coord(top)}" stroke="${theme.grid}" stroke-width="0.5"/>`;
+/** One axis' rendered charts: its frequency profile as SVG, its spectrogram as a PNG data URL. */
+export interface ColumnCharts {
+  psd: string;
+  spectrogram: { href: string } | { error: string } | null;
 }
 
 const SVG_OPEN = /^\s*(?:<\?xml[^>]*\?>\s*)?<svg\b([^>]*)>/;
 
 /**
- * The chart's own `<svg>` re-rooted as a nested one `width` wide, keeping its aspect ratio, to be
- * placed at a `top` the caller knows later. Its body may name the xlink namespace, so the nested
- * element declares both namespaces.
+ * The chart's own `<svg>` re-rooted as a nested one filling `box`. Its body may name the xlink
+ * namespace, so the nested element declares both namespaces.
  */
-function nestChart(chart: string, width: number): { markup: (top: number) => string; height: number } {
+function nestChart(chart: string, box: { x: number; y: number; width: number; height: number }): string {
   const open = SVG_OPEN.exec(chart);
   if (!open) throw new Error("the chart is not an <svg> element");
   const attributes = open[1];
   const attribute = (name: string) => new RegExp(`\\b${name}="([\\d.]+)"`).exec(attributes)?.[1];
   const declared = /\bviewBox="([^"]*)"/.exec(attributes)?.[1];
-  const box = declared?.trim().split(/\s+/).map(Number);
-  const naturalWidth = Number(attribute("width") ?? box?.[2] ?? width);
-  const naturalHeight = Number(attribute("height") ?? box?.[3] ?? 0);
-  const viewBox = declared ?? `0 0 ${coord(naturalWidth)} ${coord(naturalHeight)}`;
+  const viewBox = declared ?? `0 0 ${attribute("width") ?? box.width} ${attribute("height") ?? box.height}`;
   const body = chart.slice(open[0].length, chart.lastIndexOf("</svg>"));
-  const height = naturalWidth > 0 ? (naturalHeight * width) / naturalWidth : 0;
-  const markup = (top: number) =>
-    `<svg x="${coord(LEFT)}" y="${coord(top)}" width="${coord(width)}" height="${coord(height)}"` +
+  return (
+    `<svg x="${coord(box.x)}" y="${coord(box.y)}" width="${coord(box.width)}" height="${coord(box.height)}"` +
     ` viewBox="${escapeXml(viewBox)}" preserveAspectRatio="xMidYMid meet"` +
-    ` xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">${body}</svg>`;
-  return { markup, height };
-}
-
-function titleBlock(data: ReportData, measure: Measure, theme: ChartTheme): Block {
-  const title = wrapText(data.title, CONTENT_WIDTH, TITLE, measure);
-  const height = title.length * TITLE_LINE + SUBTITLE_LINE;
-  return {
-    height: height + BLOCK_GAP,
-    render: (top) =>
-      lines(title, LEFT, top, TITLE_LINE, TITLE, theme.text) +
-      lines([SUBTITLE_TEXT], LEFT, top + title.length * TITLE_LINE, SUBTITLE_LINE, SUBTITLE, theme.muted),
-  };
-}
-
-/** Label and value pairs, in one or two columns, each value wrapped inside its column. */
-function fieldsBlock(
-  heading: string | null,
-  fields: ReportField[],
-  columns: 1 | 2,
-  measure: Measure,
-  theme: ChartTheme,
-): Block {
-  const columnWidth = columns === 2 ? (CONTENT_WIDTH - COLUMN_GAP) / 2 : CONTENT_WIDTH;
-  const labelWidth = columns === 2 ? 104 : 150;
-  const valueWidth = columnWidth - labelWidth;
-  const entries = fields.map((field) => ({
-    label: wrapText(field.label, labelWidth - CELL_PADDING, BODY, measure),
-    value: wrapText(field.value, valueWidth, BODY, measure),
-  }));
-
-  const rows: (typeof entries)[] = [];
-  for (let i = 0; i < entries.length; i += columns) rows.push(entries.slice(i, i + columns));
-  const rowHeights = rows.map(
-    (row) => Math.max(...row.map((entry) => Math.max(entry.label.length, entry.value.length))) * FIELD_LINE,
+    ` xmlns="${SVG_NS}" xmlns:xlink="http://www.w3.org/1999/xlink">${body}</svg>`
   );
-  const headingHeight = heading === null ? 0 : HEADING_LINE;
+}
+
+interface Strip {
+  height: number;
+  markup: (x: number, top: number, theme: ChartTheme) => string;
+}
+
+/** Both axes' picks side by side on a tinted band: the source, the pick, and what it costs. */
+function stripLayout(picks: ReportPick[], width: number, measure: Measure): Strip {
+  if (picks.length === 0) return { height: 0, markup: () => "" };
+
+  const entryWidth = (width - 2 * STRIP_PADDING.x - (picks.length - 1) * COLUMN_GAP) / picks.length;
+  const entries = picks.map((pick) => ({
+    context: wrapText(pick.context, entryWidth, SECONDARY, measure),
+    pick: pick.pick === null ? [] : wrapText(pick.pick, entryWidth, PICK, measure),
+    details: wrapText(pick.details, entryWidth, SECONDARY, measure),
+  }));
+  const heights = entries.map(
+    (entry) =>
+      entry.context.length * SECONDARY_LINE + entry.pick.length * PICK_LINE + entry.details.length * SECONDARY_LINE,
+  );
+  const height = 2 * STRIP_PADDING.y + Math.max(...heights);
 
   return {
-    height: headingHeight + rowHeights.reduce((sum, height) => sum + height, 0) + BLOCK_GAP,
-    render: (top) => {
-      let markup = heading === null ? "" : lines([heading], LEFT, top, HEADING_LINE, HEADING, theme.text);
-      let y = top + headingHeight;
-      rows.forEach((row, index) => {
-        row.forEach((entry, column) => {
-          const x = LEFT + column * (columnWidth + COLUMN_GAP);
-          markup += lines(entry.label, x, y, FIELD_LINE, BODY, theme.muted);
-          markup += lines(entry.value, x + labelWidth, y, FIELD_LINE, BODY, theme.text);
-        });
-        y += rowHeights[index];
+    height,
+    markup: (x, top, theme) => {
+      let markup =
+        `<rect x="${coord(x)}" y="${coord(top)}" width="${coord(width)}" height="${coord(height)}"` +
+        ` rx="${STRIP_RADIUS}" fill="${STRIP_FILL}"/>`;
+      entries.forEach((entry, index) => {
+        const entryX = x + STRIP_PADDING.x + index * (entryWidth + COLUMN_GAP);
+        let y = top + STRIP_PADDING.y;
+        markup += textLines(entry.context, entryX, y, SECONDARY_LINE, SECONDARY, theme.muted);
+        y += entry.context.length * SECONDARY_LINE;
+        markup += textLines(entry.pick, entryX, y, PICK_LINE, PICK, theme.text);
+        y += entry.pick.length * PICK_LINE;
+        markup += textLines(entry.details, entryX, y, SECONDARY_LINE, SECONDARY, theme.text);
       });
       return markup;
     },
   };
 }
 
-function cellsOf(row: ShaperRow): string[] {
-  return [row.name, row.freq, row.vibrations, row.smoothing, row.maxAccel];
+interface PageGeometry {
+  header: ReportHeader;
+  strip: Strip;
+  headings: string[][];
+  tables: ShaperTable[];
+  columnWidth: number;
+  columnTop: number;
+  headingHeight: number;
+  slots: ChartSlots;
 }
 
-/** The shaper table: a head row above the rows, the picked one banded, the unfitted ones muted. */
-function tableMarkup(rows: ShaperRow[], top: number, measure: Measure, theme: ChartTheme): string {
-  const widths = TABLE_HEADS.map(
-    (head, column) =>
-      Math.max(measure(head, COLUMN_HEAD), ...rows.map((row) => measure(cellsOf(row)[column], BODY))) +
-      2 * CELL_PADDING,
-  );
-  const natural = widths.reduce((sum, width) => sum + width, 0);
-  if (natural < CONTENT_WIDTH) widths[0] += CONTENT_WIDTH - natural;
+/**
+ * Where everything on the page goes. The charts get what the header, the strip, the tables and the
+ * footer leave, so `chartSlots` and `layoutReport` always agree on their size.
+ */
+function pageGeometry(data: ReportData, measure: Measure): PageGeometry {
+  const header = headerLayout(data, CONTENT_WIDTH, measure);
+  const strip = stripLayout(data.picks, CONTENT_WIDTH, measure);
 
-  const cellMarkup = (texts: string[], y: number, style: TextStyle, fill: string) => {
-    let x = LEFT;
-    return texts
-      .map((text, column) => {
-        const width = widths[column];
-        const element =
-          column === 0
-            ? textElement(text, x + CELL_PADDING, y, style, fill)
-            : textElement(text, x + width - CELL_PADDING, y, style, fill, "end");
-        x += width;
-        return element;
-      })
-      .join("");
-  };
+  const columns = Math.max(1, data.axes.length);
+  const columnWidth = (CONTENT_WIDTH - (columns - 1) * COLUMN_GAP) / columns;
+  const headings = data.axes.map((axis) => wrapText(axis.heading, columnWidth, HEADING, measure));
+  const headingHeight = Math.max(1, ...headings.map((lines) => lines.length)) * HEADING_LINE;
+  const tables = data.axes.map((axis) => shaperTableLayout(axis, columnWidth, measure));
+  const tableHeight = Math.max(0, ...tables.map((table) => table.height));
 
-  let markup = cellMarkup([...TABLE_HEADS], baselineOf(top, ROW_LINE, COLUMN_HEAD), COLUMN_HEAD, theme.muted);
-  markup += rule(top + ROW_LINE, theme);
-  rows.forEach((row, index) => {
-    const rowTop = top + (index + 1) * ROW_LINE;
-    if (row.picked) {
-      markup +=
-        `<rect x="${coord(LEFT)}" y="${coord(rowTop)}" width="${coord(CONTENT_WIDTH)}"` +
-        ` height="${coord(ROW_LINE)}" fill="${theme.alpha(theme.accent, 0.16)}"/>`;
-    }
-    const fill = row.unfitted ? theme.muted : theme.text;
-    markup += cellMarkup(cellsOf(row), baselineOf(rowTop, ROW_LINE, BODY), BODY, fill);
-  });
-  return markup;
-}
-
-function axisBlock(axis: ReportAxis, chart: string, measure: Measure, theme: ChartTheme): Block {
-  const title = wrapText(axis.heading, CONTENT_WIDTH, AXIS_TITLE, measure);
-  const titleHeight = title.length * AXIS_TITLE_LINE;
-  const { markup: chartMarkup, height: chartHeight } = nestChart(chart, CONTENT_WIDTH);
-  const note = axis.note === null ? [] : wrapText(axis.note, CONTENT_WIDTH, BODY, measure);
-  const tableHeight = axis.rows.length === 0 ? note.length * FIELD_LINE : (axis.rows.length + 1) * ROW_LINE;
+  const columnTop = PAGE.margin.top + header.height + BLOCK_GAP + strip.height + BLOCK_GAP;
+  const columnBottom = PAGE.height - PAGE.margin.bottom - FOOTER_LINE - BLOCK_GAP;
+  const chartHeight = Math.max(0, columnBottom - columnTop - headingHeight - tableHeight - 2 * CHART_GAP - TABLE_GAP);
+  const psdHeight = chartHeight * PSD_SHARE;
 
   return {
-    height: titleHeight + chartHeight + CHART_GAP + tableHeight + BLOCK_GAP,
-    render: (top) => {
-      const chartTop = top + titleHeight;
-      const tableTop = chartTop + chartHeight + CHART_GAP;
-      return (
-        lines(title, LEFT, top, AXIS_TITLE_LINE, AXIS_TITLE, theme.text) +
-        chartMarkup(chartTop) +
-        (axis.rows.length === 0
-          ? lines(note, LEFT, tableTop, FIELD_LINE, BODY, theme.muted)
-          : tableMarkup(axis.rows, tableTop, measure, theme))
-      );
+    header,
+    strip,
+    headings,
+    tables,
+    columnWidth,
+    columnTop,
+    headingHeight,
+    slots: {
+      psd: { width: columnWidth, height: psdHeight },
+      spectrogram: { width: columnWidth, height: chartHeight - psdHeight },
     },
   };
 }
 
-function footerBlock(data: ReportData, measure: Measure, theme: ChartTheme): Block {
-  // The A4 footer joins both texts into one run; the A3 page places them apart.
-  const texts = wrapText(`${data.footer.left}    ${data.footer.right}`, CONTENT_WIDTH, FOOTER, measure);
-  return {
-    height: BOX_PADDING + texts.length * FOOTER_LINE,
-    render: (top) => rule(top, theme) + lines(texts, LEFT, top + BOX_PADDING, FOOTER_LINE, FOOTER, theme.muted),
-  };
+/** The size each axis' charts are rendered at, so they fill their slot exactly. */
+export function chartSlots(data: ReportData, measure: Measure): ChartSlots {
+  return pageGeometry(data, measure).slots;
 }
 
-function buildBlocks(data: ReportData, charts: string[], measure: Measure, theme: ChartTheme): Block[] {
-  const blocks: Block[] = [titleBlock(data, measure, theme), fieldsBlock(null, data.settings, 2, measure, theme)];
-  // The A4 layout has no recommendation strip, so the picks go in a field block instead.
-  const picks: ReportField[] = data.picks.flatMap((pick) => [
-    { label: `Axis ${pick.axis}`, value: pick.context },
-    { label: "Pick", value: pick.pick ?? pick.details },
-  ]);
-  blocks.push(fieldsBlock("Recommendation", picks, 1, measure, theme));
-  data.axes.forEach((axis, index) => {
-    blocks.push(axisBlock(axis, charts[index], measure, theme));
-  });
-  blocks.push(footerBlock(data, measure, theme));
-  return blocks;
+/** The spectrogram image, or the text of why there is none, in the slot it would have filled. */
+function spectrogramMarkup(
+  charts: ColumnCharts["spectrogram"],
+  box: { x: number; y: number; width: number; height: number },
+  measure: Measure,
+  theme: ChartTheme,
+): string {
+  if (charts === null) return "";
+  if ("href" in charts) {
+    return (
+      `<image x="${coord(box.x)}" y="${coord(box.y)}" width="${coord(box.width)}" height="${coord(box.height)}"` +
+      ` preserveAspectRatio="none" href="${escapeXml(charts.href)}"/>`
+    );
+  }
+  const lines = wrapText(charts.error, box.width, SECONDARY, measure);
+  const top = box.y + Math.max(0, (box.height - lines.length * SECONDARY_LINE) / 2);
+  return textLines(lines, box.x, top, SECONDARY_LINE, SECONDARY, theme.muted);
 }
 
-function svgDocument(body: string, height: number): string {
+/** One axis' column: its heading, its frequency profile over its spectrogram, and its table. */
+function columnMarkup(
+  geometry: PageGeometry,
+  index: number,
+  charts: ColumnCharts,
+  measure: Measure,
+  theme: ChartTheme,
+): string {
+  const { columnWidth, columnTop, headingHeight, slots } = geometry;
+  const x = LEFT + index * (columnWidth + COLUMN_GAP);
+  const psdTop = columnTop + headingHeight + CHART_GAP;
+  const spectrogramTop = psdTop + slots.psd.height + CHART_GAP;
+  const tableTop = spectrogramTop + slots.spectrogram.height + TABLE_GAP;
+
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${coord(PAGE.width)}" height="${coord(height)}"` +
-    ` viewBox="0 0 ${coord(PAGE.width)} ${coord(height)}">` +
-    `<rect x="0" y="0" width="${coord(PAGE.width)}" height="${coord(height)}" fill="${PAGE_BACKGROUND}"/>` +
-    `${body}</svg>`
+    textLines(geometry.headings[index], x, columnTop, HEADING_LINE, HEADING, theme.text) +
+    nestChart(charts.psd, { x, y: psdTop, ...slots.psd }) +
+    spectrogramMarkup(charts.spectrogram, { x, y: spectrogramTop, ...slots.spectrogram }, measure, theme) +
+    geometry.tables[index].markup(x, tableTop, theme)
   );
 }
 
-/** The blocks flowed onto pages: a block that does not fit the rest of a page starts a new one. */
-function paginate(blocks: Block[]): string[] {
-  const pages: string[] = [];
-  const pending = [...blocks];
-  let body = "";
-  let top = PAGE.margin;
-  for (let block = pending.shift(); block !== undefined; block = pending.shift()) {
-    const available = PAGE.height - PAGE.margin - top;
-    if (block.height <= available) {
-      body += block.render(top);
-      top += block.height;
-      continue;
-    }
-    if (top > PAGE.margin) {
-      pages.push(svgDocument(body, PAGE.height));
-      body = "";
-      top = PAGE.margin;
-      pending.unshift(block);
-      continue;
-    }
-    const parts = block.split?.(available) ?? null;
-    if (parts) {
-      pending.unshift(...parts);
-      continue;
-    }
-    // Only the config block splits, so anything else taller than a whole page is drawn overflowing
-    // the page: a clipped block reads better than a dropped one.
-    body += block.render(top);
-    top += block.height;
-  }
-  pages.push(svgDocument(body, PAGE.height));
-  return pages;
+function footerMarkup(footer: ReportData["footer"], theme: ChartTheme): string {
+  const top = PAGE.height - PAGE.margin.bottom - FOOTER_LINE;
+  const baseline = baselineOf(top, FOOTER_LINE, FOOTER);
+  return (
+    textElement(footer.left, LEFT, baseline, FOOTER, theme.muted) +
+    textElement(footer.right, RIGHT, baseline, FOOTER, theme.muted, "end")
+  );
 }
 
 /**
- * `data` and its charts as the SVG pages of the PDF and as the one tall SVG of the PNG. Pure:
- * the only thing it needs from a browser is `measure`, the text width in points.
+ * `data` and its charts as one A3 landscape page. Pure: the only thing it needs from a browser is
+ * `measure`, the width of a piece of text in points. `charts[i]` belongs to `data.axes[i]`.
  */
-export function layoutReport(data: ReportData, charts: string[], measure: Measure, theme: ChartTheme): ReportLayout {
-  const blocks = buildBlocks(data, charts, measure, theme);
+export function layoutReport(data: ReportData, charts: ColumnCharts[], measure: Measure, theme: ChartTheme): string {
+  const geometry = pageGeometry(data, measure);
+  const stripTop = PAGE.margin.top + geometry.header.height + BLOCK_GAP;
 
-  let top = PAGE.margin;
-  let body = "";
-  for (const block of blocks) {
-    body += block.render(top);
-    top += block.height;
-  }
-  const height = top + PAGE.margin;
+  let body = geometry.header.markup(LEFT, PAGE.margin.top, theme);
+  body += geometry.strip.markup(LEFT, stripTop, theme);
+  data.axes.forEach((_, index) => {
+    body += columnMarkup(geometry, index, charts[index], measure, theme);
+  });
+  body += footerMarkup(data.footer, theme);
 
-  return { pages: paginate(blocks), image: { svg: svgDocument(body, height), width: PAGE.width, height } };
+  return (
+    `<svg xmlns="${SVG_NS}" width="${PAGE.width}" height="${PAGE.height}"` +
+    ` viewBox="0 0 ${PAGE.width} ${PAGE.height}">` +
+    `<rect x="0" y="0" width="${PAGE.width}" height="${PAGE.height}" fill="${PAGE_BACKGROUND}"/>${body}</svg>`
+  );
 }
-
-export type { Measure, TextStyle } from "./svgText";

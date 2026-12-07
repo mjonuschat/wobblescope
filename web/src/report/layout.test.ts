@@ -1,25 +1,36 @@
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_CHART_THEME } from "@mjonuschat/ui-kit/chartTheme";
-
-import type { ReportAxis, ReportData, ShaperRow } from "./reportData";
-import { type Measure, PAGE, type TextStyle, layoutReport } from "./layout";
+import type { MotorTable, ReportAxis, ReportData, ShaperRow } from "./reportData";
+import { chartSlots, type ColumnCharts, layoutReport, PAGE } from "./layout";
+import { lightChartTheme } from "./lightTheme";
+import type { Measure, TextStyle } from "./svgText";
 
 /** Half the type size per character, so a test can predict every width. */
 const measure: Measure = (text, style) => text.length * style.size * 0.5;
-const theme = DEFAULT_CHART_THEME;
-const CONTENT_WIDTH = PAGE.width - 2 * PAGE.margin;
+const theme = lightChartTheme();
 
-function chartOf(name: string, height: number): string {
-  return (
-    `<svg width="523" height="${height}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 523 ${height}">` +
-    `<rect width="523" height="${height}" x="0" y="0" fill="none"></rect><path d="M0 0L10 10" id="${name}"></path></svg>`
-  );
-}
+const LEFT = PAGE.margin.x;
+const RIGHT = PAGE.width - PAGE.margin.x;
+const CONTENT_WIDTH = RIGHT - LEFT;
+
+const MOTORS: MotorTable = {
+  columns: [
+    { key: "stepper", label: "Stepper" },
+    { key: "driver", label: "Driver" },
+    { key: "run_current", label: "Run" },
+    { key: "hold_current", label: "Hold" },
+    { key: "microsteps", label: "µsteps" },
+  ],
+  rows: [
+    ["stepper_x", "tmc5160", "1.40 A", "1.00 A", "32"],
+    ["stepper_y", "tmc5160", "1.40 A", "1.00 A", "32"],
+  ],
+  autotune: false,
+};
 
 function rowOf(over: Partial<ShaperRow> = {}): ShaperRow {
   return {
-    name: "ZV",
+    name: "zv",
     freq: "54.6 Hz",
     vibrations: "4.2%",
     smoothing: "0.081 mm",
@@ -33,63 +44,80 @@ function rowOf(over: Partial<ShaperRow> = {}): ShaperRow {
 function axisOf(axis: "X" | "Y", over: Partial<ReportAxis> = {}): ReportAxis {
   return {
     axis,
-    heading: `Axis ${axis} frequency profile`,
+    heading: `Axis ${axis} frequency profile (ω0 49.9 Hz, ζ 0.078)`,
     chart: {
       kind: "summed",
       summed: { freq_bins: [], psd: [], psd_x: [], psd_y: [], psd_z: [] },
       recommendation: null,
       peaks: null,
     },
-    pickedShaper: null,
-    spectrogram: null,
+    pickedShaper: "ei",
+    spectrogram: { chip: "adxl345", point: 0, peaks: null },
     maxFreq: 200,
     rows: [
-      rowOf({ name: `ZV-${axis}` }),
-      rowOf({ name: `EI-${axis}`, picked: true }),
-      rowOf({ name: `3HUMP-${axis}`, unfitted: true }),
+      rowOf({ name: `zv-${axis}` }),
+      rowOf({ name: `ei-${axis}`, picked: true }),
+      rowOf({ name: `3hump_ei-${axis}`, unfitted: true }),
     ],
     note: null,
     ...over,
   };
 }
 
-// The field and pick shapes below are the A3 report data's; the block layout itself is still the
-// A4 one the A3 page replaces.
 function dataOf(over: Partial<ReportData> = {}): ReportData {
   return {
-    title: "Voron 2.4 belts",
-    stem: "voron-2-4-belts",
-    subtitle: "Resonance test · 5 Dec 2026, 12:00 · Voron · Klipper v0.13.0",
+    title: "test-20261121T072243Z",
+    stem: "test-20261121T072243Z",
+    subtitle: "Resonance test · 2026-11-20 23:22 · buster · Klipper v0.13.0-827",
     settings: [
-      { label: "Source", value: "Capture" },
-      { label: "Created", value: "5 Dec 2026, 12:00" },
-      { label: "Printer", value: "Voron" },
-      { label: "Frequency range", value: "5 to 133 Hz" },
+      { label: "SCV", value: "5 mm/s" },
+      { label: "Max smoothing", value: "0.12 mm" },
+      { label: "Sweep", value: "5 to 135 Hz, 1 Hz/s" },
+      { label: "Accel per Hz", value: "60 mm/s²" },
+      { label: "Sweeping", value: "400 mm/s², 1.2 s" },
+      { label: "Analysed", value: "to 200 Hz" },
     ],
-    motors: null,
+    motors: MOTORS,
     picks: [
       {
         axis: "X",
-        context: "X · Balanced · Combined",
-        pick: "EI at 54.6 Hz",
-        details: "vibrations 0.0% · smoothing 0.100 mm · max accel 4500 mm/s² · ζ 0.100",
+        context: "X · Performance · adxl345",
+        pick: "ZV at 50.0 Hz",
+        details: "vibrations 2.8% · smoothing 0.067 mm · max accel 9700 mm/s² · ζ 0.078",
       },
       {
         axis: "Y",
-        context: "Y · Balanced · adxl345",
-        pick: "MZV at 48.2 Hz",
-        details: "vibrations 0.0% · smoothing 0.100 mm · max accel 4500 mm/s² · ζ 0.100",
+        context: "Y · Performance · adxl345",
+        pick: "EI at 46.8 Hz",
+        details: "vibrations 1.6% · smoothing 0.150 mm · max accel 4000 mm/s² · ζ 0.099",
       },
     ],
     axes: [axisOf("X"), axisOf("Y")],
-    footer: { left: "Wobblescope 0.1.0", right: "Exported 5 Dec 2026, 12:30" },
+    footer: { left: "Wobblescope 0.4.5", right: "Exported 2026-12-06 12:30" },
     explored: false,
     ...over,
   };
 }
 
-function chartsFor(data: ReportData, height = 220): string[] {
-  return data.axes.map((axis) => chartOf(`chart-${axis.axis}`, height));
+function psdOf(axis: string, size: { width: number; height: number }): string {
+  return (
+    `<svg width="${size.width}" height="${size.height}" xmlns="http://www.w3.org/2000/svg"` +
+    ` viewBox="0 0 ${size.width} ${size.height}"><path d="M0 0L10 10" id="psd-${axis}"></path></svg>`
+  );
+}
+
+const PIXEL = "data:image/png;base64,iVBORw0KGgo=";
+
+function chartsFor(data: ReportData, spectrogram?: ColumnCharts["spectrogram"]): ColumnCharts[] {
+  const slots = chartSlots(data, measure);
+  return data.axes.map((axis) => ({
+    psd: psdOf(axis.axis, slots.psd),
+    spectrogram: spectrogram === undefined ? { href: PIXEL } : spectrogram,
+  }));
+}
+
+function render(data: ReportData, spectrogram?: ColumnCharts["spectrogram"]): string {
+  return layoutReport(data, chartsFor(data, spectrogram), measure, theme);
 }
 
 function parse(svg: string): Document {
@@ -99,13 +127,15 @@ function parse(svg: string): Document {
 }
 
 /** The page's own elements, leaving out everything inside a nested chart `<svg>`. */
-function own(doc: Document, selector: string): Element[] {
+function own(svg: string, selector: string): Element[] {
+  const doc = parse(svg);
   const root: Element = doc.documentElement;
   return [...doc.querySelectorAll(selector)].filter((el) => el.closest("svg") === root);
 }
 
-function texts(svg: string): string[] {
-  return own(parse(svg), "text").map((el) => el.textContent ?? "");
+/** The nested `<svg>` elements the frequency profiles are placed in. */
+function nestedCharts(svg: string): Element[] {
+  return [...parse(svg).documentElement.children].filter((el) => el.tagName === "svg");
 }
 
 function styleOf(el: Element): TextStyle {
@@ -116,92 +146,288 @@ function styleOf(el: Element): TextStyle {
   };
 }
 
+/** Every text of the page, top to bottom and then left to right, as a reader meets them. */
+function readingOrder(svg: string): string[] {
+  return own(svg, "text")
+    .map((el) => ({
+      text: el.textContent ?? "",
+      y: Number(el.getAttribute("y")),
+      x: Number(el.getAttribute("x")),
+    }))
+    .sort((a, b) => a.y - b.y || a.x - b.x)
+    .map((entry) => entry.text);
+}
+
+interface Box {
+  text: string;
+  x: number;
+  y: number;
+  right: number;
+  size: number;
+}
+
+/** The header's texts, split into the motors block (the only part in 10 pt) and the title and settings. */
+function headerBoxes(svg: string, stripTop: number): { motors: Box[]; left: Box[] } {
+  const boxes = own(svg, "text")
+    .map((el) => {
+      const text = el.textContent ?? "";
+      const x = Number(el.getAttribute("x"));
+      return {
+        text,
+        x,
+        y: Number(el.getAttribute("y")),
+        right: x + measure(text, styleOf(el)),
+        size: styleOf(el).size,
+      };
+    })
+    .filter((box) => box.y < stripTop);
+  return { motors: boxes.filter((box) => box.size === 10), left: boxes.filter((box) => box.size !== 10) };
+}
+
+function textAt(svg: string, text: string): { x: number; y: number; el: Element } {
+  const el = own(svg, "text").find((candidate) => candidate.textContent === text);
+  if (!el) throw new Error(`no text ${text}`);
+  return { x: Number(el.getAttribute("x")), y: Number(el.getAttribute("y")), el };
+}
+
+describe("chartSlots", () => {
+  it("splits each column's chart height 60 % profile and 40 % spectrogram", () => {
+    const slots = chartSlots(dataOf(), measure);
+    const total = slots.psd.height + slots.spectrogram.height;
+
+    expect(total).toBeGreaterThan(0);
+    expect(slots.psd.height).toBeCloseTo(total * 0.6, 0);
+    expect(slots.spectrogram.height).toBeCloseTo(total * 0.4, 0);
+  });
+
+  it("gives two axes half the content width each and one axis all of it", () => {
+    const two = chartSlots(dataOf(), measure);
+    const one = chartSlots(dataOf({ axes: [axisOf("X")], picks: [dataOf().picks[0]] }), measure);
+
+    expect(two.psd.width).toBeLessThan(CONTENT_WIDTH / 2);
+    expect(two.spectrogram.width).toBe(two.psd.width);
+    expect(one.psd.width).toBe(CONTENT_WIDTH);
+  });
+
+  it("gives the charts the size they are drawn in the page at", () => {
+    const data = dataOf();
+    const slots = chartSlots(data, measure);
+    const svg = render(data);
+
+    const nested = nestedCharts(svg);
+    expect(nested).toHaveLength(2);
+    for (const chart of nested) {
+      expect(Number(chart.getAttribute("width"))).toBeCloseTo(slots.psd.width, 2);
+      expect(Number(chart.getAttribute("height"))).toBeCloseTo(slots.psd.height, 2);
+    }
+    for (const image of own(svg, "image")) {
+      expect(Number(image.getAttribute("width"))).toBeCloseTo(slots.spectrogram.width, 2);
+      expect(Number(image.getAttribute("height"))).toBeCloseTo(slots.spectrogram.height, 2);
+    }
+  });
+});
+
 describe("layoutReport", () => {
-  it("writes well formed SVG with escaped text", () => {
+  it("writes one well formed A3 landscape page with escaped text", () => {
     const data = dataOf({ title: 'Voron <&>" test' });
-    const { pages, image } = layoutReport(data, chartsFor(data), measure, theme);
+    const svg = render(data);
+    const root = parse(svg).documentElement;
 
-    for (const page of pages) expect(parse(page).documentElement.getAttribute("width")).toBe(String(PAGE.width));
-    expect(parse(image.svg).documentElement.getAttribute("width")).toBe(String(PAGE.width));
-    expect(texts(pages[0])).toContain('Voron <&>" test');
+    expect(root.getAttribute("width")).toBe(String(PAGE.width));
+    expect(root.getAttribute("height")).toBe(String(PAGE.height));
+    expect(root.getAttribute("viewBox")).toBe(`0 0 ${PAGE.width} ${PAGE.height}`);
+    expect(readingOrder(svg)).toContain('Voron <&>" test');
   });
 
-  it("starts with the title and ends with the footer", () => {
-    const data = dataOf();
-    const { pages } = layoutReport(data, chartsFor(data), measure, theme);
+  it("keeps every text inside the page margins", () => {
+    const svg = render(dataOf());
 
-    expect(pages.length).toBeGreaterThanOrEqual(1);
-    expect(texts(pages[0])).toContain(data.title);
-    expect(texts(pages[pages.length - 1]).join(" ")).toContain(data.footer.left);
-  });
-
-  it("keeps an axis chart and its table on one page", () => {
-    const data = dataOf();
-    const { pages } = layoutReport(data, chartsFor(data, 430), measure, theme);
-
-    const pageOf = (needle: string) => pages.findIndex((page) => page.includes(needle));
-    const axisY = pageOf('id="chart-Y"');
-    expect(axisY).toBeGreaterThan(pageOf('id="chart-X"'));
-    expect(texts(pages[axisY])).toContain("Axis Y frequency profile");
-    expect(texts(pages[axisY])).toContain("ZV-Y");
-    expect(texts(pages[axisY])).toContain("3HUMP-Y");
-  });
-
-  it("wraps a settings value wider than the content width", () => {
-    const value = "a printer with a very long description ".repeat(6).trim();
-    const data = dataOf({ settings: [{ label: "Printer", value }] });
-    const { pages } = layoutReport(data, chartsFor(data), measure, theme);
-
-    const printed = pages.flatMap(texts).filter((text) => value.includes(text));
-    expect(printed.length).toBeGreaterThan(1);
-    expect(printed.join(" ")).toBe(value);
-    for (const page of pages) {
-      for (const el of own(parse(page), "text")) {
-        expect(measure(el.textContent ?? "", styleOf(el))).toBeLessThanOrEqual(CONTENT_WIDTH);
-      }
+    for (const el of own(svg, "text")) {
+      const width = measure(el.textContent ?? "", styleOf(el));
+      const x = Number(el.getAttribute("x"));
+      const y = Number(el.getAttribute("y"));
+      const [start, end] = el.getAttribute("text-anchor") === "end" ? [x - width, x] : [x, x + width];
+      expect(start).toBeGreaterThanOrEqual(LEFT - 0.01);
+      expect(end).toBeLessThanOrEqual(RIGHT + 0.01);
+      expect(y).toBeGreaterThanOrEqual(PAGE.margin.top);
+      expect(y).toBeLessThanOrEqual(PAGE.height - PAGE.margin.bottom);
     }
   });
 
-  it("puts the pages' text in one tall image whose height is the blocks plus the margins", () => {
+  it("reads from the title down to the footer", () => {
     const data = dataOf();
-    const { pages, image } = layoutReport(data, chartsFor(data), measure, theme);
-
-    expect(image.width).toBe(PAGE.width);
-    expect(texts(image.svg)).toEqual(pages.flatMap(texts));
-    expect(parse(image.svg).documentElement.getAttribute("height")).toBe(String(image.height));
-  });
-
-  it("marks the picked row and mutes the unfitted ones", () => {
-    const data = dataOf({ axes: [axisOf("X")] });
-    const { pages } = layoutReport(data, chartsFor(data), measure, theme);
-    const doc = parse(pages[0]);
-
-    const rowRects = own(doc, "rect").slice(1);
-    const bandedRow = (name: string) => {
-      const cell = own(doc, "text").find((el) => el.textContent === name);
-      if (!cell) throw new Error(`no cell ${name}`);
-      const baseline = Number(cell.getAttribute("y"));
-      return rowRects.some((rect) => {
-        const top = Number(rect.getAttribute("y"));
-        const fill = rect.getAttribute("fill") ?? "none";
-        return fill !== "none" && top <= baseline && top + Number(rect.getAttribute("height")) >= baseline;
-      });
+    const order = readingOrder(render(data));
+    const at = (text: string) => {
+      const index = order.indexOf(text);
+      expect(index, `no text ${text}`).toBeGreaterThanOrEqual(0);
+      return index;
     };
-    expect(bandedRow("EI-X")).toBe(true);
-    expect(bandedRow("ZV-X")).toBe(false);
 
-    const unfitted = own(doc, "text").find((el) => el.textContent === "3HUMP-X");
-    expect(unfitted?.getAttribute("fill")).toBe(theme.muted);
+    const sequence = [
+      data.title,
+      data.subtitle,
+      "SCV",
+      "X · Performance · adxl345",
+      "ZV at 50.0 Hz",
+      data.axes[0].heading,
+      "zv-X",
+      data.footer.left,
+    ];
+    const places = sequence.map(at);
+    expect(places).toEqual([...places].sort((a, b) => a - b));
+    expect(new Set(places).size).toBe(places.length);
+    expect(order[order.length - 1]).toBe(data.footer.right);
   });
 
-  it("lays out one axis without a recommendation", () => {
-    const data = dataOf({
-      axes: [axisOf("X", { rows: [], note: "No recommendation for this axis" })],
-    });
-    const { pages, image } = layoutReport(data, chartsFor(data), measure, theme);
+  it("writes every settings field, pick and axis heading", () => {
+    const data = dataOf();
+    const order = readingOrder(render(data));
 
-    expect(pages).toHaveLength(1);
-    expect(texts(pages[0])).toContain("No recommendation for this axis");
-    expect(image.height).toBeLessThan(PAGE.height);
+    for (const field of data.settings) {
+      expect(order).toContain(field.label);
+      expect(order).toContain(field.value);
+    }
+    for (const pick of data.picks) {
+      expect(order).toContain(pick.context);
+      expect(order).toContain(String(pick.pick));
+      expect(order).toContain(pick.details);
+    }
+    for (const axis of data.axes) {
+      expect(order).toContain(axis.heading);
+      for (const row of axis.rows) expect(order).toContain(row.name);
+    }
+    expect(order).toContain(data.footer.left);
+    expect(order).toContain(data.footer.right);
+  });
+
+  it("puts the motors table in the header and notes a missing autotune under it", () => {
+    const svg = render(dataOf());
+
+    const stepper = textAt(svg, "Stepper");
+    const note = textAt(svg, "TMC Autotune not detected");
+    expect(stepper.x).toBeGreaterThan(PAGE.width / 2);
+    expect(note.y).toBeGreaterThan(textAt(svg, "stepper_y").y);
+    expect(note.y).toBeLessThan(textAt(svg, "X · Performance · adxl345").y);
+  });
+
+  it("keeps a motors table with a long motor name clear of the settings", () => {
+    const motor = "ldo-42sth48-2504ac prototype with an unreasonably long name";
+    const data = dataOf({
+      motors: {
+        columns: [
+          { key: "stepper", label: "Stepper" },
+          { key: "driver", label: "Driver" },
+          { key: "motor", label: "Motor" },
+          { key: "run_current", label: "Run" },
+          { key: "microsteps", label: "µsteps" },
+          { key: "tuning_goal", label: "Autotune" },
+          { key: "voltage", label: "V" },
+        ],
+        rows: [
+          ["stepper_x", "tmc5160", motor, "1.40 A", "32", "performance", "24"],
+          ["stepper_y", "tmc5160", motor, "1.40 A", "32", "performance", "24"],
+        ],
+        autotune: true,
+      },
+    });
+    const svg = render(data);
+    const { motors, left } = headerBoxes(svg, textAt(svg, data.picks[0].context).y);
+
+    expect(motor.length).toBeGreaterThanOrEqual(58);
+    expect(motors.length).toBeGreaterThan(0);
+    expect(Math.max(...left.map((box) => box.right))).toBeLessThanOrEqual(Math.min(...motors.map((box) => box.x)));
+    expect(Math.max(...motors.map((box) => box.right))).toBeLessThanOrEqual(RIGHT + 0.01);
+  });
+
+  it("wraps a settings value too wide for its column", () => {
+    const value = "5 to 135 Hz, 1 Hz/s, repeated twice per axis with a long trailing remark";
+    const data = dataOf({ settings: [...dataOf().settings.slice(0, 2), { label: "Sweep", value }] });
+    const svg = render(data);
+    const order = readingOrder(svg);
+    const { motors, left } = headerBoxes(svg, textAt(svg, data.picks[0].context).y);
+
+    expect(order).not.toContain(value);
+    const parts = order.filter((text) => value.includes(text) && text !== "");
+    expect(parts.length).toBeGreaterThan(1);
+    expect(parts.join(" ")).toBe(value);
+    expect(Math.max(...left.map((box) => box.right))).toBeLessThanOrEqual(Math.min(...motors.map((box) => box.x)));
+  });
+
+  it("leaves the motors block out without recorded motors", () => {
+    const order = readingOrder(render(dataOf({ motors: null })));
+
+    expect(order).not.toContain("Stepper");
+    expect(order).not.toContain("TMC Autotune not detected");
+  });
+
+  it("marks the picked row with a bold line and a check in the success colour", () => {
+    const data = dataOf({ axes: [axisOf("X")], picks: [dataOf().picks[0]] });
+    const svg = render(data);
+
+    expect(styleOf(textAt(svg, "ei-X").el).weight).toBe("bold");
+    expect(styleOf(textAt(svg, "zv-X").el).weight).toBe("normal");
+    const marks = own(svg, "path").filter((el) => el.getAttribute("stroke") === theme.success);
+    expect(marks).toHaveLength(1);
+    const row = textAt(svg, "ei-X");
+    const points = (marks[0].getAttribute("d") ?? "").match(/-?\d+(?:\.\d+)?/g)?.map(Number) ?? [];
+    expect(points.length).toBeGreaterThanOrEqual(4);
+    for (const [index, value] of points.entries()) {
+      if (index % 2 === 0) expect(value).toBeLessThan(row.x);
+      else expect(Math.abs(value - row.y)).toBeLessThan(16);
+    }
+  });
+
+  it("leaves a table without a pick unmarked", () => {
+    const data = dataOf({
+      axes: [axisOf("X", { rows: [rowOf({ name: "zv-X" })], pickedShaper: null })],
+      picks: [dataOf().picks[0]],
+    });
+    const svg = render(data);
+
+    expect(own(svg, "path").filter((el) => el.getAttribute("stroke") === theme.success)).toHaveLength(0);
+  });
+
+  it("puts an axis without a recommendation's note where its table would be", () => {
+    const note = "No shaper could be fitted for this axis";
+    const data = dataOf({ axes: [axisOf("X", { rows: [], note })], picks: [dataOf().picks[0]] });
+    const svg = render(data);
+
+    expect(readingOrder(svg)).toContain(note);
+    expect(readingOrder(svg)).not.toContain("Shaper");
+  });
+
+  it("puts the second axis in the right half of the page", () => {
+    const data = dataOf();
+    const svg = render(data);
+
+    expect(textAt(svg, data.axes[0].heading).x).toBeLessThan(PAGE.width / 2);
+    expect(textAt(svg, data.axes[1].heading).x).toBeGreaterThan(PAGE.width / 2);
+  });
+
+  it("writes a failed spectrogram's text in its slot", () => {
+    const error = "The spectrogram could not be computed";
+    const svg = render(dataOf(), { error });
+
+    expect(own(svg, "image")).toHaveLength(0);
+    expect(readingOrder(svg).filter((text) => text === error)).toHaveLength(2);
+  });
+
+  it("marks an explored selection next to the title", () => {
+    const data = dataOf({ explored: true });
+    const svg = render(data);
+
+    const explored = textAt(svg, "explored, not saved");
+    const title = textAt(svg, data.title);
+    expect(explored.y).toBe(title.y);
+    expect(explored.x).toBeGreaterThan(title.x);
+    expect(explored.el.getAttribute("fill")).toBe(theme.muted);
+    expect(styleOf(explored.el).size).toBe(12);
+    expect(readingOrder(render(dataOf()))).not.toContain("explored, not saved");
+  });
+
+  it("sets nothing below ten points", () => {
+    const svg = render(dataOf({ explored: true }));
+
+    for (const el of own(svg, "text")) expect(styleOf(el).size).toBeGreaterThanOrEqual(10);
   });
 });

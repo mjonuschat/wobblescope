@@ -1,13 +1,10 @@
 import { chartSvg } from "./chartSvg";
 import { reportFileName, type ReportFormat } from "./fileName";
-import { layoutReport, PAGE, type ReportLayout } from "./layout";
+import { chartSlots, layoutReport, PAGE } from "./layout";
 import { lightChartTheme } from "./lightTheme";
 import type { ReportData } from "./reportData";
 import { FAMILY_STACKS, type Measure, type TextStyle } from "./svgText";
 import { toWinAnsi } from "./winAnsi";
-
-/** The chart size the layout was designed around. */
-const CHART_SIZE = { width: 523, height: 260 };
 
 const NO_CANVAS_CONTEXT = "a 2D canvas context is not available";
 
@@ -51,14 +48,14 @@ function downloadBlob(blob: Blob, name: string): void {
   }
 }
 
-/** The layout's tall image, rasterised at `PNG_SCALE` onto a white canvas, and downloaded as a PNG. */
-async function exportPng(layout: ReportLayout, name: string): Promise<void> {
-  const svgUrl = URL.createObjectURL(new Blob([layout.image.svg], { type: "image/svg+xml" }));
+/** The page, rasterised at `PNG_SCALE` onto a white canvas, and downloaded as a PNG. */
+async function exportPng(page: string, name: string): Promise<void> {
+  const svgUrl = URL.createObjectURL(new Blob([page], { type: "image/svg+xml" }));
   try {
     const image = await loadImage(svgUrl);
     const canvas = document.createElement("canvas");
-    canvas.width = layout.image.width * PNG_SCALE;
-    canvas.height = layout.image.height * PNG_SCALE;
+    canvas.width = PAGE.width * PNG_SCALE;
+    canvas.height = PAGE.height * PNG_SCALE;
     const context = canvas.getContext("2d");
     if (!context) throw new Error(NO_CANVAS_CONTEXT);
     context.fillStyle = "white";
@@ -91,18 +88,14 @@ function foldToWinAnsi(root: Element): void {
   }
 }
 
-/** The layout's pages, each converted to a vector A4 page of a jsPDF document, and downloaded as a PDF. */
-async function exportPdf(layout: ReportLayout, name: string): Promise<void> {
+/** The page, converted to the single vector A3 landscape page of a jsPDF document, and downloaded. */
+async function exportPdf(page: string, name: string): Promise<void> {
   const [{ jsPDF }, { svg2pdf }] = await Promise.all([import("jspdf"), import("svg2pdf.js")]);
-  const doc = new jsPDF({ unit: "pt", format: "a4" });
-  const parser = new DOMParser();
-  for (const [index, page] of layout.pages.entries()) {
-    if (index > 0) doc.addPage();
-    const parsed = parser.parseFromString(page, "image/svg+xml");
-    stripStyleElements(parsed.documentElement);
-    foldToWinAnsi(parsed.documentElement);
-    await svg2pdf(parsed.documentElement, doc, { x: 0, y: 0, width: PAGE.width, height: PAGE.height });
-  }
+  const doc = new jsPDF({ unit: "pt", format: "a3", orientation: "landscape" });
+  const parsed = new DOMParser().parseFromString(page, "image/svg+xml");
+  stripStyleElements(parsed.documentElement);
+  foldToWinAnsi(parsed.documentElement);
+  await svg2pdf(parsed.documentElement, doc, { x: 0, y: 0, width: PAGE.width, height: PAGE.height });
   doc.save(name);
 }
 
@@ -110,9 +103,11 @@ async function exportPdf(layout: ReportLayout, name: string): Promise<void> {
 export async function exportReport(data: ReportData, format: ReportFormat, exportedAt: Date): Promise<void> {
   const theme = lightChartTheme();
   const measure = createMeasure();
-  const charts = data.axes.map((axis) => chartSvg(axis, theme, CHART_SIZE));
-  const layout = layoutReport(data, charts, measure, theme);
+  const slots = chartSlots(data, measure);
+  // No spectrograms yet: a column shows its frequency profile alone.
+  const charts = data.axes.map((axis) => ({ psd: chartSvg(axis, theme, slots.psd), spectrogram: null }));
+  const page = layoutReport(data, charts, measure, theme);
   const name = reportFileName(data.stem, format, exportedAt);
-  if (format === "png") await exportPng(layout, name);
-  else await exportPdf(layout, name);
+  if (format === "png") await exportPng(page, name);
+  else await exportPdf(page, name);
 }

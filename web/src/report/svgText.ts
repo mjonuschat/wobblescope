@@ -1,3 +1,6 @@
+/** The SVG namespace, for the markup the report writes and the elements it creates. */
+export const SVG_NS = "http://www.w3.org/2000/svg";
+
 /** A font the report writes with. The PDF gets Helvetica and Courier, which jsPDF has built in. */
 export interface TextStyle {
   family: "sans" | "mono";
@@ -49,6 +52,28 @@ export function textElement(
     `<text x="${coord(x)}" y="${coord(baseline)}" font-family="${escapeXml(FAMILY_STACKS[style.family])}"` +
     ` font-size="${coord(style.size)}"${weight} fill="${fill}"${alignment}>${escapeXml(text)}</text>`
   );
+}
+
+/** Where a line of `style` sits in a box of `lineHeight`, leaving room for the descenders. */
+export function baselineOf(top: number, lineHeight: number, style: TextStyle): number {
+  return top + lineHeight - style.size * 0.3;
+}
+
+/** `texts` one line each, from `top` downwards, every line in a box `lineHeight` high. */
+export function textLines(
+  texts: string[],
+  x: number,
+  top: number,
+  lineHeight: number,
+  style: TextStyle,
+  fill: string,
+  anchor: "start" | "end" = "start",
+): string {
+  return texts
+    .map((text, index) =>
+      textElement(text, x, baselineOf(top + index * lineHeight, lineHeight, style), style, fill, anchor),
+    )
+    .join("");
 }
 
 /** The longest prefix of `text` that is at most `maxWidth` wide, at least one character. */
