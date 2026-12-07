@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { chipLabel, formatBytes, formatHz, formatTime } from "./format";
+import { chipLabel, formatBytes, formatHz, formatSessionDuration, formatTime } from "./format";
 
 describe("formatBytes", () => {
   it.each([
@@ -35,6 +35,32 @@ describe("formatTime", () => {
 
   it("returns text that is not a time as it was", () => {
     expect(formatTime("later")).toBe("later");
+  });
+});
+
+describe("formatSessionDuration", () => {
+  const window = (start: number, end: number) => ({ window: { start, end } });
+
+  it("is null when no segment has a window", () => {
+    expect(formatSessionDuration([{ window: null }, { window: null }])).toBeNull();
+  });
+
+  it("writes a single window under a minute as seconds", () => {
+    expect(formatSessionDuration([window(0, 45)])).toBe("45 s");
+  });
+
+  it("spans the earliest start to the latest end across several windows", () => {
+    expect(formatSessionDuration([window(10, 70), window(0, 20), { window: null }, window(60, 130)])).toBe(
+      "2 min 10 s",
+    );
+  });
+
+  it("drops the seconds on an exact minute", () => {
+    expect(formatSessionDuration([window(0, 120)])).toBe("2 min");
+  });
+
+  it("writes an hour and up as hours and padded minutes", () => {
+    expect(formatSessionDuration([window(0, 3722)])).toBe("1 h 02 min");
   });
 });
 

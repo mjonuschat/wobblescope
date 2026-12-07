@@ -1,4 +1,4 @@
-import { ChevronDownIcon } from "lucide-react";
+import { FileChartLineIcon } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -9,6 +9,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@mjonuschat/ui-kit/ui/dropdown-menu";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@mjonuschat/ui-kit/ui/tooltip";
 
 import type { ReportSource } from "./exportReport";
 import type { ReportFormat } from "./fileName";
@@ -41,16 +42,31 @@ export function ExportReportButton({
     }
   }
 
+  const label = busy && progress ? progress : "Export report";
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger render={<Button type="button" variant="outline" disabled={input === null || busy} />}>
-        {busy && progress ? progress : "Export report"}
-        <ChevronDownIcon />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem onClick={() => void choose("png")}>PNG image</DropdownMenuItem>
-        <DropdownMenuItem onClick={() => void choose("pdf")}>PDF document</DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <Tooltip>
+      <TooltipTrigger render={<span />}>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                aria-label={label}
+                disabled={input === null || busy}
+              />
+            }
+          >
+            <FileChartLineIcon aria-hidden="true" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onClick={() => void choose("png")}>PNG image</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => void choose("pdf")}>PDF document</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </TooltipTrigger>
+      <TooltipContent side="bottom">{label}</TooltipContent>
+    </Tooltip>
   );
 }

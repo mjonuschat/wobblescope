@@ -22,6 +22,27 @@ export function formatAccel(accel: number): string {
   return `${Math.round(accel / 100) * 100} mm/s²`;
 }
 
+/**
+ * How long a session ran, from the earliest segment window's start to the latest window's end, as
+ * "58 s", "2 min 10 s" or "1 h 02 min". Null when no segment recorded a window.
+ */
+export function formatSessionDuration(segments: { window: { start: number; end: number } | null }[]): string | null {
+  const windows = segments.flatMap((segment) => (segment.window ? [segment.window] : []));
+  if (windows.length === 0) return null;
+  const start = Math.min(...windows.map((w) => w.start));
+  const end = Math.max(...windows.map((w) => w.end));
+  const total = Math.max(0, Math.round(end - start));
+  if (total < 60) return `${total} s`;
+  if (total < 3600) {
+    const minutes = Math.floor(total / 60);
+    const seconds = total % 60;
+    return seconds === 0 ? `${minutes} min` : `${minutes} min ${seconds} s`;
+  }
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.round((total % 3600) / 60);
+  return `${hours} h ${String(minutes).padStart(2, "0")} min`;
+}
+
 export function formatTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;

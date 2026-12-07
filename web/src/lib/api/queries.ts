@@ -109,10 +109,11 @@ export function useSessions(filters: SessionFilters = {}) {
   });
 }
 
-export function useSession(id: string) {
+export function useSession(id: string, enabled = true) {
   return useQuery({
     queryKey: queryKeys.session(id),
     queryFn: ({ signal }) => getSession(id, signal),
+    enabled,
   });
 }
 

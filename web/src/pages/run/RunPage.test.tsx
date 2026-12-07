@@ -677,7 +677,7 @@ describe("a test of the other kind", () => {
   ] as const)("on %s a finished %s test shows the form, not the result", async (path, other) => {
     await openWith(path, { test: null, last: ended(other) });
     expect(await screen.findByRole("button", { name: /Run test|Checking printer/ })).toBeTruthy();
-    expect(screen.queryByText("Result")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Test failed" })).toBeNull();
     expect(screen.queryByText("boom")).toBeNull();
   });
 
@@ -686,7 +686,7 @@ describe("a test of the other kind", () => {
     ["/run/belts", "belts"],
   ] as const)("on %s a finished %s test shows its result", async (path, own) => {
     await openWith(path, { test: null, last: ended(own) });
-    expect(await screen.findByText("Result")).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Test failed" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Run test" })).toBeNull();
   });
 
