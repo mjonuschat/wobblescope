@@ -6,7 +6,7 @@ use std::time::Duration;
 use common::fake_moonraker::{Gate, Script};
 use common::sim_printer::{Move, Rig, Sweep, When, fast_runner, rig, rig_with};
 use common::{belt_plan, open, test_plan};
-use serde_json::json;
+use serde_json::{Value, json};
 use wobblescope::capture::CheckId;
 use wobblescope::capture::axes_map::{AxesMapRequest, ChipChoice, plan_axes_map};
 use wobblescope::capture::live::{FailureCode, FinishedOutcome, FinishedTest, Phase};
@@ -110,6 +110,63 @@ async fn the_session_records_the_printers_corner_velocity_and_damping_ratios() {
     assert_eq!(printer.square_corner_velocity, Some(8.0));
     assert_eq!(printer.damping_ratio_x, Some(0.12));
     assert_eq!(printer.damping_ratio_y, None);
+}
+
+/// `real_settings.json` with one TMC-driven, autotuned stepper added, so a successful config
+/// query would record one motor.
+fn settings_with_a_motor() -> Value {
+    let mut settings = common::fake_printer::fixture("real_settings.json")["status"]["configfile"]
+        ["settings"]
+        .clone();
+    settings["tmc5160 stepper_x"] = json!({});
+    settings["stepper_x"] = json!({"microsteps": 32});
+    settings["autotune_tmc stepper_x"] = json!({"motor": "ldo-42sth48-2504ac"});
+    settings
+}
+
+#[tokio::test]
+async fn the_session_records_the_steppers_settings_when_the_test_starts() {
+    let rig = rig().await;
+    rig.use_settings(settings_with_a_motor()).await;
+    let plan = test_plan(&CHIPS, &[Axis::X]);
+    let task = start(&rig, &plan).await;
+    let finished = rig.finished().await;
+    task.await.unwrap();
+    let id = finished.session_id.unwrap();
+    let (_, meta) = rig.storage.session(&id).unwrap();
+    assert_eq!(meta.motors.len(), 1, "{:?}", meta.motors);
+    let motor = &meta.motors[0];
+    assert_eq!(motor.stepper, "stepper_x");
+    assert_eq!(motor.driver.as_deref(), Some("tmc5160"));
+    assert_eq!(motor.microsteps, Some(32));
+    assert_eq!(motor.motor.as_deref(), Some("ldo-42sth48-2504ac"));
+}
+
+#[tokio::test]
+async fn a_failed_config_query_leaves_the_recorded_motors_empty() {
+    let rig = rig().await;
+    // A printer that would record a motor if the config query succeeded, so the empty result
+    // below is not just the absence of a TMC section.
+    rig.use_settings(settings_with_a_motor()).await;
+    let control = rig.moonraker.control().expect("connected");
+    let epoch = control.config_epoch();
+    // Fails every config query from here on, then invalidates the cache `use_settings` just
+    // filled, the way a Klipper restart does, so `initial_meta`'s query actually goes to
+    // Moonraker instead of reading the settings `use_settings` cached.
+    rig.sim.printer.set_config_query_fails(true);
+    rig.sim.fake.push("notify_klippy_ready", json!([]));
+    rig.until("the config cache to clear", || {
+        control.config_epoch() != epoch
+    })
+    .await;
+    let plan = test_plan(&CHIPS, &[Axis::X]);
+    let task = start(&rig, &plan).await;
+    let finished = rig.finished().await;
+    task.await.unwrap();
+    assert_eq!(finished.outcome, FinishedOutcome::Complete, "{finished:?}");
+    let id = finished.session_id.unwrap();
+    let (_, meta) = rig.storage.session(&id).unwrap();
+    assert!(meta.motors.is_empty(), "{:?}", meta.motors);
 }
 
 // ---- helpers ----

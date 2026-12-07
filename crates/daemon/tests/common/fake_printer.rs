@@ -22,6 +22,8 @@ struct State {
     /// `config.authorization` in the `server.config` answer; `None` leaves it out.
     authorization: Option<Value>,
     printer_info_fails: bool,
+    /// Makes a `configfile` query (`query_config`) fail, as it does while Klippy is not ready.
+    config_query_fails: bool,
     /// Replaces the `server.files.roots` answer.
     roots: Option<Value>,
     /// The `files` of the `server.config` answer: file name and sections.
@@ -79,6 +81,7 @@ impl FakePrinter {
                     fixture("real_server_config.json")["config"]["authorization"].clone(),
                 ),
                 printer_info_fails: false,
+                config_query_fails: false,
                 roots: None,
                 files: Vec::new(),
                 require_key: None,
@@ -114,6 +117,13 @@ impl FakePrinter {
         });
         let p = printer.clone();
         fake.on_fn("printer.objects.query", move |params, _| {
+            let asks_for_config = params
+                .get("objects")
+                .and_then(Value::as_object)
+                .is_some_and(|objects| objects.contains_key("configfile"));
+            if asks_for_config && p.state.lock().unwrap().config_query_fails {
+                return Script::Error(400, "Klippy Disconnected");
+            }
             Script::Result(p.query(params))
         });
         let p = printer.clone();
@@ -265,6 +275,11 @@ impl FakePrinter {
     /// Makes `printer.info` fail, as it does while Klippy is disconnected.
     pub fn set_printer_info_fails(&self, fails: bool) {
         self.state.lock().unwrap().printer_info_fails = fails;
+    }
+
+    /// Makes a `configfile` query fail, as it does while Klippy is not ready.
+    pub fn set_config_query_fails(&self, fails: bool) {
+        self.state.lock().unwrap().config_query_fails = fails;
     }
 
     fn query(&self, params: &Value) -> Value {

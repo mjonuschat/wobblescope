@@ -31,6 +31,7 @@ use axum::routing::{get, post, put};
 pub use access::AccessGuard;
 pub use error::ApiError;
 pub use hold::{HoldClientMessage, HoldServerMessage, HoldSocketTimings};
+pub(crate) use motor_tuning::read_motor_settings;
 pub use motor_tuning::{MotorRegisters, MotorTuning, Register, RegisterDifference};
 pub use printer::{HomeAxes, Homed, LevelKind, Levelled, PrinterState};
 pub use results::ResultList;
