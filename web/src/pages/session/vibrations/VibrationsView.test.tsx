@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -71,6 +71,12 @@ vi.mock("@/components/charts/EChart", () => ({
     );
   },
 }));
+
+const exportVibrationsReportMock = vi.hoisted(() => vi.fn());
+vi.mock("@/report/exportReport", () => ({ exportVibrationsReport: exportVibrationsReportMock }));
+
+const toast = vi.hoisted(() => ({ error: vi.fn() }));
+vi.mock("sonner", () => ({ toast }));
 
 function vibrationsMeta(): SessionMeta {
   const meta = twoAxisMeta();
@@ -418,5 +424,107 @@ describe("the vibrations view", () => {
     renderView(meta);
     await screen.findByText(/did not finish/);
     expect(screen.queryByRole("combobox", { name: "Frequency range" })).toBeNull();
+  });
+});
+
+describe("the vibrations export button", () => {
+  beforeEach(() => {
+    exportVibrationsReportMock.mockReset();
+    toast.error.mockReset();
+  });
+
+  it("is_disabled_while_the_analysis_is_pending", () => {
+    fake.vibrations.mockReturnValue(new Promise(() => {}));
+    renderView();
+    const button = screen.getByRole("button", { name: /Export report/ }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+  });
+
+  it("is_absent_when_the_run_did_not_finish", () => {
+    const meta = vibrationsMeta();
+    meta.outcome = { Failed: { reason: "emergency stop" } };
+    renderView(meta);
+    expect(screen.queryByRole("button", { name: /Export report/ })).toBeNull();
+  });
+
+  it("exports_the_shown_tabs_data_as_pdf", async () => {
+    exportVibrationsReportMock.mockResolvedValue(undefined);
+    const data = analysis();
+    data.per_chip[0].result = vibrationsResult({ good_speeds: [{ start: 0, end: 2, energy: 5 }] });
+    fake.vibrations.mockResolvedValue(data);
+    renderView();
+    await screen.findByRole("tab", { name: "ADXL345" });
+
+    fireEvent.click(screen.getByRole("button", { name: /Export report/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "PDF document" }));
+    await waitFor(() => expect(exportVibrationsReportMock).toHaveBeenCalledTimes(1));
+    let [report, format] = exportVibrationsReportMock.mock.calls[0];
+    expect(format).toBe("pdf");
+    expect(report.chip).toBe("All chips: adxl345 and lis2dw ebb36");
+    expect(report.speedRanges).toEqual([{ number: 1, text: "60.0 to 80.0 mm/s" }]);
+
+    fireEvent.click(screen.getByRole("tab", { name: "ADXL345" }));
+    fireEvent.click(screen.getByRole("button", { name: /Export report/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "PDF document" }));
+    await waitFor(() => expect(exportVibrationsReportMock).toHaveBeenCalledTimes(2));
+    [report, format] = exportVibrationsReportMock.mock.calls[1];
+    expect(format).toBe("pdf");
+    expect(report.chip).toBe("adxl345");
+    expect(report.speedRanges).toEqual([{ number: 1, text: "20.0 to 40.0 mm/s" }]);
+  });
+
+  it("exports_only_the_included_chips_for_the_all_chips_tab", async () => {
+    exportVibrationsReportMock.mockResolvedValue(undefined);
+    const data = analysis();
+    data.per_chip[1].result = null;
+    fake.vibrations.mockResolvedValue(data);
+    renderView();
+    await screen.findByRole("tab", { name: "ADXL345" });
+
+    fireEvent.click(screen.getByRole("button", { name: /Export report/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "PDF document" }));
+    await waitFor(() => expect(exportVibrationsReportMock).toHaveBeenCalledTimes(1));
+    const [report] = exportVibrationsReportMock.mock.calls[0];
+    expect(report.chip).toBe("adxl345");
+  });
+
+  it("shows_the_rendering_progress_in_the_button_while_exporting", async () => {
+    let onProgress: ((text: string) => void) | undefined;
+    let resolveExport: (() => void) | undefined;
+    exportVibrationsReportMock.mockImplementation(
+      (_data: unknown, _format: unknown, _exportedAt: unknown, progress: (text: string) => void) =>
+        new Promise<void>((resolve) => {
+          onProgress = progress;
+          resolveExport = resolve;
+        }),
+    );
+    fake.vibrations.mockResolvedValue(analysis());
+    renderView();
+    await screen.findByRole("tab", { name: "ADXL345" });
+    fireEvent.click(screen.getByRole("button", { name: /Export report/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "PDF document" }));
+    await waitFor(() => expect(onProgress).toBeDefined());
+
+    act(() => onProgress?.("Rendering the charts…"));
+    await waitFor(() => {
+      const button = screen.getByRole("button", { name: /Rendering the charts…/ }) as HTMLButtonElement;
+      expect(button.disabled).toBe(true);
+    });
+
+    resolveExport?.();
+    await waitFor(() => {
+      const button = screen.getByRole("button", { name: /Export report/ }) as HTMLButtonElement;
+      expect(button.disabled).toBe(false);
+    });
+  });
+
+  it("shows_the_export_failure_as_a_toast", async () => {
+    exportVibrationsReportMock.mockRejectedValue(new Error("boom"));
+    fake.vibrations.mockResolvedValue(analysis());
+    renderView();
+    await screen.findByRole("tab", { name: "ADXL345" });
+    fireEvent.click(screen.getByRole("button", { name: /Export report/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "PDF document" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Export failed: boom"));
   });
 });

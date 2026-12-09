@@ -4,6 +4,7 @@ import { useVibrations } from "@/analysis/useVibrations";
 import { Alert } from "@mjonuschat/ui-kit/Alert";
 import { Panel } from "@mjonuschat/ui-kit/Panel";
 import { Waiting } from "@/components/Waiting";
+import { ExportVibrationsReportButton } from "@/report/ExportReportButton";
 import { Tabs, TabsList, TabsTrigger } from "@mjonuschat/ui-kit/ui/tabs";
 import { chipLabel } from "@/lib/format";
 import type { SessionMeta } from "@/lib/generated/SessionMeta";
@@ -56,6 +57,8 @@ export function VibrationsResults({ id, meta, header }: { id: string; meta: Sess
 
   const data = query.data;
   const chips = data ? data.per_chip.map((c) => c.chip) : [];
+  // The combined result covers only chips with a result that are not excluded; the export names those.
+  const included = data ? data.per_chip.filter((c) => c.result !== null && c.excluded === null).map((c) => c.chip) : [];
   const tab = chips.includes(selected) ? selected : ALL_CHIPS;
   const shown = data
     ? tab === ALL_CHIPS
@@ -82,7 +85,14 @@ export function VibrationsResults({ id, meta, header }: { id: string; meta: Sess
             </TabsList>
           </Tabs>
         )}
-        <div className="ml-auto">
+        <div className="ml-auto flex items-center gap-2">
+          <ExportVibrationsReportButton
+            input={
+              shown
+                ? { meta, result: shown, chips: included, shownChip: tab === ALL_CHIPS ? null : tab, maxFreq }
+                : null
+            }
+          />
           <MaxFrequencyPicker value={maxFreq} onChange={setMaxFrequency} />
         </div>
       </div>

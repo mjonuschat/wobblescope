@@ -14,6 +14,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@mjonuschat/ui-kit/ui/t
 import type { ReportSource } from "./exportReport";
 import type { ReportFormat } from "./fileName";
 import { buildReport, type ReportInput } from "./reportData";
+import { buildVibrationsReport, type VibrationsReportInput } from "./vibrationsData";
 
 /** The idle accessible name of both report export menus. */
 const EXPORT_LABEL = "Export report";
@@ -82,6 +83,19 @@ export function ExportReportButton({
     const data = buildReport({ ...input, exportedAt });
     const { exportReport } = await import("@/report/exportReport");
     await exportReport(data, format, exportedAt, source, onProgress);
+  }
+
+  return <ExportMenu disabled={input === null} label={EXPORT_LABEL} run={run} />;
+}
+
+/** A menu of PNG and PDF, that builds and downloads a vibrations profile report. Disabled while not ready or exporting. */
+export function ExportVibrationsReportButton({ input }: { input: Omit<VibrationsReportInput, "exportedAt"> | null }) {
+  async function run(format: ReportFormat, onProgress: (text: string) => void) {
+    if (!input) return;
+    const exportedAt = new Date();
+    const data = buildVibrationsReport({ ...input, exportedAt });
+    const { exportVibrationsReport } = await import("@/report/exportReport");
+    await exportVibrationsReport(data, format, exportedAt, onProgress);
   }
 
   return <ExportMenu disabled={input === null} label={EXPORT_LABEL} run={run} />;

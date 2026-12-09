@@ -7,12 +7,15 @@ import { CHART_PARTS } from "@/components/charts/register";
 import type { ChartTheme } from "@mjonuschat/ui-kit/chartTheme";
 import type { SessionMeta } from "@/lib/generated/SessionMeta";
 
-import { chartSvg } from "./chartSvg";
+import { chartSvg, svgFromOption } from "./chartSvg";
 import { reportFileName, type ReportFormat } from "./fileName";
 import { chartSlots, type ColumnCharts, layoutReport, PAGE } from "./layout";
 import { lightChartTheme } from "./lightTheme";
 import { printSpectrogramOption } from "./printSpectrogram";
+import { printVibrationsOption } from "./printVibrations";
 import type { ReportAxis, ReportData } from "./reportData";
+import { layoutVibrationsReport, vibrationsSlots, type VibrationsCharts } from "./vibrationsLayout";
+import type { VibrationsReportData } from "./vibrationsData";
 import { FAMILY_STACKS, type Measure, SVG_NS, type TextStyle } from "./svgText";
 import { toWinAnsi } from "./winAnsi";
 
@@ -186,10 +189,15 @@ function wrapGreekForPdf(root: Element): void {
 }
 
 /** The page, converted to the single vector A3 landscape page of a jsPDF document, and downloaded. */
-async function exportPdf(page: string, name: string, title: string): Promise<void> {
+async function exportPdf(
+  page: string,
+  name: string,
+  title: string,
+  subject = "Wobblescope resonance report",
+): Promise<void> {
   const [{ jsPDF }, { svg2pdf }] = await Promise.all([import("jspdf"), import("svg2pdf.js")]);
   const doc = new jsPDF({ unit: "pt", format: "a3", orientation: "landscape" });
-  doc.setProperties({ title, subject: "Wobblescope resonance report" });
+  doc.setProperties({ title, subject });
   doc.setLanguage("en");
   const parsed = new DOMParser().parseFromString(page, "image/svg+xml");
   stripStyleElements(parsed.documentElement);
@@ -303,4 +311,41 @@ export async function exportReport(
   const name = reportFileName(data.stem, format, exportedAt);
   if (format === "png") await exportPng(page, name);
   else await exportPdf(page, name, data.title);
+}
+
+/**
+ * Renders `data` as a vibrations profile report and downloads it as `format`. Lazy-loaded, so
+ * jsPDF never loads with the app. The four vector charts render through ECharts' SSR SVG
+ * renderer; the two heatmaps are bitmaps drawn from a canvas (see `canvasPng`) and embedded as
+ * images. The motor chart is drawn only when the shown result has a motor profile; otherwise the
+ * layout draws `data.motorNote` in its cell.
+ */
+export async function exportVibrationsReport(
+  data: VibrationsReportData,
+  format: ReportFormat,
+  exportedAt: Date,
+  onProgress?: (text: string) => void,
+): Promise<void> {
+  const theme = lightChartTheme();
+  const measure = createMeasure();
+  const slots = vibrationsSlots(data, measure);
+  const svg: VibrationsCharts["svg"] = {};
+  const vectors = ["polarAngle", "speed", "angular", "motor"] as const;
+  for (const chart of vectors) {
+    if (chart === "motor" && data.result.motor === null) continue;
+    onProgress?.("Rendering the charts…");
+    svg[chart] = svgFromOption(printVibrationsOption(chart, data, theme, slots.cells[chart]), slots.cells[chart]);
+  }
+  onProgress?.("Rendering the heatmaps…");
+  const images: VibrationsCharts["images"] = {
+    polarHeatmap: canvasPng(
+      printVibrationsOption("polarHeatmap", data, theme, slots.cells.polarHeatmap),
+      slots.cells.polarHeatmap,
+    ),
+    heatmap: canvasPng(printVibrationsOption("heatmap", data, theme, slots.cells.heatmap), slots.cells.heatmap),
+  };
+  const page = layoutVibrationsReport(data, { svg, images }, measure, theme);
+  const name = reportFileName(data.stem, format, exportedAt);
+  if (format === "png") await exportPng(page, name);
+  else await exportPdf(page, name, data.title, "Wobblescope vibrations profile report");
 }
