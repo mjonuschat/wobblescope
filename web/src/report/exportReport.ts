@@ -269,7 +269,7 @@ async function spectrogramChart(
       point: axis.spectrogram.point,
       maxFreq: axis.maxFreq,
     });
-    const option = printSpectrogramOption(spectrogram, axis.spectrogram.peaks, axis.maxFreq, theme);
+    const option = printSpectrogramOption(spectrogram, axis.spectrogram.peaks, axis.maxFreq, theme, slot);
     const href = spectrogramPng(option, slot);
     return { href };
   } catch (err) {
