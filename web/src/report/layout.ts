@@ -62,7 +62,7 @@ const SVG_OPEN = /^\s*(?:<\?xml[^>]*\?>\s*)?<svg\b([^>]*)>/;
  * The chart's own `<svg>` re-rooted as a nested one filling `box`. Its body may name the xlink
  * namespace, so the nested element declares both namespaces.
  */
-function nestChart(chart: string, box: { x: number; y: number; width: number; height: number }): string {
+export function nestChart(chart: string, box: { x: number; y: number; width: number; height: number }): string {
   const open = SVG_OPEN.exec(chart);
   if (!open) throw new Error("the chart is not an <svg> element");
   const attributes = open[1];
@@ -210,7 +210,7 @@ function columnMarkup(
   );
 }
 
-function footerMarkup(footer: ReportData["footer"], theme: ChartTheme): string {
+export function footerMarkup(footer: ReportData["footer"], theme: ChartTheme): string {
   const top = PAGE.height - PAGE.margin.bottom - FOOTER_LINE;
   const baseline = baselineOf(top, FOOTER_LINE, FOOTER);
   return (

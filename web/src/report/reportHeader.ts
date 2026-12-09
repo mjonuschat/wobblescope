@@ -42,7 +42,7 @@ interface Part {
  * The title, with the subtitle always on its own line below it. The explored note sits next to the
  * title when that still fits the width, or else becomes a line of its own above the subtitle.
  */
-function titlePart(data: ReportData, width: number, measure: Measure): Part {
+export function titlePart(data: ReportData, width: number, measure: Measure): Part {
   const title = wrapText(data.title, width, TITLE, measure);
   const titleWidth = measure(title[title.length - 1], TITLE);
   const exploredWidth = NOTE_GAP + measure(EXPLORED_NOTE, SECONDARY);
@@ -68,7 +68,11 @@ function titlePart(data: ReportData, width: number, measure: Measure): Part {
  * A null cell draws nothing but still holds its column; column label widths and row heights come
  * from the non-null cells only, so an entirely null row costs no height.
  */
-function settingsPart(fields: (ReportField | null)[], width: number, measure: Measure): Part {
+export function settingsPart(
+  fields: (ReportField | null)[],
+  width: number,
+  measure: Measure,
+): Part & { labelWidths: number[] } {
   const pairWidth = (width - (PAIRS_PER_ROW - 1) * GRID_GAP) / PAIRS_PER_ROW;
   const labelWidths = Array.from({ length: PAIRS_PER_ROW }, (_, pair) => {
     const labels = fields
@@ -99,6 +103,7 @@ function settingsPart(fields: (ReportField | null)[], width: number, measure: Me
 
   return {
     height: heights.reduce((sum, height) => sum + height, 0),
+    labelWidths,
     markup: (x, top, theme) => {
       let markup = "";
       let y = top;
@@ -121,7 +126,7 @@ function settingsPart(fields: (ReportField | null)[], width: number, measure: Me
  * A table whose content measures wider than `maxWidth` has its columns scaled down to it and its
  * cells wrapped, so a long motor name cannot push the table into the settings grid.
  */
-function motorsPart(motors: MotorTable | null, maxWidth: number, measure: Measure): Part & { width: number } {
+export function motorsPart(motors: MotorTable | null, maxWidth: number, measure: Measure): Part & { width: number } {
   if (motors === null) return { width: 0, height: 0, markup: () => "" };
 
   const natural = motors.columns.map(
