@@ -75,3 +75,40 @@ export function linspaceVibrationsResult(overrides: Partial<VibrationsResult> = 
     ...overrides,
   });
 }
+
+/**
+ * A vibrations result shaped like a real run: 100 speeds from 2 to 200 mm/s, 360 whole-degree
+ * angles, six peaks (three within 8 mm/s) and two good speed zones. Every value follows a fixed
+ * formula, so one call always gives the same result.
+ */
+export function realisticVibrationsResult(overrides: Partial<VibrationsResult> = {}): VibrationsResult {
+  const speeds = Array.from({ length: 100 }, (_, i) => 2 + 2 * i);
+  const angles = Array.from({ length: 360 }, (_, i) => i);
+  const peakSpeeds = [36, 72, 118, 122, 126, 170];
+  const peaks = peakSpeeds.map((speed) => speeds.indexOf(speed));
+  const bump = (speed: number) => peakSpeeds.reduce((sum, p) => sum + Math.exp(-(((speed - p) / 6) ** 2)), 0);
+  const metric = (speed: number) => 0.5 + 3 * bump(speed);
+  return vibrationsResult({
+    speeds,
+    angles,
+    angle_energy: angles.map(
+      (a) => 1e8 * (1 + 0.25 * Math.sin((2 * a * Math.PI) / 180) + 0.1 * Math.sin((7 * a * Math.PI) / 180 + 0.5)),
+    ),
+    grid: angles.map((a) =>
+      speeds.map((s) => (0.3 + 0.7 * (0.5 + 0.5 * Math.sin((2 * a * Math.PI) / 180 + s / 40))) * (0.5 + bump(s))),
+    ),
+    speed_min: speeds.map((s) => 0.4 + 0.2 * bump(s)),
+    speed_max: speeds.map((s) => 0.8 + 0.6 * bump(s)),
+    speed_variance: speeds.map(() => 0.7),
+    vibration_metric: speeds.map(metric),
+    peaks,
+    peak_speeds: peakSpeeds,
+    good_speeds: [
+      { start: 20, end: 31, energy: 3.1 },
+      { start: 65, end: 76, energy: 2.4 },
+    ],
+    good_angles: [{ start: 40, end: 130, energy: 30 }],
+    symmetry: 81.8,
+    ...overrides,
+  });
+}
