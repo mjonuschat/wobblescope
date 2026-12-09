@@ -6,10 +6,10 @@ import type { Zone } from "@/lib/generated/Zone";
 
 import { subheadingClass } from "@mjonuschat/ui-kit/CardLabel";
 
-const round1 = (value: number) => Number(value.toFixed(1));
+export const round1 = (value: number) => Number(value.toFixed(1));
 
 /** A zone's end is one past its last sample, which can point past the grid. Keep it on it. */
-const at = (values: number[], index: number) => values[Math.max(0, Math.min(index, values.length - 1))];
+export const at = (values: number[], index: number) => values[Math.max(0, Math.min(index, values.length - 1))];
 
 const heading = subheadingClass;
 
