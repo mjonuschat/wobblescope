@@ -6,12 +6,12 @@ import { baselineOf, coord, type Measure, textElement, textLines, type TextStyle
 const TITLE: TextStyle = { family: "sans", size: 20, weight: "bold" };
 /** The subtitle, the explored note and the settings grid, all secondary type. */
 const SECONDARY: TextStyle = { family: "sans", size: 12, weight: "normal" };
-const MOTOR: TextStyle = { family: "sans", size: 10, weight: "normal" };
-const MOTOR_HEAD: TextStyle = { family: "sans", size: 10, weight: "bold" };
+const MOTOR: TextStyle = { family: "sans", size: 12, weight: "normal" };
+const MOTOR_HEAD: TextStyle = { family: "sans", size: 12, weight: "bold" };
 
 const TITLE_LINE = 25;
 const SECONDARY_LINE = 15;
-const MOTOR_LINE = 13;
+const MOTOR_LINE = 15;
 
 const NOTE_GAP = 9;
 const GRID_GAP = 10;
@@ -38,29 +38,27 @@ interface Part {
   markup: (x: number, top: number, theme: ChartTheme) => string;
 }
 
-/** The title, with the explored note and the subtitle trailing it, or under it when they do not fit. */
+/**
+ * The title, with the subtitle always on its own line below it. The explored note sits next to the
+ * title when that still fits the width, or else becomes a line of its own above the subtitle.
+ */
 function titlePart(data: ReportData, width: number, measure: Measure): Part {
   const title = wrapText(data.title, width, TITLE, measure);
-  const notes = [...(data.explored ? [EXPLORED_NOTE] : []), data.subtitle];
   const titleWidth = measure(title[title.length - 1], TITLE);
-  const notesWidth = notes.reduce((sum, note) => sum + NOTE_GAP + measure(note, SECONDARY), 0);
-  const inline = titleWidth + notesWidth <= width;
-  const wrapped = inline ? [] : notes.flatMap((note) => wrapText(note, width, SECONDARY, measure));
+  const exploredWidth = NOTE_GAP + measure(EXPLORED_NOTE, SECONDARY);
+  const exploredInline = data.explored && titleWidth + exploredWidth <= width;
+  const exploredLines = data.explored && !exploredInline ? wrapText(EXPLORED_NOTE, width, SECONDARY, measure) : [];
+  const wrapped = [...exploredLines, ...wrapText(data.subtitle, width, SECONDARY, measure)];
 
   return {
     height: title.length * TITLE_LINE + wrapped.length * SECONDARY_LINE,
     markup: (x, top, theme) => {
       let markup = textLines(title, x, top, TITLE_LINE, TITLE, theme.text);
-      if (!inline)
-        return markup + textLines(wrapped, x, top + title.length * TITLE_LINE, SECONDARY_LINE, SECONDARY, theme.muted);
-      const baseline = baselineOf(top + (title.length - 1) * TITLE_LINE, TITLE_LINE, TITLE);
-      let noteX = x + titleWidth;
-      for (const note of notes) {
-        noteX += NOTE_GAP;
-        markup += textElement(note, noteX, baseline, SECONDARY, theme.muted);
-        noteX += measure(note, SECONDARY);
+      if (exploredInline) {
+        const baseline = baselineOf(top + (title.length - 1) * TITLE_LINE, TITLE_LINE, TITLE);
+        markup += textElement(EXPLORED_NOTE, x + titleWidth + NOTE_GAP, baseline, SECONDARY, theme.muted);
       }
-      return markup;
+      return markup + textLines(wrapped, x, top + title.length * TITLE_LINE, SECONDARY_LINE, SECONDARY, theme.muted);
     },
   };
 }
@@ -135,7 +133,7 @@ function motorsPart(motors: MotorTable | null, maxWidth: number, measure: Measur
   const scale = measured > maxWidth ? maxWidth / measured : 1;
   const widths = natural.map((column) => column * scale);
   const width = measured * scale;
-  const textWidths = widths.map((column) => Math.max(column - 2 * CELL_PADDING, MOTOR.size));
+  const textWidths = widths.map((column) => Math.max(column - 2 * CELL_PADDING, 1));
 
   const heads = motors.columns.map((column, index) => wrapText(column.label, textWidths[index], MOTOR_HEAD, measure));
   const rows = motors.rows.map((row) => row.map((text, index) => wrapText(text, textWidths[index], MOTOR, measure)));

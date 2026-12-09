@@ -72,10 +72,10 @@ function dataOf(over: Partial<ReportData> = {}): ReportData {
     settings: [
       { label: "SCV", value: "5 mm/s" },
       { label: "Max smoothing", value: "0.12 mm" },
-      { label: "Sweep", value: "5 to 135 Hz, 1 Hz/s" },
+      { label: "Sweep", value: "5 to 135 Hz at 1 Hz/s" },
       { label: "Accel per Hz", value: "60 mm/s²" },
       { label: "Mode", value: "Pulse" },
-      { label: "Analysed", value: "to 200 Hz" },
+      { label: "Analysed up to", value: "200 Hz" },
     ],
     motors: MOTORS,
     picks: [
@@ -166,8 +166,17 @@ interface Box {
   size: number;
 }
 
-/** The header's texts, split into the motors block (the only part in 10 pt) and the title and settings. */
+/**
+ * The header's texts, split by whether they sit left or right of the motors table's own left edge.
+ * A narrow motors column can wrap its "Stepper" head mid-word, so the edge is the least x of any
+ * fragment of it rather than the whole word.
+ */
 function headerBoxes(svg: string, stripTop: number): { motors: Box[]; left: Box[] } {
+  const fragments = own(svg, "text").filter((el) => {
+    const text = el.textContent ?? "";
+    return text.length > 0 && "Stepper".startsWith(text);
+  });
+  const threshold = Math.min(...fragments.map((el) => Number(el.getAttribute("x"))));
   const boxes = own(svg, "text")
     .map((el) => {
       const text = el.textContent ?? "";
@@ -181,7 +190,7 @@ function headerBoxes(svg: string, stripTop: number): { motors: Box[]; left: Box[
       };
     })
     .filter((box) => box.y < stripTop);
-  return { motors: boxes.filter((box) => box.size === 10), left: boxes.filter((box) => box.size !== 10) };
+  return { motors: boxes.filter((box) => box.x >= threshold), left: boxes.filter((box) => box.x < threshold) };
 }
 
 function textAt(svg: string, text: string): { x: number; y: number; el: Element } {
@@ -341,7 +350,7 @@ describe("layoutReport", () => {
   });
 
   it("wraps a settings value too wide for its column", () => {
-    const value = "5 to 135 Hz, 1 Hz/s, repeated twice per axis with a long trailing remark";
+    const value = "5 to 135 Hz at 1 Hz/s, repeated twice per axis with a long trailing remark";
     const data = dataOf({ settings: [...dataOf().settings.slice(0, 2), { label: "Sweep", value }] });
     const svg = render(data);
     const order = readingOrder(svg);
@@ -352,6 +361,25 @@ describe("layoutReport", () => {
     expect(parts.length).toBeGreaterThan(1);
     expect(parts.join(" ")).toBe(value);
     expect(Math.max(...left.map((box) => box.right))).toBeLessThanOrEqual(Math.min(...motors.map((box) => box.x)));
+  });
+
+  it("wraps a long Combined pick's context onto further lines without overlapping its pick", () => {
+    const contributors = "chip-alpha-with-a-rather-long-name, chip-beta-with-a-rather-long-name";
+    expect(contributors.length).toBeGreaterThanOrEqual(60);
+    const context = `X · Performance · Combined (${contributors})`;
+    const data = dataOf({ picks: [{ ...dataOf().picks[0], context }, dataOf().picks[1]] });
+    const svg = render(data);
+    const order = readingOrder(svg);
+
+    const parts = order.filter((text) => context.includes(text) && text !== "");
+    expect(parts.length).toBeGreaterThan(1);
+    expect(parts.join(" ")).toBe(context);
+
+    const contextYs = own(svg, "text")
+      .filter((el) => parts.includes(el.textContent ?? ""))
+      .map((el) => Number(el.getAttribute("y")));
+    expect(new Set(contextYs).size).toBe(parts.length);
+    expect(Math.max(...contextYs)).toBeLessThan(textAt(svg, "ZV at 50.0 Hz").y);
   });
 
   it("draws Analysed under Sweep whether the session is a pulse or a sweep test", () => {
@@ -365,7 +393,7 @@ describe("layoutReport", () => {
     });
     for (const data of [pulse, sweep]) {
       const svg = render(data);
-      expect(textAt(svg, "Analysed").x).toBe(textAt(svg, "Sweep").x);
+      expect(textAt(svg, "Analysed up to").x).toBe(textAt(svg, "Sweep").x);
     }
   });
 
@@ -462,6 +490,24 @@ describe("layoutReport", () => {
     expect(explored.el.getAttribute("fill")).toBe(theme.muted);
     expect(styleOf(explored.el).size).toBe(12);
     expect(readingOrder(render(dataOf()))).not.toContain("explored, not saved");
+  });
+
+  it("always draws the subtitle under the title, and moves a long title's explored note below it too", () => {
+    const shortTitle = dataOf({ explored: true });
+    const shortSvg = render(shortTitle);
+    const shortTitleBox = textAt(shortSvg, shortTitle.title);
+    expect(textAt(shortSvg, shortTitle.subtitle).y).toBeGreaterThan(shortTitleBox.y);
+
+    const longTitle = "A".repeat(170);
+    const data = dataOf({ title: longTitle, explored: true });
+    const svg = render(data);
+    const titleLines = own(svg, "text").filter((el) => longTitle.includes(el.textContent ?? ""));
+    const lastTitleY = Math.max(...titleLines.map((el) => Number(el.getAttribute("y"))));
+
+    expect(titleLines.length).toBeGreaterThan(1);
+    const explored = textAt(svg, "explored, not saved");
+    expect(explored.y).toBeGreaterThan(lastTitleY);
+    expect(textAt(svg, data.subtitle).y).toBeGreaterThan(explored.y);
   });
 
   it("sets nothing below ten points", () => {

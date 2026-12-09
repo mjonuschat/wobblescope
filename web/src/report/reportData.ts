@@ -75,7 +75,7 @@ export interface ReportData {
   stem: string;
   /** "Resonance test · 2026-11-20 23:22 · buster · Klipper v0.13.0-827" */
   subtitle: string;
-  /** Fixed positions: SCV, Max smoothing, Sweep, Accel per Hz, Mode, Analysed, Saved. Null where the source is missing; trailing empty rows are trimmed. */
+  /** Fixed positions: SCV, Max smoothing, Sweep, Accel per Hz, Mode, Analysed up to, Saved. Null where the source is missing; trailing empty rows are trimmed. */
   settings: (ReportField | null)[];
   motors: MotorTable | null;
   picks: ReportPick[];
@@ -181,7 +181,7 @@ function trimTrailingEmptyRows(fields: (ReportField | null)[]): (ReportField | n
 
 /**
  * The settings grid in its fixed positions: SCV, Max smoothing, Sweep, Accel per Hz, Mode,
- * Analysed, Saved. SCV, max smoothing and the analysis range come from the first axis' fit; the
+ * Analysed up to, Saved. SCV, max smoothing and the analysis range come from the first axis' fit; the
  * sweep, accel per Hz and mode come from the session's recorded settings. A cell whose source is
  * missing (an import without sweep settings, or an axis with no analysis) stays null in place;
  * only a wholly empty trailing row is dropped.
@@ -198,17 +198,18 @@ function buildSettings(
   const maxSmoothing = fit
     ? { label: "Max smoothing", value: fit.max_smoothing !== null ? `${fit.max_smoothing} mm` : "auto" }
     : null;
-  const sweep = s ? { label: "Sweep", value: `${s.freq_start} to ${s.freq_end} Hz, ${s.hz_per_sec} Hz/s` } : null;
+  const sweep = s ? { label: "Sweep", value: `${s.freq_start} to ${s.freq_end} Hz at ${s.hz_per_sec} Hz/s` } : null;
   const accelPerHz = s ? { label: "Accel per Hz", value: `${s.accel_per_hz} mm/s²` } : null;
   const mode = buildMode(meta.mode, s);
-  const analysed = fit ? { label: "Analysed", value: `to ${fit.max_freq} Hz` } : null;
+  const analysed = fit ? { label: "Analysed up to", value: `${fit.max_freq} Hz` } : null;
   const savedField = saved ? { label: "Saved", value: formatTime(saved.createdAt) } : null;
 
   return trimTrailingEmptyRows([scv, maxSmoothing, sweep, accelPerHz, mode, analysed, savedField]);
 }
 
-function selectionSourceText(selection: Selection): string {
-  if (selection.choice === "combined") return "Combined";
+function selectionSourceText(selection: Selection, contributors: string[]): string {
+  if (selection.choice === "combined")
+    return contributors.length > 0 ? `Combined (${contributors.join(", ")})` : "Combined";
   if (selection.choice === "best_y") return selection.best_y ? `Best Y (${selection.best_y})` : "Best Y";
   return selection.choice.chip;
 }
@@ -216,7 +217,8 @@ function selectionSourceText(selection: Selection): string {
 function buildPick(entry: { axis: Axis; analysis: Analysis }, selection: Selection): ReportPick {
   const { axis, analysis } = entry;
   const axisSelection = selection.axes.find((a) => a.axis === axis) ?? null;
-  const context = `${axis} · ${PROFILE_LABELS[selection.profile]} · ${selectionSourceText(selection)}`;
+  const source = selectionSourceText(selection, axisSelection?.contributors ?? []);
+  const context = `${axis} · ${PROFILE_LABELS[selection.profile]} · ${source}`;
 
   if (!axisSelection || axisSelection.unavailable !== null || !axisSelection.pick) {
     const reason = axisSelection?.unavailable ?? "no_axis";

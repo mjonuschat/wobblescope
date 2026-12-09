@@ -108,13 +108,13 @@ describe("buildReport settings", () => {
       "Sweep",
       "Accel per Hz",
       "Mode",
-      "Analysed",
+      "Analysed up to",
     ]);
     expect(report.settings[1]?.value).toBe("0.12 mm");
-    expect(report.settings[2]?.value).toBe("5 to 135 Hz, 1 Hz/s");
+    expect(report.settings[2]?.value).toBe("5 to 135 Hz at 1 Hz/s");
     expect(report.settings[3]?.value).toBe("60 mm/s²");
     expect(report.settings[4]?.value).toBe("Pulse");
-    expect(report.settings[5]?.value).toBe("to 200 Hz");
+    expect(report.settings[5]?.value).toBe("200 Hz");
     expect(report.settings.some((f) => f?.label.toLowerCase().includes("version"))).toBe(false);
   });
 
@@ -137,7 +137,7 @@ describe("buildReport settings", () => {
       null,
       null,
       null,
-      "Analysed",
+      "Analysed up to",
     ]);
   });
 
@@ -153,7 +153,7 @@ describe("buildReport settings", () => {
   it("leaves Mode null and keeps Analysed in place when no mode was recorded", () => {
     const report = buildReport(inputOf());
     expect(report.settings[4]).toBeNull();
-    expect(report.settings[5]?.label).toBe("Analysed");
+    expect(report.settings[5]?.label).toBe("Analysed up to");
   });
 
   it("leaves SCV, Max smoothing and Analysed null when no axis could be fitted", () => {
@@ -288,6 +288,28 @@ describe("buildReport picks and axes", () => {
     const [axis] = report.axes;
     expect(axis.chart.kind).toBe("summed");
     expect(axis.spectrogram).toEqual({ chip: "a", point: 0, peaks: null });
+    expect(report.picks[0].context).toBe("X · Performance · Combined (a, b)");
+  });
+
+  it("names a Combined pick's context after its contributing chips, as recorded", () => {
+    const rec = recommendation();
+    const report = buildReport(
+      inputOf({
+        axes: [{ axis: "X", analysis: analysis() }],
+        selection: selectionOf([axisSelectionOf("X", null, rec, ["adxl345", "lis2dw ebb36"])]),
+      }),
+    );
+    expect(report.picks[0].context).toBe("X · Performance · Combined (adxl345, lis2dw ebb36)");
+  });
+
+  it("falls back to plain Combined when a Combined pick has no recorded contributors", () => {
+    const rec = recommendation();
+    const report = buildReport(
+      inputOf({
+        axes: [{ axis: "X", analysis: analysis() }],
+        selection: selectionOf([axisSelectionOf("X", null, rec, [])]),
+      }),
+    );
     expect(report.picks[0].context).toBe("X · Performance · Combined");
   });
 
