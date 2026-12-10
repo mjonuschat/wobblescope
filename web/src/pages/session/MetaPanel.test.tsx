@@ -158,7 +158,31 @@ describe("the session details", () => {
     meta.segments[1].files[0].health_notes = ["the chip's errors counter rose by 3"];
     render(<MetaPanel meta={meta} />);
     expect(screen.getByText("Degraded segments")).toBeTruthy();
-    expect(screen.getByText(/Segment 2 \(Y, .*\): adxl345, the chip's errors counter rose by 3/)).toBeTruthy();
+    expect(screen.getByText(/Segment 2 \(Y, .*\): adxl345/)).toBeTruthy();
+    expect(screen.getByText("the chip's errors counter rose by 3")).toBeTruthy();
+  });
+
+  it("lists a fault that hit every recording once, not once per recording", () => {
+    const meta = twoAxisMeta();
+    for (const segment of meta.segments) {
+      segment.files[0].health = "Degraded";
+      segment.files[0].health_notes = ["the sensor is unsteady"];
+    }
+    render(<MetaPanel meta={meta} />);
+    expect(screen.getAllByText(/the sensor is unsteady/)).toHaveLength(1);
+    expect(screen.getByText(/All 2 recordings: adxl345/)).toBeTruthy();
+  });
+
+  it("leaves the health notes out when the page above already lists them", () => {
+    const meta = twoAxisMeta();
+    meta.chips[0].health = "Degraded";
+    meta.chips[0].health_notes = ["the sensor is unsteady"];
+    meta.segments[0].files[0].health = "Degraded";
+    meta.segments[0].files[0].health_notes = ["the sensor is unsteady"];
+    render(<MetaPanel meta={meta} healthShownAbove />);
+    expect(screen.queryByText(/the sensor is unsteady/)).toBeNull();
+    expect(screen.queryByText("Degraded segments")).toBeNull();
+    expect(screen.getByText("Degraded")).toBeTruthy();
   });
 
   it("shows the direction of a belt segment instead of an object", () => {
@@ -167,7 +191,7 @@ describe("the session details", () => {
     meta.segments[0].files[0].health = "Degraded";
     meta.segments[0].files[0].health_notes = ["noisy"];
     meta.segments[1].files[0].health = "Degraded";
-    meta.segments[1].files[0].health_notes = ["noisy"];
+    meta.segments[1].files[0].health_notes = ["wobbly"];
     meta.segments[1].axis = "X";
     render(<MetaPanel meta={meta} />);
     expect(screen.getByText(/Segment 1 \(1,-1, .*\)/)).toBeTruthy();
@@ -189,9 +213,9 @@ describe("the session details", () => {
     };
     meta.segments[0].axis = { Vector: [1, 1, 0] };
     meta.segments[1].axis = { Vector: [1, -1, 0] };
-    for (const segment of meta.segments) {
+    for (const [i, segment] of meta.segments.entries()) {
       segment.files[0].health = "Degraded";
-      segment.files[0].health_notes = ["noisy"];
+      segment.files[0].health_notes = [`noisy ${i}`];
     }
     render(<MetaPanel meta={meta} />);
     expect(screen.getByText(/Angle 1 \(45 deg, .*\)/)).toBeTruthy();

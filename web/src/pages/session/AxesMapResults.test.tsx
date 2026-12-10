@@ -239,7 +239,7 @@ describe("the axes-map result page", () => {
     expect(snippetText()).toBeNull();
     expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
     await openTab("twisted");
-    expect(await summaryText()).toMatch(/unable to determine correctly/i);
+    expect(await summaryText()).toMatch(/detection quality: error/i);
     expect(snippetText()).toBeNull();
     expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
   });
@@ -353,7 +353,6 @@ describe("the axes-map result page", () => {
     const card = await screen.findByRole("region", { name: "Result" });
     const alert = within(card).getByRole("alert");
     expect(alert.textContent).toContain("Detection quality: Error");
-    expect(alert.textContent).toContain("Unable to determine correctly");
     expect(alert.textContent).toContain("Same axis detected twice.");
   });
 
@@ -380,15 +379,30 @@ describe("the axes-map result page", () => {
     expect(document.body.textContent).not.toMatch(/euler|roll|pitch|yaw|gravity/i);
   });
 
-  it("every_field_is_in_one_grid_and_the_health_notes_are_below_it", async () => {
+  it("every_field_is_in_one_grid_and_the_health_notes_are_in_the_result_card", async () => {
     show(sessionMeta([chipMeta("c")]), [analysed("c", {}, "Degraded", ["segment Y: 12 samples dropped"])]);
     const tab = await openTab("c");
     const grid = tab.querySelector("dl") as HTMLElement;
     const labels = Array.from(grid.querySelectorAll("dt")).map((dt) => dt.textContent);
     expect(labels).toEqual(["Mounted on", "Type", "Capture health", "Detection quality", "Noise"]);
-    const notes = within(tab).getByRole("list", { name: "Capture health notes" });
-    expect(notes.textContent).toContain("segment Y: 12 samples dropped");
-    expect(grid.contains(notes)).toBe(false);
+    const card = await screen.findByRole("region", { name: "Result" });
+    expect(card.textContent).toContain("segment Y: 12 samples dropped");
+    expect(grid.contains(card)).toBe(false);
+  });
+
+  it("a_health_note_is_listed_with_the_detection_findings_in_one_box", async () => {
+    const note = "The sensor's readings drift by about 3% every few seconds.";
+    show(sessionMeta([chipMeta("c")]), [
+      analysed("c", { quality: { status: "Warning", messages: ["The readings are very noisy (800 mm/s²)"] } }, "Degraded", [
+        note,
+      ]),
+    ]);
+    const tab = await openTab("c");
+    const card = await screen.findByRole("region", { name: "Result" });
+    const box = within(card).getByText("Detection quality: Warning").closest('[role="status"]') as HTMLElement;
+    expect(within(box).getByText(note)).toBeTruthy();
+    expect(within(box).getByText(/very noisy/)).toBeTruthy();
+    expect(tab.textContent).not.toContain(note);
   });
 
   it("the_mounting_is_written_in_title_case", async () => {
@@ -412,7 +426,7 @@ describe("the axes-map result page", () => {
     show(sessionMeta([chipMeta("adxl345")]), [analysed("adxl345", {}, "Degraded", ["segment Y: 12 samples dropped"])]);
     const tab = await openTab("adxl345");
     expect(tab.textContent).toContain("Degraded");
-    expect(tab.textContent).toContain("segment Y: 12 samples dropped");
+    expect(document.body.textContent).toContain("segment Y: 12 samples dropped");
     expect(snippetText()).toBe("[adxl345]\naxes_map: x, -z, y\n");
     expect(screen.getByRole("button", { name: "Copy" })).toBeTruthy();
   });

@@ -68,7 +68,7 @@ fn the_same_capture_read_whole_gives_the_false_warning() {
         got.quality
             .messages
             .iter()
-            .any(|m| m.contains("High angle error"))
+            .any(|m| m.contains("do not line up"))
     );
 }
 

@@ -213,7 +213,7 @@ mod values {
             [x, y, z * 0.5]
         }));
         assert_eq!(notes.len(), 1);
-        assert!(notes[0].contains("should read about 9.8"), "{notes:?}");
+        assert!(notes[0].contains("it should be about 9.8"), "{notes:?}");
     }
 
     #[test]

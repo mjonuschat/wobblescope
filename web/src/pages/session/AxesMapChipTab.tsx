@@ -74,11 +74,11 @@ function AxisTable({ result }: { result: AxesMapResult }) {
 function stateText(result: AxesMapResult): string | null {
   switch (result.state) {
     case "partial":
-      return "Only some axes were determined. No snippet is offered.";
+      return "Only some of the printer's axes could be matched, so there is no config line to copy.";
     case "no_motion":
-      return "No motion seen by this chip. No snippet is offered.";
+      return "This sensor felt no movement, so there is no config line to copy.";
     case "ambiguous":
-      return "Unable to determine correctly. No snippet is offered.";
+      return null;
     case "complete":
       return null;
   }
@@ -102,6 +102,8 @@ export function AxesMapSummary({
   const { result } = outcome;
   const snippet = snippetOf(outcome, chip);
   const state = stateText(result);
+  const notes = outcome.health_notes;
+  const findings = result.quality.status !== "Ok" ? result.quality.messages : [];
   return (
     <div className="space-y-4">
       <Fields>
@@ -124,13 +126,19 @@ export function AxesMapSummary({
           )}
         </div>
       )}
-      {(state !== null || result.quality.status !== "Ok") && (
+      {(state !== null || findings.length > 0 || notes.length > 0) && (
         <Alert
           tone={result.quality.status === "Error" ? "danger" : "warning"}
-          title={`Detection quality: ${QUALITY_WORDS[result.quality.status].word}`}
+          title={
+            result.quality.status === "Ok"
+              ? "Problems with this chip"
+              : `Detection quality: ${QUALITY_WORDS[result.quality.status].word}`
+          }
         >
           {state && <p>{state}</p>}
-          {result.quality.status !== "Ok" && result.quality.messages.map((m) => <p key={m}>{m}</p>)}
+          {[...findings, ...notes].map((m) => (
+            <p key={m}>{m}</p>
+          ))}
         </Alert>
       )}
     </div>
@@ -168,13 +176,6 @@ export function AxesMapChipTab({ outcome, chip }: { outcome: AxesMapChip; chip: 
       </Fields>
       {outcome.state === "Analysed" && (
         <>
-          {outcome.health_notes.length > 0 && (
-            <ul aria-label="Capture health notes" className="list-disc pl-5 text-sm text-muted-foreground">
-              {outcome.health_notes.map((n) => (
-                <li key={n}>{n}</li>
-              ))}
-            </ul>
-          )}
           <AxisTable result={outcome.result} />
           <AxesMapPlot result={outcome.result} />
         </>

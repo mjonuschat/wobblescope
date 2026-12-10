@@ -110,7 +110,7 @@ export function SessionResults({ id, header = defaultHeader }: { id: string; hea
       return (
         <div className="space-y-4">
           <AxesMapResults id={id} meta={meta} header={header} />
-          <MetaPanel meta={meta} />
+          <MetaPanel meta={meta} healthShownAbove />
         </div>
       );
     case "vibrations":

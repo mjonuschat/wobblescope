@@ -44,8 +44,12 @@ fn gravity_warning(gravity: f64) -> Option<String> {
     let low = EXPECTED_GRAVITY * (1.0 - GRAVITY_TOLERANCE);
     let high = EXPECTED_GRAVITY * (1.0 + GRAVITY_TOLERANCE);
     // Written as a negated range so a NaN reading warns.
-    (!(low <= gravity && gravity <= high))
-        .then(|| format!("Unusual gravity reading ({:.2} m/s^2)", gravity / 1000.0))
+    (!(low <= gravity && gravity <= high)).then(|| {
+        format!(
+            "At rest the sensor measures gravity as {:.1} m/s², but it should be about 9.8",
+            gravity / 1000.0
+        )
+    })
 }
 
 /// Check the detection against the reference's thresholds.
@@ -81,7 +85,7 @@ pub(crate) fn validate(
 
     if accel != 0.0 && noise > accel * NOISE_WARNING_SHARE {
         warn(&mut status);
-        messages.push(format!("High noise level ({noise:.0} mm/s^2)"));
+        messages.push(format!("The readings are very noisy ({noise:.0} mm/s²). Check that the sensor is mounted firmly"));
     }
 
     if status == QualityStatus::Ok {
@@ -101,7 +105,7 @@ fn validate_direction_quality(
     let detected = directions.map(|d| dominant_index(&d));
     if detected[0] == detected[1] || detected[0] == detected[2] || detected[1] == detected[2] {
         *status = QualityStatus::Error;
-        messages.push("Same accelerometer axis detected for multiple machine axes!".to_owned());
+        messages.push("Two test moves look the same to the sensor".to_owned());
     }
 
     if checks.mirrored {
@@ -113,7 +117,7 @@ fn validate_direction_quality(
     if mean_confidence < MIN_CONFIDENCE {
         warn(status);
         messages.push(format!(
-            "Low detection confidence ({:.0}%)",
+            "The sensor is only {:.0}% sure which way each move went",
             mean_confidence * 100.0
         ));
     }
@@ -125,7 +129,7 @@ fn validate_direction_quality(
     if max_angle > MAX_ANGLE_ERROR {
         warn(status);
         messages.push(format!(
-            "High angle error detected ({max_angle:.1} degrees)"
+            "The moves do not line up with the sensor's axes (up to {max_angle:.0} degrees off)"
         ));
     }
 }
@@ -200,10 +204,7 @@ mod tests {
             Checks::default(),
         );
         assert_eq!(q.status, QualityStatus::Error);
-        assert_eq!(
-            q.messages,
-            ["Same accelerometer axis detected for multiple machine axes!"]
-        );
+        assert_eq!(q.messages, ["Two test moves look the same to the sensor"]);
     }
 
     #[test]
@@ -221,10 +222,10 @@ mod tests {
         assert_eq!(
             q.messages,
             [
-                "Low detection confidence (20%)",
-                "High angle error detected (16.0 degrees)",
-                "Unusual gravity reading (5.00 m/s^2)",
-                "High noise level (600 mm/s^2)",
+                "The sensor is only 20% sure which way each move went",
+                "The moves do not line up with the sensor's axes (up to 16 degrees off)",
+                "At rest the sensor measures gravity as 5.0 m/s², but it should be about 9.8",
+                "The readings are very noisy (600 mm/s²). Check that the sensor is mounted firmly",
             ]
         );
     }
@@ -263,7 +264,10 @@ mod tests {
                     accel,
                     Checks::default(),
                 );
-                let warned = q.messages.iter().any(|m| m.starts_with("High noise level"));
+                let warned = q
+                    .messages
+                    .iter()
+                    .any(|m| m.starts_with("The readings are very noisy"));
                 let verdict = noise_verdict(noise, Some(accel));
                 assert_eq!(verdict != NoiseVerdict::Fine, warned, "{noise} at {accel}");
             }
@@ -294,7 +298,10 @@ mod tests {
             1500.0,
             Checks::default(),
         );
-        assert_eq!(as_zero.messages, ["Low detection confidence (40%)"]);
+        assert_eq!(
+            as_zero.messages,
+            ["The sensor is only 40% sure which way each move went"]
+        );
     }
 
     #[test]
@@ -332,6 +339,9 @@ mod tests {
                 mirrored: false,
             },
         );
-        assert_eq!(q.messages, ["Low detection confidence (40%)"]);
+        assert_eq!(
+            q.messages,
+            ["The sensor is only 40% sure which way each move went"]
+        );
     }
 }

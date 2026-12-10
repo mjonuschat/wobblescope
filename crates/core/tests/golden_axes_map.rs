@@ -46,6 +46,49 @@ fn status_name(s: QualityStatus) -> &'static str {
     }
 }
 
+/// What a quality message says, apart from its wording: Shake&Tune's text and ours differ, and
+/// the numbers in them are rounded differently, so a message is compared by its kind and its
+/// first number.
+fn finding(message: &str) -> (&'static str, Option<f64>) {
+    let kind = [
+        ("Same accelerometer axis", "repeated axis"),
+        ("Two test moves look the same", "repeated axis"),
+        ("mirrored", "mirrored"),
+        ("confidence", "confidence"),
+        ("sure which way", "confidence"),
+        ("angle error", "angle"),
+        ("line up", "angle"),
+        ("gravity", "gravity"),
+        ("noise", "noise"),
+        ("noisy", "noise"),
+        ("GOOD", "good"),
+    ]
+    .into_iter()
+    .find(|(needle, _)| message.contains(needle))
+    .map_or("unknown", |(_, kind)| kind);
+    let number = message
+        .split(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .find_map(|part| part.parse::<f64>().ok());
+    (kind, number)
+}
+
+fn assert_same_findings(got: &[String], want: &[String], name: &str) {
+    assert_eq!(
+        got.len(),
+        want.len(),
+        "{name}: messages {got:?} vs {want:?}"
+    );
+    for (g, w) in got.iter().zip(want) {
+        let (g, w) = (finding(g), finding(w));
+        assert_eq!(g.0, w.0, "{name}: kind of message");
+        match (g.1, w.1) {
+            (Some(a), Some(b)) => assert!((a - b).abs() <= 0.051, "{name}: {a} vs {b}"),
+            (None, None) => {}
+            other => panic!("{name}: numbers differ: {other:?}"),
+        }
+    }
+}
+
 fn assert_matches_reference(name: &str, case: &AxesMapCase, got: &AxesMapResult) {
     let want = &case.expected;
     assert_eq!(got.state, MapState::Complete, "{name}: state");
@@ -67,10 +110,7 @@ fn assert_matches_reference(name: &str, case: &AxesMapCase, got: &AxesMapResult)
         want.quality.status,
         "{name}: status"
     );
-    assert_eq!(
-        got.quality.messages, want.quality.messages,
-        "{name}: messages"
-    );
+    assert_same_findings(&got.quality.messages, &want.quality.messages, name);
     close(&format!("{name}: noise"), got.noise, want.noise_level);
     close(
         &format!("{name}: gravity"),
@@ -167,7 +207,11 @@ fn a_repeated_chip_axis_is_ambiguous_with_no_map() {
         status_name(got.quality.status),
         case.expected.quality.status
     );
-    assert_eq!(got.quality.messages, case.expected.quality.messages);
+    assert_same_findings(
+        &got.quality.messages,
+        &case.expected.quality.messages,
+        "duplicate_axis",
+    );
 }
 
 #[test]

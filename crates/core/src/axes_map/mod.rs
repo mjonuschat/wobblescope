@@ -752,7 +752,10 @@ mod tests {
     fn the_reference_averages_it_in_as_zero() {
         let quality = quality_with_a_computed_z(Method::Reference);
         assert_eq!(quality.status, QualityStatus::Warning);
-        assert_eq!(quality.messages, ["Low detection confidence (47%)"]);
+        assert_eq!(
+            quality.messages,
+            ["The sensor is only 47% sure which way each move went"]
+        );
     }
 
     fn outcome_for(directions: [[f64; 3]; 3], mounting: Mounting, method: Method) -> Outcome {

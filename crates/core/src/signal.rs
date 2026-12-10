@@ -56,9 +56,8 @@ pub fn value_problems(samples: &RawSamples) -> Vec<String> {
     let magnitude = means.iter().map(|m| m * m).sum::<f64>().sqrt();
     if magnitude.is_finite() && ((magnitude - GRAVITY).abs() > GRAVITY * GRAVITY_TOLERANCE) {
         notes.push(format!(
-            "the sensor reads {:.1} m/s² while at rest, but should read about 9.8 (gravity); its \
-             values are scaled wrongly, so results from this chip cannot be trusted. Check that \
-             the chip type in your Klipper config matches the chip on the board",
+            "At rest the sensor measures gravity as {:.1} m/s², but it should be about 9.8. Check \
+             that the chip type in your Klipper config matches the board",
             magnitude / 1000.0
         ));
     }

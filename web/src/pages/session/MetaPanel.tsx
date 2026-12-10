@@ -80,20 +80,32 @@ function ProbePoints({ points }: { points: SessionMeta["probe_points"] }) {
   );
 }
 
-/** The recordings whose own segment showed a problem, which the chip's overall health hides. */
+/**
+ * The recordings whose own segment showed a problem, which the chip's overall health hides.
+ * Recordings of one chip with the same notes are listed once, so a fault that hit every
+ * recording reads as one line.
+ */
 function degradedSegments(meta: SessionMeta) {
-  return meta.segments.flatMap((segment, index) =>
-    segment.files
-      .filter((f) => f.health === "Degraded")
-      .map((f) => ({
-        key: `${index}-${f.chip}`,
-        where: meta.vibrations_run
-          ? `Angle ${index + 1} (${angleLabel(segment.axis)}, ${pointLabel(segment.point, meta.probe_points)})`
-          : `Segment ${index + 1} (${directionLabel(segment.axis)}, ${pointLabel(segment.point, meta.probe_points)})`,
-        chip: meta.chips[f.chip]?.name ?? `chip ${f.chip}`,
-        notes: f.health_notes,
-      })),
-  );
+  const groups = new Map<string, { chip: string; notes: string[]; wheres: string[]; count: number }>();
+  meta.segments.forEach((segment, index) => {
+    for (const f of segment.files.filter((file) => file.health === "Degraded")) {
+      const chip = meta.chips[f.chip]?.name ?? `chip ${f.chip}`;
+      const where = meta.vibrations_run
+        ? `Angle ${index + 1} (${angleLabel(segment.axis)}, ${pointLabel(segment.point, meta.probe_points)})`
+        : `Segment ${index + 1} (${directionLabel(segment.axis)}, ${pointLabel(segment.point, meta.probe_points)})`;
+      const key = `${chip}|${f.health_notes.join("\n")}`;
+      const group = groups.get(key) ?? { chip, notes: f.health_notes, wheres: [], count: 0 };
+      group.wheres.push(where);
+      group.count += 1;
+      groups.set(key, group);
+    }
+  });
+  return [...groups.entries()].map(([key, g]) => ({
+    key,
+    where: g.count > 1 && g.count === meta.segments.length ? `All ${g.count} recordings` : g.wheres.join("; "),
+    chip: g.chip,
+    notes: g.notes,
+  }));
 }
 
 /** How one axis used a chip, or `null` when the axis holds no dataset of the chip. */
@@ -133,11 +145,14 @@ export function MetaPanel({
   meta,
   analysis = null,
   analyses = [],
+  healthShownAbove = false,
 }: {
   meta: SessionMeta;
   analysis?: Analysis | null;
   /** The analysis of each axis, which says how every chip was used. */
   analyses?: { axis: Axis; analysis: Analysis }[];
+  /** The page already lists the chips' health notes, so this panel need not repeat them. */
+  healthShownAbove?: boolean;
 }) {
   const fit = analysis ? effectiveSettings(analysis) : null;
   const s = meta.settings;
@@ -248,7 +263,7 @@ export function MetaPanel({
               </TableCell>
               <TableCell className="whitespace-normal">
                 {c.health}
-                {c.health_notes.length > 0 && (
+                {c.health_notes.length > 0 && degraded.length === 0 && !healthShownAbove && (
                   <span className="text-muted-foreground"> ({c.health_notes.join("; ")})</span>
                 )}
               </TableCell>
@@ -259,14 +274,20 @@ export function MetaPanel({
           ))}
         </TableBody>
       </Table>
-      {degraded.length > 0 && (
+      {degraded.length > 0 && !healthShownAbove && (
         <div className="space-y-1 text-sm">
           <h3 className={subheadingClass}>Degraded segments</h3>
           <ul className="list-disc pl-5 text-muted-foreground">
             {degraded.map((d) => (
               <li key={d.key}>
                 {d.where}: {d.chip}
-                {d.notes.length > 0 ? `, ${d.notes.join("; ")}` : ""}
+                {d.notes.length > 0 && (
+                  <ul className="list-[circle] pl-5">
+                    {d.notes.map((note) => (
+                      <li key={note}>{note}</li>
+                    ))}
+                  </ul>
+                )}
               </li>
             ))}
           </ul>
