@@ -566,6 +566,7 @@ fn assess_directions(
         quality::Checks {
             unmeasured: virtual_axis.filter(|_| method == segment::Method::Wobblescope),
             mirrored,
+            gravity_judged_elsewhere: method == segment::Method::Wobblescope,
         },
     );
     (chip_axes, quality)

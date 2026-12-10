@@ -6,7 +6,7 @@ use crate::samples::RawSamples;
 pub const GRAVITY: f64 = 9806.65;
 
 /// The mean acceleration's magnitude must lie within this share of [`GRAVITY`], either way.
-const GRAVITY_TOLERANCE: f64 = 0.25;
+const GRAVITY_TOLERANCE: f64 = 0.20;
 
 /// Fewer samples than this are not judged: the mean and the extremes mean nothing.
 const MIN_SAMPLES: usize = 100;
@@ -55,14 +55,20 @@ pub fn value_problems(samples: &RawSamples) -> Vec<String> {
     }
     let magnitude = means.iter().map(|m| m * m).sum::<f64>().sqrt();
     if magnitude.is_finite() && ((magnitude - GRAVITY).abs() > GRAVITY * GRAVITY_TOLERANCE) {
-        notes.push(format!(
-            "At rest the sensor measures gravity as {:.1} m/s², but it should be about 9.8. Check \
-             that the chip type in your Klipper config matches the board",
-            magnitude / 1000.0
-        ));
+        notes.push(gravity_note(magnitude));
     }
     notes.extend(drift_note(samples));
     notes
+}
+
+/// The note for a sensor whose reading of gravity, in mm/s², is far from the real one. The
+/// capture health and the Shake&Tune reading of the axes-map detection quality both use it.
+pub(crate) fn gravity_note(magnitude: f64) -> String {
+    format!(
+        "At rest the sensor measures gravity as {:.1} m/s², but it should be about 9.8. Check \
+         that the chip type in your Klipper config matches the board",
+        magnitude / 1000.0
+    )
 }
 
 /// A note when the magnitude of the reading, averaged over half a second, varies by more than

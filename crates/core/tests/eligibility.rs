@@ -250,6 +250,18 @@ mod values {
     }
 
     #[test]
+    fn a_mean_a_fifth_off_gravity_is_reported_and_a_tenth_is_not() {
+        let scaled = |gain: f64| {
+            samples(|k| {
+                let [x, y, z] = wobble(k);
+                [x, y, z * gain]
+            })
+        };
+        assert_eq!(value_problems(&scaled(1.22)).len(), 1);
+        assert!(value_problems(&scaled(1.1)).is_empty());
+    }
+
+    #[test]
     fn a_short_recording_is_not_judged() {
         let mut s = samples(|_| [0.0; 3]);
         s = s.slice(0..99);

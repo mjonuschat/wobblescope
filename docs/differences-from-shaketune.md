@@ -223,6 +223,13 @@ segment's peak at the peak the move could reach, so a segment without a move cou
 that. A recording that is still unreadable ends as an ambiguous result with the
 reasons, not as an error.
 
+### Why does my axes map not warn about an unusual gravity reading?
+
+Shake&Tune judges the sensor's reading of gravity as part of the axes-map check and allows it to
+differ from 9.81 m/s² by 20%. Wobblescope judges it once, for every kind of recording, as part of
+the chip's capture health, with the same 20% limit. The note appears on the chip with its other
+capture notes.
+
 ### Why does my chip say its readings rise and fall?
 
 Shake&Tune does not check the sensor. Wobblescope averages the reading over half a second and

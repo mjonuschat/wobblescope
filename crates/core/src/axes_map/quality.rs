@@ -38,18 +38,16 @@ pub(crate) struct Checks {
     pub unmeasured: Option<usize>,
     /// The measured directions are mirrored, which the reference silently corrects.
     pub mirrored: bool,
+    /// The chip's capture health already judges the reading of gravity, so this check leaves it
+    /// out. The reference has no such health check and always judges it here.
+    pub gravity_judged_elsewhere: bool,
 }
 
 fn gravity_warning(gravity: f64) -> Option<String> {
     let low = EXPECTED_GRAVITY * (1.0 - GRAVITY_TOLERANCE);
     let high = EXPECTED_GRAVITY * (1.0 + GRAVITY_TOLERANCE);
     // Written as a negated range so a NaN reading warns.
-    (!(low <= gravity && gravity <= high)).then(|| {
-        format!(
-            "At rest the sensor measures gravity as {:.1} m/s², but it should be about 9.8",
-            gravity / 1000.0
-        )
-    })
+    (!(low <= gravity && gravity <= high)).then(|| crate::signal::gravity_note(gravity))
 }
 
 /// Check the detection against the reference's thresholds.
@@ -78,7 +76,9 @@ pub(crate) fn validate(
         &mut messages,
     );
 
-    if let Some(message) = gravity_warning(gravity) {
+    if !checks.gravity_judged_elsewhere
+        && let Some(message) = gravity_warning(gravity)
+    {
         warn(&mut status);
         messages.push(message);
     }
@@ -191,6 +191,28 @@ mod tests {
     }
 
     #[test]
+    fn gravity_is_left_to_the_capture_health_when_it_judges_it() {
+        let judge = |gravity_judged_elsewhere| {
+            validate(
+                &IDENTITY,
+                [1.0; 3],
+                [1.0; 3],
+                100.0,
+                12600.0,
+                1500.0,
+                Checks {
+                    gravity_judged_elsewhere,
+                    ..Checks::default()
+                },
+            )
+        };
+        assert_eq!(judge(false).status, QualityStatus::Warning);
+        assert!(judge(false).messages[0].contains("gravity"));
+        assert_eq!(judge(true).status, QualityStatus::Ok);
+        assert_eq!(judge(true).messages, ["Detection quality: GOOD"]);
+    }
+
+    #[test]
     fn a_repeated_chip_axis_is_an_error() {
         let mut d = IDENTITY;
         d[1] = d[0];
@@ -224,7 +246,7 @@ mod tests {
             [
                 "The sensor is only 20% sure which way each move went",
                 "The moves do not line up with the sensor's axes (up to 16 degrees off)",
-                "At rest the sensor measures gravity as 5.0 m/s², but it should be about 9.8",
+                "At rest the sensor measures gravity as 5.0 m/s², but it should be about 9.8. Check that the chip type in your Klipper config matches the board",
                 "The readings are very noisy (600 mm/s²). Check that the sensor is mounted firmly",
             ]
         );
@@ -286,6 +308,7 @@ mod tests {
             Checks {
                 unmeasured: Some(2),
                 mirrored: false,
+                ..Checks::default()
             },
         );
         assert_eq!(counted.status, QualityStatus::Ok);
@@ -316,6 +339,7 @@ mod tests {
             Checks {
                 unmeasured: None,
                 mirrored: true,
+                ..Checks::default()
             },
         );
         assert_eq!(q.status, QualityStatus::Warning);
@@ -337,6 +361,7 @@ mod tests {
             Checks {
                 unmeasured: Some(2),
                 mirrored: false,
+                ..Checks::default()
             },
         );
         assert_eq!(
