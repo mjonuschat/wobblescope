@@ -223,6 +223,14 @@ segment's peak at the peak the move could reach, so a segment without a move cou
 that. A recording that is still unreadable ends as an ambiguous result with the
 reasons, not as an error.
 
+### Why does my chip say its readings rise and fall?
+
+Shake&Tune does not check the sensor. Wobblescope averages the reading over half a second and
+warns when its size, which should be steady, varies by more than 1% of its mean. Healthy chips
+stay under a quarter of that. A larger variation usually means an unstable supply or wiring, or a
+counterfeit chip, and velocities and resonances computed from the recording may be unreliable. The
+note shows on the chip, next to any other capture health notes, and the chip is marked degraded.
+
 ## Vibrations profile
 
 ### Why does the last speed match the maximum I asked for?

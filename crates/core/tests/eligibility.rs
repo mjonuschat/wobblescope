@@ -213,7 +213,40 @@ mod values {
             [x, y, z * 0.5]
         }));
         assert_eq!(notes.len(), 1);
-        assert!(notes[0].contains("not near gravity"), "{notes:?}");
+        assert!(notes[0].contains("should read about 9.8"), "{notes:?}");
+    }
+
+    #[test]
+    fn a_reading_whose_gain_wanders_over_seconds_is_reported() {
+        let mut s = RawSamples::default();
+        for k in 0..6400 {
+            let t = k as f64 / 1600.0;
+            let [x, y, z] = wobble(k);
+            let gain = 1.0 + 0.06 * (2.0 * std::f64::consts::PI * 0.35 * t).sin();
+            s.t.push(t);
+            s.x.push(x * gain);
+            s.y.push(y * gain);
+            s.z.push(z * gain);
+        }
+        let notes = value_problems(&s);
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].contains("drift by about"), "{notes:?}");
+    }
+
+    #[test]
+    fn a_steady_gravity_with_vibration_and_a_move_is_not_drift() {
+        let mut s = RawSamples::default();
+        for k in 0..6400 {
+            let t = k as f64 / 1600.0;
+            let [x, y, z] = wobble(k);
+            // A 0.3 s horizontal move at 1500 mm/s² every 2 s, on top of the vibration.
+            let push = if t % 2.0 < 0.3 { 1500.0 } else { 0.0 };
+            s.t.push(t);
+            s.x.push(x + push);
+            s.y.push(y);
+            s.z.push(z);
+        }
+        assert!(value_problems(&s).is_empty(), "{:?}", value_problems(&s));
     }
 
     #[test]
