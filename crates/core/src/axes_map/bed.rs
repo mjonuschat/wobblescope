@@ -528,7 +528,7 @@ mod tests {
                 .quality
                 .messages
                 .iter()
-                .any(|m| m.contains("Z limits")),
+                .any(|m| m.contains("Z speed and acceleration limits")),
             "{:?}",
             result.quality.messages
         );
@@ -643,7 +643,7 @@ mod tests {
     }
 
     #[test]
-    fn two_relative_noise_only_axes_on_a_toolhead_chip_are_an_error_with_the_reference_text() {
+    fn two_relative_noise_only_axes_on_a_toolhead_chip_are_an_error() {
         let segs = [
             on_axis(0, ABOVE),
             seg([5.0, 1.0, 1.0], 0.0),
@@ -652,8 +652,8 @@ mod tests {
         assert_eq!(
             classify(Mounting::Toolhead, &segs, &unknown(), false),
             Err(CoreError::InvalidParameter(
-                "Multiple axes (2) have no signal. Ensure accelerometer is properly mounted \
-                 and moves with toolhead."
+                "2 of the 3 test moves left no trace on the sensor. Check that it is mounted on \
+                 the toolhead and moves with it."
                     .to_owned()
             ))
         );

@@ -31,8 +31,8 @@ pub(crate) fn relative_noise_only_axis(
         [] => Ok(None),
         [i] => Ok(Some(*i)),
         many => Err(CoreError::InvalidParameter(format!(
-            "Multiple axes ({}) have no signal. Ensure accelerometer is properly mounted and \
-             moves with toolhead.",
+            "{} of the 3 test moves left no trace on the sensor. Check that it is mounted on the \
+             toolhead and moves with it.",
             many.len()
         ))),
     }
@@ -324,11 +324,11 @@ mod tests {
     }
 
     #[test]
-    fn two_noise_axes_are_an_error_with_the_reference_text() {
+    fn two_noise_axes_are_an_error() {
         let e = relative_noise_only_axis([0.1, 0.1, 1.0], [1.0, 1.0, 100.0]).unwrap_err();
         assert!(e.to_string().contains(
-            "Multiple axes (2) have no signal. Ensure accelerometer is properly mounted and \
-             moves with toolhead."
+            "2 of the 3 test moves left no trace on the sensor. Check that it is mounted on the \
+             toolhead and moves with it."
         ));
         assert_eq!(
             relative_noise_only_axis([1.0, 0.1, 1.0], [100.0, 1.0, 100.0]).unwrap(),

@@ -301,7 +301,7 @@ fn complete_files(meta: &SessionMeta, chip: usize) -> Result<Vec<&SegmentFile>, 
     let mut files = Vec::with_capacity(AXES_MAP_DIRECTIONS.len());
     for (segment, label) in SEGMENT_LABELS.iter().enumerate() {
         let Some(file) = meta.find_file(chip as u32, segment) else {
-            return Err(format!("segment {label} has no recording"));
+            return Err(format!("the recording of the {label} move is missing"));
         };
         match &file.coverage {
             Coverage::Complete => files.push(file),
@@ -321,7 +321,8 @@ where
 {
     let mut loaded = Vec::with_capacity(AXES_MAP_DIRECTIONS.len());
     for (file, label) in files.iter().zip(SEGMENT_LABELS) {
-        let samples = load_checked(load, file).map_err(|e| format!("segment {label}: {e}"))?;
+        let samples = load_checked(load, file)
+            .map_err(|_| format!("the recording of the {label} move is missing or damaged"))?;
         loaded.push(samples);
     }
     let Ok(segments) = <[RawSamples; AXES_MAP_DIRECTIONS.len()]>::try_from(loaded) else {

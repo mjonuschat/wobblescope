@@ -644,7 +644,7 @@ parity_test! {
         let out = axes_map_inputs(&m, axes_map_loader(&m, vec![])).unwrap();
         assert_eq!(out.len(), 2);
         for c in &out {
-            assert_eq!(missing_of(c), "segment Z has no recording");
+            assert_eq!(missing_of(c), "the recording of the Z move is missing");
         }
     }
 }
@@ -661,7 +661,7 @@ parity_test! {
         let out = axes_map_inputs(&m, axes_map_loader(&m, vec![])).unwrap();
         assert!(matches!(&out[0], ChipCapture::Ready { input, .. } if input.chip == "a"));
         assert!(matches!(&out[1], ChipCapture::Incomplete { chip, .. } if chip == "b"));
-        assert_eq!(missing_of(&out[1]), "segment Y has no recording");
+        assert_eq!(missing_of(&out[1]), "the recording of the Y move is missing");
     }
 }
 
@@ -689,14 +689,14 @@ parity_test! {
         let out = axes_map_inputs(&m, axes_map_loader(&m, vec!["c1-s1.zst".to_owned()])).unwrap();
         assert!(matches!(&out[0], ChipCapture::Ready { .. }));
         let missing = missing_of(&out[1]);
-        assert!(missing.contains("segment Y") && missing.contains("magic"), "{missing}");
+        assert_eq!(missing, "the recording of the Y move is missing or damaged");
 
         // A file with the wrong sample count is treated alike.
         let mut wrong = m.clone();
         wrong.segments[2].files[0].sample_count = 7;
         let out = axes_map_inputs(&wrong, axes_map_loader(&m, vec![])).unwrap();
         let missing = missing_of(&out[0]);
-        assert!(missing.contains("segment Z") && missing.contains("7"), "{missing}");
+        assert_eq!(missing, "the recording of the Z move is missing or damaged");
         assert!(matches!(&out[1], ChipCapture::Ready { .. }));
     }
 }

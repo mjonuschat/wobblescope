@@ -6,6 +6,7 @@ import { Tabs, TabsList, TabsTrigger } from "@mjonuschat/ui-kit/ui/tabs";
 import { chipLabel } from "@/lib/format";
 import type { SessionMeta } from "@/lib/generated/SessionMeta";
 
+import { analysisFailed } from "./analysisFailed";
 import type { Header } from "./SessionResults";
 import { AxesMapChipTab, AxesMapSummary } from "./AxesMapChipTab";
 
@@ -26,7 +27,7 @@ export function AxesMapResults({ id, meta, header }: { id: string; meta: Session
       <div className="space-y-4">
         {header(null)}
         <p role="alert" className="rounded-lg border border-destructive p-4 text-sm text-destructive">
-          The analysis failed: {query.error.message}
+          {analysisFailed(query.error.message)}
         </p>
       </div>
     );

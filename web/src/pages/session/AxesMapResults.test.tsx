@@ -25,7 +25,8 @@ vi.mock("@/components/charts/EChart", () => ({
   EChart: ({ label }: { label: string }) => <div role="img" aria-label={label} />,
 }));
 
-const NO_Z_LIMITS = "Z cannot be judged without Klipper's Z limits (max_z_velocity and max_z_accel).";
+const NO_Z_LIMITS =
+  "Z could not be checked because Klipper's Z speed and acceleration limits (max_z_velocity, max_z_accel) were not available.";
 
 /** A worker that runs the real handler over the real wasm build, fed the calibration test files. */
 function realClient() {
@@ -128,7 +129,13 @@ function analysed(
   return { state: "Analysed", chip, health, health_notes: notes, result: result(chip, over) };
 }
 
-function noMotion(chip: string, messages = ["No motion seen by this chip.", NO_Z_LIMITS]): AxesMapChip {
+function noMotion(
+  chip: string,
+  messages = [
+    "The sensor felt no movement during the test. Check that it is mounted on the toolhead and connected.",
+    NO_Z_LIMITS,
+  ],
+): AxesMapChip {
   return analysed(chip, {
     state: "no_motion",
     map: null,
@@ -235,7 +242,7 @@ describe("the axes-map result page", () => {
       }),
     ]);
     await openTab("still");
-    expect(await summaryText()).toMatch(/no motion seen by this chip/i);
+    expect(await summaryText()).toMatch(/felt no movement during the test/i);
     expect(snippetText()).toBeNull();
     expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
     await openTab("twisted");
@@ -247,11 +254,11 @@ describe("the axes-map result page", () => {
   it("an_incomplete_chip_shows_what_is_missing_and_no_snippet", async () => {
     show(sessionMeta([chipMeta("ok"), chipMeta("short")]), [
       analysed("ok"),
-      { state: "Incomplete", chip: "short", missing: "segment Z has no recording" },
+      { state: "Incomplete", chip: "short", missing: "the recording of the Z move is missing" },
     ]);
     const tab = await openTab("short");
-    expect(tab.textContent).toMatch(/incomplete capture/i);
-    expect(tab.textContent).toContain("segment Z has no recording");
+    expect(tab.textContent).toMatch(/this chip was not analysed/i);
+    expect(tab.textContent).toContain("the recording of the Z move is missing");
     expect(snippetText()).toBeNull();
     expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
     // The other chip of the run keeps its snippet.
@@ -393,9 +400,12 @@ describe("the axes-map result page", () => {
   it("a_health_note_is_listed_with_the_detection_findings_in_one_box", async () => {
     const note = "The sensor's readings drift by about 3% every few seconds.";
     show(sessionMeta([chipMeta("c")]), [
-      analysed("c", { quality: { status: "Warning", messages: ["The readings are very noisy (800 mm/s²)"] } }, "Degraded", [
-        note,
-      ]),
+      analysed(
+        "c",
+        { quality: { status: "Warning", messages: ["The readings are very noisy (800 mm/s²)"] } },
+        "Degraded",
+        [note],
+      ),
     ]);
     const tab = await openTab("c");
     const card = await screen.findByRole("region", { name: "Result" });

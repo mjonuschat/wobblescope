@@ -407,10 +407,10 @@ fn undetermined_axis() -> AxisMatch {
 }
 
 fn no_motion_outcome(params: &AxesMapParams) -> Outcome {
-    let mut messages = vec!["No motion seen by this chip.".to_owned()];
+    let mut messages = vec!["The sensor felt no movement during the test. Check that it is mounted on the toolhead and connected.".to_owned()];
     if params.max_z_velocity.is_none() || params.max_z_accel.is_none() {
         messages.push(
-            "Z cannot be judged without Klipper's Z limits (max_z_velocity and max_z_accel)."
+            "Z could not be checked because Klipper's Z speed and acceleration limits (max_z_velocity, max_z_accel) were not available."
                 .to_owned(),
         );
     }

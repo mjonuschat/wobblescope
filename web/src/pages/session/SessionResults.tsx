@@ -11,6 +11,7 @@ import type { Axis } from "@/lib/generated/Axis";
 import type { FitParams } from "@/lib/generated/FitParams";
 import type { SessionMeta } from "@/lib/generated/SessionMeta";
 
+import { analysisFailed } from "./analysisFailed";
 import { AxesMapResults } from "./AxesMapResults";
 import { AxisPairResults, type PairColumn } from "./AxisPairResults";
 import { AxisResults } from "./AxisResults";
@@ -44,7 +45,7 @@ function analysisPlaceholder(query: AnalysisQuery, axis: Axis): ReactNode {
   if (query.isError) {
     return (
       <p role="alert" className="rounded-lg border border-destructive p-4 text-sm text-destructive">
-        The analysis failed: {query.error.message}
+        {analysisFailed(query.error.message)}
       </p>
     );
   }

@@ -33,6 +33,6 @@ pub enum CoreError {
     ShaperInit(String),
     /// A parameter or dataset passed to the analysis is malformed (non-finite, out of range,
     /// inconsistent lengths).
-    #[error("invalid input: {0}")]
+    #[error("{0}")]
     InvalidParameter(String),
 }

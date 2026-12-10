@@ -772,8 +772,8 @@ parity_test! {
             "chip 0 should be Analysed, got {chips:?}",
         );
         assert!(
-            matches!(&chips[1], AxesMapChip::Incomplete { missing, .. } if missing.contains("c1-s0.zst")),
-            "chip 1 should be Incomplete naming c1-s0.zst, got {chips:?}",
+            matches!(&chips[1], AxesMapChip::Incomplete { missing, .. } if missing.contains("X move")),
+            "chip 1 should be Incomplete naming the X move, got {chips:?}",
         );
     }
 }

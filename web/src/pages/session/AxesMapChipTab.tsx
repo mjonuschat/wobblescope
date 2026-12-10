@@ -12,6 +12,7 @@ import type { QualityStatus } from "@/lib/generated/QualityStatus";
 
 import { mountingLabel } from "@/lib/mounting";
 
+import { analysisFailed } from "./analysisFailed";
 import { AxesMapPlot, chipAxisText } from "./AxesMapPlot";
 import { CopyButton } from "./CopyButton";
 import { formatMap, noiseText } from "./axesMapFormat";
@@ -182,12 +183,12 @@ export function AxesMapChipTab({ outcome, chip }: { outcome: AxesMapChip; chip: 
       )}
       {outcome.state === "Incomplete" && (
         <p role="status" className="text-sm">
-          Incomplete capture: {outcome.missing}. This chip was not analysed and no snippet is offered.
+          This chip was not analysed: {outcome.missing}. Capture the test again.
         </p>
       )}
       {outcome.state === "Failed" && (
         <p role="alert" className="text-sm text-destructive">
-          The analysis failed: {outcome.message}
+          {analysisFailed(outcome.message)}
         </p>
       )}
     </Panel>
