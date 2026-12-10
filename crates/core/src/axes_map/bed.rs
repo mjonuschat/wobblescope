@@ -119,35 +119,53 @@ pub(crate) fn gravity_gives_z(seg: &[SegmentResult; 3]) -> bool {
 
 /// Decide which of the three printer axes carry motion.
 ///
+/// `cap_peaks` limits each toolhead segment's peak to the one its move can reach before the
+/// relative noise rule compares them. Shake&Tune does not, so the reference reading passes
+/// `false`.
+///
 /// # Errors
 /// `InvalidParameter` when a toolhead chip has two or more noise-only axes.
 pub(crate) fn classify(
     mounting: Mounting,
     seg: &[SegmentResult; 3],
     p: &AxesMapParams,
+    cap_peaks: bool,
 ) -> Result<MotionCase, CoreError> {
     let under: [Option<bool>; 3] = std::array::from_fn(|i| under_floor(i, &seg[i], p));
     let xy_under = under[0] == Some(true) && under[1] == Some(true);
 
     // The relative rule marks nothing when every segment is noise, so a chip that
     // never moved would get a map built from noise. X and Y under the floor with Z under it,
-    // or with no Z floor to judge by, is "no motion seen" for both mountings.
+    // or with no Z floor to judge by, is no motion for both mountings.
     if xy_under && under[2] != Some(false) {
         return Ok(MotionCase::NoMotion);
     }
 
     match mounting {
-        Mounting::Toolhead => classify_toolhead(seg),
+        Mounting::Toolhead => classify_toolhead(seg, p, cap_peaks),
         Mounting::Bed => Ok(classify_bed(under)),
     }
 }
 
-fn classify_toolhead(seg: &[SegmentResult; 3]) -> Result<MotionCase, CoreError> {
+fn classify_toolhead(
+    seg: &[SegmentResult; 3],
+    p: &AxesMapParams,
+    cap_peaks: bool,
+) -> Result<MotionCase, CoreError> {
     let confidences = seg.each_ref().map(|s| s.confidence);
-    let peaks = seg.each_ref().map(|s| {
-        s.peak_velocities
+    // The relative rule judges a peak by its share of the largest one. A segment that saw no move
+    // (a bed that moves Z leaves a toolhead chip nearly still) can still integrate noise and a
+    // drifting baseline into a peak far above what the move could reach, and that peak would
+    // make the real X and Y peaks look like noise. So no peak counts for more than expected.
+    let peaks: [f64; 3] = std::array::from_fn(|i| {
+        let peak = seg[i]
+            .peak_velocities
             .iter()
-            .fold(0.0_f64, |m, v| m.max(v.abs()))
+            .fold(0.0_f64, |m, v| m.max(v.abs()));
+        match expected_peak(i, p).filter(|_| cap_peaks) {
+            Some(expected) => peak.min(expected),
+            None => peak,
+        }
     });
     Ok(
         match super::orientation::relative_noise_only_axis(confidences, peaks)?
@@ -309,8 +327,26 @@ mod tests {
             claiming(0, [10.0, 3.0, 4.0], 0.34),
         ];
         assert_eq!(
-            classify(Mounting::Toolhead, &segs, &known()),
+            classify(Mounting::Toolhead, &segs, &known(), false),
             Ok(MotionCase::Complete { missing: 2 })
+        );
+    }
+
+    #[test]
+    fn an_impossible_peak_does_not_turn_the_real_ones_into_noise() {
+        // Z saw no move but integrated 438 mm/s out of noise, over the 25 mm/s its limits allow.
+        // Against that peak X and Y, at 46 and 98 mm/s, would both be below a quarter of it.
+        let segs = [
+            seg([46.0, 20.0, 10.0], 0.06),
+            seg([30.0, 98.0, 10.0], 0.24),
+            seg([100.0, 438.0, 280.0], 0.13),
+        ];
+        let p = params(Some(25.0), Some(100.0));
+        assert_eq!(expected_peak(2, &p), Some(25.0));
+        assert!(classify(Mounting::Toolhead, &segs, &p, false).is_err());
+        assert_eq!(
+            classify(Mounting::Toolhead, &segs, &p, true),
+            Ok(MotionCase::Full)
         );
     }
 
@@ -322,7 +358,7 @@ mod tests {
             claiming(2, [1.0, 1.0, 80.0], 1.0),
         ];
         assert_eq!(
-            classify(Mounting::Toolhead, &x_weak, &known()),
+            classify(Mounting::Toolhead, &x_weak, &known(), false),
             Ok(MotionCase::Complete { missing: 0 })
         );
         let y_weak = [
@@ -331,7 +367,7 @@ mod tests {
             claiming(2, [1.0, 1.0, 80.0], 1.0),
         ];
         assert_eq!(
-            classify(Mounting::Toolhead, &y_weak, &known()),
+            classify(Mounting::Toolhead, &y_weak, &known(), false),
             Ok(MotionCase::Complete { missing: 1 })
         );
     }
@@ -345,7 +381,7 @@ mod tests {
             claiming(0, [60.0, 3.0, 4.0], 0.9),
         ];
         assert_eq!(
-            classify(Mounting::Toolhead, &segs, &known()),
+            classify(Mounting::Toolhead, &segs, &known(), false),
             Ok(MotionCase::Full)
         );
     }
@@ -358,7 +394,7 @@ mod tests {
             claiming(0, [20.0, 3.0, 4.0], 0.34),
         ];
         assert_eq!(
-            classify(Mounting::Toolhead, &at_a_quarter, &known()),
+            classify(Mounting::Toolhead, &at_a_quarter, &known(), false),
             Ok(MotionCase::Full)
         );
     }
@@ -371,7 +407,7 @@ mod tests {
             claiming(0, [10.0, 3.0, 4.0], 0.34),
         ];
         assert_eq!(
-            classify(Mounting::Toolhead, &segs, &known()),
+            classify(Mounting::Toolhead, &segs, &known(), false),
             Ok(MotionCase::Full)
         );
     }
@@ -408,7 +444,7 @@ mod tests {
             seg([1.0, 0.5, 2.0], 0.1),
         ];
         assert_eq!(
-            classify(Mounting::Toolhead, &segs, &known()),
+            classify(Mounting::Toolhead, &segs, &known(), false),
             Ok(MotionCase::NoMotion)
         );
     }
@@ -440,7 +476,7 @@ mod tests {
         ];
         for mounting in [Mounting::Toolhead, Mounting::Bed] {
             assert_eq!(
-                classify(mounting, &segs, &unknown()),
+                classify(mounting, &segs, &unknown(), false),
                 Ok(MotionCase::NoMotion)
             );
         }
@@ -472,7 +508,7 @@ mod tests {
             seg([0.2, 0.1, 9.0], 1.0),
         ];
         assert_eq!(
-            classify(Mounting::Toolhead, &segs, &unknown()),
+            classify(Mounting::Toolhead, &segs, &unknown(), false),
             Ok(MotionCase::NoMotion)
         );
     }
@@ -563,12 +599,12 @@ mod tests {
             let segs: [SegmentResult; 3] =
                 std::array::from_fn(|i| on_axis(i, if under[i] { UNDER } else { ABOVE }));
             assert_eq!(
-                classify(Mounting::Bed, &segs, &known()).unwrap(),
+                classify(Mounting::Bed, &segs, &known(), false).unwrap(),
                 with_known,
                 "known, under {under:?}"
             );
             assert_eq!(
-                classify(Mounting::Bed, &segs, &unknown()).unwrap(),
+                classify(Mounting::Bed, &segs, &unknown(), false).unwrap(),
                 with_unknown,
                 "unknown, under {under:?}"
             );
@@ -583,11 +619,11 @@ mod tests {
         // 5 mm/s is above a quarter of 17.3, 4 mm/s is below it.
         let segs = |z: f64| [on_axis(0, ABOVE), on_axis(1, ABOVE), on_axis(2, z)];
         assert_eq!(
-            classify(Mounting::Bed, &segs(5.0), &p),
+            classify(Mounting::Bed, &segs(5.0), &p, false),
             Ok(MotionCase::Full)
         );
         assert_eq!(
-            classify(Mounting::Bed, &segs(4.0), &p),
+            classify(Mounting::Bed, &segs(4.0), &p, false),
             Ok(MotionCase::Complete { missing: 2 })
         );
     }
@@ -614,7 +650,7 @@ mod tests {
             seg([1.0, 1.0, 5.0], 0.0),
         ];
         assert_eq!(
-            classify(Mounting::Toolhead, &segs, &unknown()),
+            classify(Mounting::Toolhead, &segs, &unknown(), false),
             Err(CoreError::InvalidParameter(
                 "Multiple axes (2) have no signal. Ensure accelerometer is properly mounted \
                  and moves with toolhead."

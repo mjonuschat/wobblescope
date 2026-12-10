@@ -259,7 +259,14 @@ fn analyze(
 ) -> Result<AxesMapResult, CoreError> {
     let segments = processed_segments(input, method)?;
 
-    let case = match bed::classify(input.mounting, &segments, params)? {
+    let case = match bed::classify(
+        input.mounting,
+        &segments,
+        params,
+        // Shake&Tune compares the raw peaks, so only the reading that deliberately differs
+        // from it caps them.
+        method == segment::Method::Wobblescope,
+    )? {
         bed::MotionCase::Full
             if method == segment::Method::Wobblescope
                 && input.mounting == Mounting::Toolhead

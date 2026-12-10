@@ -214,6 +214,15 @@ Z from that move anyway, and can end up with the same chip axis twice. Wobblesco
 gravity instead, when the X and Y moves agree with it and the Z move doesn't contradict it. That Z
 is shown as computed.
 
+### Why does my axes map not fail with "Multiple axes have no signal"?
+
+A segment where the sensor feels no move, such as Z on a printer whose bed moves in Z, can still
+add up to a large peak velocity from noise and a drifting baseline. Shake&Tune measures the other
+axes against that peak, finds two of them too weak and stops with an error. Wobblescope caps each
+segment's peak at the peak the move could reach, so a segment without a move counts for no more than
+that. A recording that is still unreadable ends as an ambiguous result with the
+reasons, not as an error.
+
 ## Vibrations profile
 
 ### Why does the last speed match the maximum I asked for?
