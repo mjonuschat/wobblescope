@@ -130,7 +130,8 @@ describe("the session results", () => {
     expect(await screen.findByRole("img", { name: "Belt overlay of adxl345" })).toBeTruthy();
     expect(screen.queryByRole("tab", { name: "Axis X" })).toBeNull();
     expect(fake.analyze).not.toHaveBeenCalled();
-    expect(screen.queryByRole("button", { name: /Export report/ })).toBeNull();
+    const button = screen.getByRole("button", { name: /Export report/ }) as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(false));
   });
 
   it("belts_history_page_shows_the_similarity_in_a_result_card_at_the_top", async () => {

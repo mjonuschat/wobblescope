@@ -1,19 +1,24 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { analysis, recommendation, twoAxisMeta } from "@/test/fixtures";
+import { analysis, beltsComparison, recommendation, twoAxisMeta } from "@/test/fixtures";
 import { fakeSnippet } from "@/test/selection";
 import type { Analysis } from "@/lib/generated/Analysis";
 import type { AxisSelection } from "@/lib/generated/AxisSelection";
+import type { BeltsReportInput } from "./beltsData";
 import type { ReportInput } from "./reportData";
 
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
 vi.mock("sonner", () => ({ toast }));
 
 const exportReportMock = vi.hoisted(() => vi.fn());
-vi.mock("@/report/exportReport", () => ({ exportReport: exportReportMock }));
+const exportBeltsReportMock = vi.hoisted(() => vi.fn());
+vi.mock("@/report/exportReport", () => ({
+  exportReport: exportReportMock,
+  exportBeltsReport: exportBeltsReportMock,
+}));
 
-import { ExportReportButton } from "./ExportReportButton";
+import { ExportBeltsReportButton, ExportReportButton } from "./ExportReportButton";
 
 const meta = twoAxisMeta();
 const source = { sessionId: meta.id, meta };
@@ -51,6 +56,7 @@ beforeEach(() => {
   toast.error.mockReset();
   toast.success.mockReset();
   exportReportMock.mockReset();
+  exportBeltsReportMock.mockReset();
 });
 
 async function openMenu() {
@@ -132,5 +138,64 @@ describe("ExportReportButton", () => {
       const button = screen.getByRole("button", { name: /Export report/ }) as HTMLButtonElement;
       expect(button.disabled).toBe(false);
     });
+  });
+});
+
+function beltsInputOf(): Omit<BeltsReportInput, "exportedAt"> {
+  return { meta: twoAxisMeta("belts1"), analysis: beltsComparison() };
+}
+
+describe("ExportBeltsReportButton", () => {
+  it("is disabled when the input is not ready", () => {
+    render(<ExportBeltsReportButton input={null} />);
+    const button = screen.getByRole("button", { name: /Export report/ }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+  });
+
+  it("exports a PDF built from the input's chip and similarity", async () => {
+    exportBeltsReportMock.mockResolvedValue(undefined);
+    render(<ExportBeltsReportButton input={beltsInputOf()} />);
+    await openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "PDF document" }));
+    await waitFor(() => expect(exportBeltsReportMock).toHaveBeenCalledTimes(1));
+    const [data, format] = exportBeltsReportMock.mock.calls[0];
+    expect(data.chip).toBe("adxl345");
+    expect(data.similarity).toBe("87.7%");
+    expect(format).toBe("pdf");
+  });
+
+  it("shows the rendering progress in the button label while exporting", async () => {
+    let onProgress: ((text: string) => void) | undefined;
+    let resolveExport: (() => void) | undefined;
+    exportBeltsReportMock.mockImplementation((_data, _format, _exportedAt, progress) => {
+      onProgress = progress;
+      return new Promise<void>((resolve) => {
+        resolveExport = resolve;
+      });
+    });
+    render(<ExportBeltsReportButton input={beltsInputOf()} />);
+    await openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "PDF document" }));
+    await waitFor(() => expect(onProgress).toBeDefined());
+
+    act(() => onProgress?.("Rendering the charts\u2026"));
+    await waitFor(() => {
+      const button = screen.getByRole("button", { name: /Rendering the charts\u2026/ }) as HTMLButtonElement;
+      expect(button.disabled).toBe(true);
+    });
+
+    resolveExport?.();
+    await waitFor(() => {
+      const button = screen.getByRole("button", { name: /Export report/ }) as HTMLButtonElement;
+      expect(button.disabled).toBe(false);
+    });
+  });
+
+  it("shows the export failure as a toast", async () => {
+    exportBeltsReportMock.mockRejectedValue(new Error("boom"));
+    render(<ExportBeltsReportButton input={beltsInputOf()} />);
+    await openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "PDF document" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Export failed: boom"));
   });
 });

@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from "react";
 
 import { useBelts } from "@/analysis/useBelts";
+import { ExportBeltsReportButton } from "@/report/ExportReportButton";
 import { Tabs, TabsList, TabsTrigger } from "@mjonuschat/ui-kit/ui/tabs";
 import { chipLabel } from "@/lib/format";
 import type { BeltHealth } from "@/lib/generated/BeltHealth";
@@ -71,10 +72,20 @@ export function BeltResults({ id, meta, header }: { id: string; meta: SessionMet
   });
 
   const result = query.data ? query.data.result : null;
+  // Absent once the comparison has resolved with no result (a belt missing, excluded or failed);
+  // shown disabled while it is still pending.
+  const showExport = query.isPending || result !== null;
   const summary: ReactNode =
     chip === undefined ? null : (
       <div className="space-y-4">
-        <ChipTabs chips={chips} chip={chip} onChange={setSelected} />
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+          <ChipTabs chips={chips} chip={chip} onChange={setSelected} />
+          {showExport && (
+            <div className="ml-auto flex items-center gap-2">
+              <ExportBeltsReportButton input={query.data && result ? { meta, analysis: query.data } : null} />
+            </div>
+          )}
+        </div>
         {result && <BeltSummary similarity={result.similarity} health={result.health} imbalance={result.imbalance} />}
       </div>
     );

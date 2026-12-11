@@ -3,14 +3,18 @@ import * as echarts from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
 
 import { getAnalysisClient } from "@/analysis/client";
+import { PAIR_LETTERS } from "@/components/charts/beltOptions";
 import { CHART_PARTS } from "@/components/charts/register";
 import type { ChartTheme } from "@mjonuschat/ui-kit/chartTheme";
 import type { SessionMeta } from "@/lib/generated/SessionMeta";
 
+import type { BeltsReportData } from "./beltsData";
+import { beltsSlots, layoutBeltsReport, type BeltsCharts } from "./beltsLayout";
 import { chartSvg, svgFromOption } from "./chartSvg";
 import { reportFileName, type ReportFormat } from "./fileName";
 import { chartSlots, type ColumnCharts, layoutReport, PAGE } from "./layout";
 import { lightChartTheme } from "./lightTheme";
+import { printBeltsOption } from "./printBelts";
 import { printSpectrogramOption } from "./printSpectrogram";
 import { printVibrationsOption } from "./printVibrations";
 import type { ReportAxis, ReportData } from "./reportData";
@@ -24,6 +28,7 @@ echarts.use([CanvasRenderer, ...CHART_PARTS]);
 
 const NO_CANVAS_CONTEXT = "a 2D canvas context is not available";
 const SPECTROGRAM_FAILURE = "The spectrogram could not be made";
+const RENDERING_CHARTS_PROGRESS = "Rendering the charts…";
 
 /** The page at 250 dpi: 4134 x 2923 px. 300 dpi would exceed the canvas size iPhone Safari allows. */
 const PNG_WIDTH = 4134;
@@ -148,24 +153,30 @@ function foldToWinAnsi(root: Element): void {
   }
 }
 
+/** The ASCII letter jsPDF's built-in Symbol font draws as each letter of `PAIR_LETTERS`, in order. */
+const SYMBOL_ASCII = "abgdezhqiklmnxoprstufcyw";
+
 /** The ASCII letter jsPDF's built-in Symbol font draws as each Greek letter the report uses. */
-const GREEK_AS_SYMBOL: Record<string, string> = { ω: "w", ζ: "z" };
-const HAS_GREEK = /[ωζ]/;
+const GREEK_AS_SYMBOL: Record<string, string> = Object.fromEntries(
+  [...PAIR_LETTERS].map((letter, index) => [letter, SYMBOL_ASCII[index]]),
+);
+const HAS_GREEK = new RegExp(`[${PAIR_LETTERS}]`);
+const GREEK_SPLIT = new RegExp(`([${PAIR_LETTERS}])`);
 
 /**
- * `toWinAnsi` folds ω and ζ to "?", since WinAnsi cannot encode them. This instead splits each
- * occurrence into its own `<tspan font-family="symbol">`, holding the ASCII letter that jsPDF's
- * built-in Symbol font draws as that Greek letter, so the PDF keeps ω and ζ instead of losing
- * them to the fold. Runs before `foldToWinAnsi`, which then passes the ASCII letters inside those
- * `tspan`s through unchanged.
+ * `toWinAnsi` folds every Greek letter in `PAIR_LETTERS` to "?", since WinAnsi cannot encode them.
+ * This instead splits each occurrence into its own `<tspan font-family="symbol">`, holding the
+ * ASCII letter that jsPDF's built-in Symbol font draws as that Greek letter, so the PDF keeps the
+ * letter instead of losing it to the fold. Runs before `foldToWinAnsi`, which then passes the
+ * ASCII letters inside those `tspan`s through unchanged.
  */
-function wrapGreekForPdf(root: Element): void {
+export function wrapGreekForPdf(root: Element): void {
   for (const element of Array.from(root.querySelectorAll("text, tspan"))) {
     for (const node of Array.from(element.childNodes)) {
       if (node.nodeType !== Node.TEXT_NODE || !node.textContent || !HAS_GREEK.test(node.textContent)) continue;
       const document_ = element.ownerDocument;
       const replacement = document_.createDocumentFragment();
-      for (const part of node.textContent.split(/([ωζ])/)) {
+      for (const part of node.textContent.split(GREEK_SPLIT)) {
         if (part === "") continue;
         const letter = GREEK_AS_SYMBOL[part];
         if (letter === undefined) {
@@ -314,6 +325,30 @@ export async function exportReport(
 }
 
 /**
+ * Renders `data` as a belts comparison report and downloads it as `format`. Lazy-loaded, so
+ * jsPDF never loads with the app. Both charts render through ECharts' SSR SVG renderer.
+ */
+export async function exportBeltsReport(
+  data: BeltsReportData,
+  format: ReportFormat,
+  exportedAt: Date,
+  onProgress?: (text: string) => void,
+): Promise<void> {
+  const theme = lightChartTheme();
+  const measure = createMeasure();
+  const slots = beltsSlots(data, measure);
+  onProgress?.(RENDERING_CHARTS_PROGRESS);
+  const charts: BeltsCharts = {
+    profile: svgFromOption(printBeltsOption("profile", data, theme, slots.profile), slots.profile),
+    cross: svgFromOption(printBeltsOption("cross", data, theme, slots.cross), slots.cross),
+  };
+  const page = layoutBeltsReport(data, charts, measure, theme);
+  const name = reportFileName(data.stem, format, exportedAt);
+  if (format === "png") await exportPng(page, name);
+  else await exportPdf(page, name, data.title, "Wobblescope belts comparison report");
+}
+
+/**
  * Renders `data` as a vibrations profile report and downloads it as `format`. Lazy-loaded, so
  * jsPDF never loads with the app. The four vector charts render through ECharts' SSR SVG
  * renderer; the two heatmaps are bitmaps drawn from a canvas (see `canvasPng`) and embedded as
@@ -333,7 +368,7 @@ export async function exportVibrationsReport(
   const vectors = ["polarAngle", "speed", "angular", "motor"] as const;
   for (const chart of vectors) {
     if (chart === "motor" && data.result.motor === null) continue;
-    onProgress?.("Rendering the charts…");
+    onProgress?.(RENDERING_CHARTS_PROGRESS);
     svg[chart] = svgFromOption(printVibrationsOption(chart, data, theme, slots.cells[chart]), slots.cells[chart]);
   }
   onProgress?.("Rendering the heatmaps…");

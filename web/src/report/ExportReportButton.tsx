@@ -11,6 +11,7 @@ import {
 } from "@mjonuschat/ui-kit/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@mjonuschat/ui-kit/ui/tooltip";
 
+import { buildBeltsReport, type BeltsReportInput } from "./beltsData";
 import type { ReportSource } from "./exportReport";
 import type { ReportFormat } from "./fileName";
 import { buildReport, type ReportInput } from "./reportData";
@@ -83,6 +84,19 @@ export function ExportReportButton({
     const data = buildReport({ ...input, exportedAt });
     const { exportReport } = await import("@/report/exportReport");
     await exportReport(data, format, exportedAt, source, onProgress);
+  }
+
+  return <ExportMenu disabled={input === null} label={EXPORT_LABEL} run={run} />;
+}
+
+/** A menu of PNG and PDF, that builds and downloads a belts comparison report. Disabled while not ready or exporting. */
+export function ExportBeltsReportButton({ input }: { input: Omit<BeltsReportInput, "exportedAt"> | null }) {
+  async function run(format: ReportFormat, onProgress: (text: string) => void) {
+    if (!input) return;
+    const exportedAt = new Date();
+    const data = buildBeltsReport({ ...input, exportedAt });
+    const { exportBeltsReport } = await import("@/report/exportReport");
+    await exportBeltsReport(data, format, exportedAt, onProgress);
   }
 
   return <ExportMenu disabled={input === null} label={EXPORT_LABEL} run={run} />;
