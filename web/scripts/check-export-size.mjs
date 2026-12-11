@@ -16,8 +16,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
-/** Gzipped bytes the export closure must stay within. */
-export const LIMIT_BYTES = 200_000;
+/** Gzipped bytes the export closure (and everything it statically pulls in) must stay within. */
+export const LIMIT_BYTES = 250_000;
 
 /**
  * The static `import ... from "./x.js"` and `import "./x.js"` targets in `code`. Dynamic

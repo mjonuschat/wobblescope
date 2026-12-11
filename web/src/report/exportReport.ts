@@ -8,12 +8,15 @@ import { CHART_PARTS } from "@/components/charts/register";
 import type { ChartTheme } from "@mjonuschat/ui-kit/chartTheme";
 import type { SessionMeta } from "@/lib/generated/SessionMeta";
 
+import type { AxesMapReportData } from "./axesMapData";
+import { axesMapSlots, layoutAxesMapReport, type AxesMapCharts } from "./axesMapLayout";
 import type { BeltsReportData } from "./beltsData";
 import { beltsSlots, layoutBeltsReport, type BeltsCharts } from "./beltsLayout";
 import { chartSvg, svgFromOption } from "./chartSvg";
 import { reportFileName, type ReportFormat } from "./fileName";
 import { chartSlots, type ColumnCharts, layoutReport, PAGE } from "./layout";
 import { lightChartTheme } from "./lightTheme";
+import { orientationSvg, printMovementOption } from "./printAxesMap";
 import { printBeltsOption } from "./printBelts";
 import { printSpectrogramOption } from "./printSpectrogram";
 import { printVibrationsOption } from "./printVibrations";
@@ -346,6 +349,32 @@ export async function exportBeltsReport(
   const name = reportFileName(data.stem, format, exportedAt);
   if (format === "png") await exportPng(page, name);
   else await exportPdf(page, name, data.title, "Wobblescope belts comparison report");
+}
+
+/**
+ * Renders `data` as an axes map report and downloads it as `format`. Lazy-loaded, so jsPDF
+ * never loads with the app. The movement chart renders through ECharts' SSR SVG renderer; the
+ * chip orientation view is a hand-drawn SVG, not an ECharts option, so it is rendered without
+ * `svgFromOption`. There is no orientation view to render when the result has no rotation.
+ */
+export async function exportAxesMapReport(
+  data: AxesMapReportData,
+  format: ReportFormat,
+  exportedAt: Date,
+  onProgress?: (text: string) => void,
+): Promise<void> {
+  const theme = lightChartTheme();
+  const measure = createMeasure();
+  const slots = axesMapSlots(data, measure);
+  onProgress?.(RENDERING_CHARTS_PROGRESS);
+  const charts: AxesMapCharts = {
+    movement: svgFromOption(printMovementOption(data, theme, slots.movement), slots.movement),
+    orientation: orientationSvg(data, theme, slots.orientation),
+  };
+  const page = layoutAxesMapReport(data, charts, measure, theme);
+  const name = reportFileName(data.stem, format, exportedAt);
+  if (format === "png") await exportPng(page, name);
+  else await exportPdf(page, name, data.title, "Wobblescope axes map report");
 }
 
 /**
