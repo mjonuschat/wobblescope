@@ -70,6 +70,35 @@ export function stripInteraction(option: EChartsCoreOption): Record<string, unkn
   };
 }
 
+/** ECharts' default legend padding, in pixels all round (`LegendModel.defaultOption`). */
+export const LEGEND_PADDING = 5;
+
+/**
+ * Height of one legend row at `fontSize`: one text line (its size plus the 2 px ECharts adds for
+ * line height) plus the default padding above and below. Used by the belts and vibrations
+ * charts, so a badge keeps clear of the legend row the same way on both.
+ */
+export function legendRowHeight(fontSize: number): number {
+  return fontSize + 2 + 2 * LEGEND_PADDING;
+}
+
+/** `value` as a plain array: itself if already one, a single-item array if set, else empty. */
+export const asArray = (value: unknown): Record<string, unknown>[] =>
+  Array.isArray(value) ? (value as Record<string, unknown>[]) : value ? [value as Record<string, unknown>] : [];
+
+/** `rich` with every style set to the report's small type size. */
+export function smallRich(rich: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(rich).map(([key, style]) => [
+      key,
+      { ...(style as Record<string, unknown>), fontSize: PRINT_FONT.small },
+    ]),
+  );
+}
+
+/** A rich-text label's plain text, e.g. `"{badge|A \u03b1}"` -> `"A \u03b1"`. */
+export const plainText = (formatter: string) => formatter.replace(/\{\w+\|/g, "").replace(/\}/g, "");
+
 /** `axis` (one axis, or an array of them) with the report's type sizes on its name and its labels. */
 export function printAxes<T>(axis: T, nameSize: number = PRINT_FONT.secondary): T {
   const one = (single: unknown) => {

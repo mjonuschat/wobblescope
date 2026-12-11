@@ -8,7 +8,15 @@ import type { PsdPeaks } from "@/lib/generated/PsdPeaks";
 import type { SummedPsd } from "@/lib/generated/SummedPsd";
 import type { ChartTheme } from "@mjonuschat/ui-kit/chartTheme";
 
-import { LABEL_CHARACTER, PRINT_FONT, printAxes, staggerLifts, stripInteraction, type LabelBox } from "./printChart";
+import {
+  LABEL_CHARACTER,
+  PRINT_FONT,
+  plainText,
+  printAxes,
+  staggerLifts,
+  stripInteraction,
+  type LabelBox,
+} from "./printChart";
 import type { ReportChart } from "./reportData";
 
 type Obj = Record<string, unknown>;
@@ -100,9 +108,6 @@ function peakFrequency(data: number[][]): number {
   if (data.length === 0) return 0;
   return data.reduce((best, point) => (point[1] > best[1] ? point : best))[0];
 }
-
-/** A rich-text label's plain text, for estimating how wide it draws. */
-const plainText = (formatter: string) => formatter.replace(/\{\w+\|/g, "").replace(/\}/g, "");
 
 /** The peak labels of `total`, placed beside their peaks and lifted clear of one another. */
 function placePeakLabels(total: Obj, maxFreq: number, axisTop: number, size: { width: number; height: number }): void {

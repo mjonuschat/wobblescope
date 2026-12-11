@@ -13,12 +13,15 @@ import {
 import type { ChartTheme } from "@mjonuschat/ui-kit/chartTheme";
 
 import {
+  asArray,
   PRINT_FONT,
   estimateTextWidth,
   labelBoxesOverlap,
   printAxes,
+  smallRich,
   staggerLifts,
   stripInteraction,
+  legendRowHeight,
 } from "./printChart";
 import type { LabelBox } from "./printChart";
 import type { VibrationsReportData } from "./vibrationsData";
@@ -42,10 +45,8 @@ const BADGE_OFFSET = 4;
  * two text lines, the default label distance, the marker radius and the label offset.
  */
 export const SPEED_BADGE_HEIGHT = 2 * BADGE_LINE + LABEL_DISTANCE + MARKER_RADIUS + BADGE_OFFSET;
-/** ECharts' default legend padding, in pixels all round (`LegendModel.defaultOption`). */
-const LEGEND_PADDING = 5;
-/** Height of one legend row: a 10 px text line plus the default padding above and below. */
-const LEGEND_ROW = BADGE_LINE + 2 * LEGEND_PADDING;
+/** Height of one legend row at the small type size. */
+const LEGEND_ROW = legendRowHeight(SMALL);
 /** The bottom edge of the speed chart's single legend row: its top (0 in the option) plus one row. */
 export const SPEED_LEGEND_BOTTOM = LEGEND_ROW;
 /** The gap the tallest peak's badge keeps below the legend row. */
@@ -70,8 +71,6 @@ function printBase(option: EChartsCoreOption): Obj {
   return { ...stripped, textStyle: { ...textStyle, fontSize: SMALL } };
 }
 
-const asArray = (value: unknown): Obj[] => (Array.isArray(value) ? (value as Obj[]) : value ? [value as Obj] : []);
-
 /** Every legend as a plain list in the report's type, leaving placement to `extra`. */
 function plainLegends(option: Obj, theme: ChartTheme, extra: Obj = {}): Obj[] {
   return asArray(option.legend).map((legend) => ({
@@ -80,11 +79,6 @@ function plainLegends(option: Obj, theme: ChartTheme, extra: Obj = {}): Obj[] {
     type: "plain",
     textStyle: { color: theme.text, fontSize: SMALL },
   }));
-}
-
-/** `rich` with every style set to the report's type size. */
-function smallRich(rich: Obj): Obj {
-  return Object.fromEntries(Object.entries(rich).map(([key, style]) => [key, { ...(style as Obj), fontSize: SMALL }]));
 }
 
 /**
