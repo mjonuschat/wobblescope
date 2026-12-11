@@ -4,7 +4,7 @@ import type { SessionMeta } from "@/lib/generated/SessionMeta";
 import type { VibrationsResult } from "@/lib/generated/VibrationsResult";
 import { at, round1 } from "@/pages/session/vibrations/VibrationsSummary";
 
-import { buildMotors, type MotorTable, type ReportField } from "./reportData";
+import { buildMotors, buildSubtitle, type MotorTable, type ReportField } from "./reportData";
 
 export interface RangeEntry {
   number: number;
@@ -48,14 +48,6 @@ export interface VibrationsReportInput {
   shownChip: string | null;
   maxFreq: number;
   exportedAt: Date;
-}
-
-/** "Vibrations profile · <created> · <printer> · Klipper <version>", leaving out missing parts. */
-function buildSubtitle(meta: SessionMeta): string {
-  const parts = ["Vibrations profile", formatTime(meta.created_at)];
-  if (meta.printer?.name) parts.push(meta.printer.name);
-  if (meta.printer?.klipper_version) parts.push(`Klipper ${meta.printer.klipper_version}`);
-  return parts.join(" · ");
 }
 
 /** "CoreXY", "Limited CoreXY", "Cartesian", or the kinematics as recorded. */
@@ -169,7 +161,7 @@ export function buildVibrationsReport(input: VibrationsReportInput): VibrationsR
   return {
     title,
     stem: title,
-    subtitle: buildSubtitle(meta),
+    subtitle: buildSubtitle("Vibrations profile", meta),
     settings,
     chip: buildChip(chips, shownChip),
     motors,

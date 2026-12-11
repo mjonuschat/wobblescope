@@ -149,16 +149,16 @@ export function buildMotors(motors: MotorSettings[]): MotorTable | null {
   return { columns, rows, autotune };
 }
 
-/** "Resonance test · <created> · <printer> · Klipper <version>", leaving out missing parts. */
-function buildSubtitle(meta: SessionMeta): string {
-  const parts = ["Resonance test", formatTime(meta.created_at)];
+/** "<label> · <created> · <printer> · Klipper <version>", leaving out missing parts. */
+export function buildSubtitle(label: string, meta: SessionMeta): string {
+  const parts = [label, formatTime(meta.created_at)];
   if (meta.printer?.name) parts.push(meta.printer.name);
   if (meta.printer?.klipper_version) parts.push(`Klipper ${meta.printer.klipper_version}`);
   return parts.join(" · ");
 }
 
 /** "Pulse", or "Sweeping" with the sweeping accel and period when both are recorded; null for an import with no recorded mode. */
-function buildMode(mode: Mode | null, sweep: SweepSettings | null): ReportField | null {
+export function buildMode(mode: Mode | null, sweep: SweepSettings | null): ReportField | null {
   if (mode === null) return null;
   if (mode === "Pulse") return { label: "Mode", value: "Pulse" };
   let value = "Sweeping";
@@ -166,6 +166,13 @@ function buildMode(mode: Mode | null, sweep: SweepSettings | null): ReportField 
     value += `, ${sweep.sweeping_accel} mm/s², ${sweep.sweeping_period} s`;
   }
   return { label: "Mode", value };
+}
+
+/** The recorded sweep's "Sweep" and "Accel per Hz" settings fields, shared by the resonance and belts reports. */
+export function sweepFields(s: SweepSettings | null): { sweep: ReportField | null; accelPerHz: ReportField | null } {
+  const sweep = s ? { label: "Sweep", value: `${s.freq_start} to ${s.freq_end} Hz at ${s.hz_per_sec} Hz/s` } : null;
+  const accelPerHz = s ? { label: "Accel per Hz", value: `${s.accel_per_hz} mm/s²` } : null;
+  return { sweep, accelPerHz };
 }
 
 /** Drops trailing rows of `PAIRS_PER_ROW` cells that are entirely null, so a blank row costs no height. */
@@ -198,8 +205,7 @@ function buildSettings(
   const maxSmoothing = fit
     ? { label: "Max smoothing", value: fit.max_smoothing !== null ? `${fit.max_smoothing} mm` : "auto" }
     : null;
-  const sweep = s ? { label: "Sweep", value: `${s.freq_start} to ${s.freq_end} Hz at ${s.hz_per_sec} Hz/s` } : null;
-  const accelPerHz = s ? { label: "Accel per Hz", value: `${s.accel_per_hz} mm/s²` } : null;
+  const { sweep, accelPerHz } = sweepFields(s);
   const mode = buildMode(meta.mode, s);
   const analysed = fit ? { label: "Analysed up to", value: `${fit.max_freq} Hz` } : null;
   const savedField = saved ? { label: "Saved", value: formatTime(saved.createdAt) } : null;
@@ -326,7 +332,7 @@ export function buildReport(input: ReportInput): ReportData {
   const sortedAxes = [...axes].sort((a, b) => a.axis.localeCompare(b.axis));
 
   const title = saved ? (saved.label ?? saved.id) : (meta.name ?? meta.id);
-  const subtitle = buildSubtitle(meta);
+  const subtitle = buildSubtitle("Resonance test", meta);
   const settings = buildSettings(meta, sortedAxes, saved);
   // A session served by a daemon built before `motors` existed has no such field.
   const motors = buildMotors(meta.motors ?? []);
