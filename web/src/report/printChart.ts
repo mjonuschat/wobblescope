@@ -31,16 +31,18 @@ export function labelBoxesOverlap(a: LabelBox, b: LabelBox): boolean {
 
 /**
  * How far each of `count` labels is lifted, in pixels. `order` lists the indices highest-first;
- * every label after the first rises by `step` until its box clears the ones already placed.
+ * every label after the first rises by `step` until its box clears the ones already placed and
+ * any `fixed` obstacles (e.g. a watermark) seeded in up front.
  */
 export function staggerLifts(
   count: number,
   boxAt: (index: number, lift: number) => LabelBox,
   order: number[],
   step: number,
+  fixed: LabelBox[] = [],
 ): number[] {
   const lifts = new Array<number>(count).fill(0);
-  const placed: LabelBox[] = [];
+  const placed: LabelBox[] = [...fixed];
   for (const index of order) {
     let lift = 0;
     while (placed.some((box) => labelBoxesOverlap(box, boxAt(index, lift)))) lift += step;
