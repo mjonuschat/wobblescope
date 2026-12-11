@@ -24,8 +24,9 @@ import { AxisPairResults } from "../session/AxisPairResults";
 import { AxisResults } from "../session/AxisResults";
 import { MetaPanel } from "../session/MetaPanel";
 import { ResultNameDialog } from "../session/ResultNameDialog";
-import { RecommendationPanel } from "../session/RecommendationPanel";
+import { RecommendationPanel, UNAVAILABLE_TEXT } from "../session/RecommendationPanel";
 import { recommendedChips } from "../session/recommendedChips";
+import { reportUnavailableReason } from "../session/selectedRecommendation";
 import { defaultChoice } from "../session/selectionStore";
 import { type AxisInput, useSelection } from "../session/useSelection";
 import { compareAnalyses } from "./compare";
@@ -346,8 +347,11 @@ function ResultContent({ rid, detail }: { rid: string; detail: ResultDetail }) {
     />
   );
   const supplying = recommendedChips(selection);
+  // Any axis the report would cover whose pick the selection could not actually find; `no_axis` is
+  // not a failure here, since the report simply has no row for an axis the session lacks.
+  const reportUnavailable = selection ? reportUnavailableReason(axes, selection) : null;
   const reportInput: Omit<ReportInput, "exportedAt"> | null =
-    shown.pending || shown.error || selection === null
+    shown.pending || shown.error || selection === null || reportUnavailable !== null
       ? null
       : {
           meta,
@@ -372,7 +376,11 @@ function ResultContent({ rid, detail }: { rid: string; detail: ResultDetail }) {
           </Button>
         }
         actions={
-          <ExportReportButton input={reportInput} source={{ sessionId: `result:${rid}`, resultId: rid, meta }} />
+          <ExportReportButton
+            input={reportInput}
+            source={{ sessionId: `result:${rid}`, resultId: rid, meta }}
+            reason={reportUnavailable ? UNAVAILABLE_TEXT[reportUnavailable] : null}
+          />
         }
       />
       <p className="text-sm text-muted-foreground">

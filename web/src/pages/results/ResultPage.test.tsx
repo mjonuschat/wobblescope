@@ -366,6 +366,30 @@ describe("a reopened result", () => {
     expect(fake.select).not.toHaveBeenCalled();
   });
 
+  it("disables Export report when the explored chip has no recommendation", async () => {
+    serve();
+    renderRoute("/results/r1");
+    await chooseChip("b");
+    const button = (await screen.findByRole("button", { name: /Export report/ })) as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(true));
+    fireEvent.focus(button);
+    await waitFor(() =>
+      expect(
+        screen
+          .getAllByText("No recommendation for this axis.")
+          .some((el) => el.closest('[data-slot="tooltip-content"]')),
+      ).toBe(true),
+    );
+  });
+
+  it("re-enables Export report once the explored chip has a recommendation", async () => {
+    serve();
+    renderRoute("/results/r1");
+    await chooseChip("a");
+    const button = (await screen.findByRole("button", { name: /Export report/ })) as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(false));
+  });
+
   it("ResultPage keeps Not saved, Back to saved and Save as new in the panel", async () => {
     serve();
     renderRoute("/results/r1");

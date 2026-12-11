@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setResultsLayout } from "@/lib/resultsLayout";
@@ -8,7 +8,7 @@ import { createQueryClient } from "@/lib/api/queries";
 import type { SessionKind } from "@/lib/generated/SessionKind";
 import type { SessionMeta } from "@/lib/generated/SessionMeta";
 import { analysis, beltsComparison, decision, twoAxisMeta } from "@/test/fixtures";
-import { fakeSelect } from "@/test/selection";
+import { fakeSelect, fakeSnippet } from "@/test/selection";
 import { stubApiWithStatus as stubApi } from "@/test/status";
 import { summary } from "@/test/summaries";
 
@@ -112,6 +112,63 @@ describe("the session results", () => {
     await screen.findByRole("tab", { name: "Axis X" });
     const button = screen.getByRole("button", { name: /Export report/ }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
+  });
+
+  it("axes_disables_export_report_when_the_selected_chip_is_unavailable_for_an_axis", async () => {
+    const a = analysis();
+    fake.analyze.mockResolvedValue({ analysis: a, snippets: { perChip: [null, null] } });
+    fake.select.mockResolvedValue({
+      profile: "balanced",
+      choice: { chip: "ghost" },
+      best_y: null,
+      axes: [
+        { axis: "X", chip: "ghost", pick: null, contributors: [], snippet: null, unavailable: "no_such_chip" },
+        {
+          axis: "Y",
+          chip: "a",
+          pick: { name: a.per_chip[0].recommendation!.best.name, freq: a.per_chip[0].recommendation!.best.freq },
+          contributors: [],
+          snippet: fakeSnippet(a.per_chip[0].recommendation!, "Y"),
+          unavailable: null,
+        },
+      ],
+    });
+    serve("axes", twoAxisMeta());
+    renderResults();
+    const button = (await screen.findByRole("button", { name: /Export report/ })) as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(true));
+    fireEvent.focus(button);
+    await waitFor(() =>
+      expect(
+        screen.getAllByText("This chip has no results.").some((el) => el.closest('[data-slot="tooltip-content"]')),
+      ).toBe(true),
+    );
+  });
+
+  it("axes_disables_export_report_when_best_y_finds_no_qualifying_chip", async () => {
+    const a = analysis();
+    fake.analyze.mockResolvedValue({ analysis: a, snippets: { perChip: [null, null] } });
+    fake.select.mockResolvedValue({
+      profile: "balanced",
+      choice: "best_y",
+      best_y: null,
+      axes: [
+        { axis: "X", chip: null, pick: null, contributors: [], snippet: null, unavailable: "no_qualifying_chip" },
+        { axis: "Y", chip: null, pick: null, contributors: [], snippet: null, unavailable: "no_qualifying_chip" },
+      ],
+    });
+    serve("axes", twoAxisMeta());
+    renderResults();
+    const button = (await screen.findByRole("button", { name: /Export report/ })) as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(true));
+    fireEvent.focus(button);
+    await waitFor(() =>
+      expect(
+        screen
+          .getAllByText("No chip has usable X and Y results.")
+          .some((el) => el.closest('[data-slot="tooltip-content"]')),
+      ).toBe(true),
+    );
   });
 
   it("axes_hides_export_report_when_the_session_has_no_recordings", async () => {

@@ -22,10 +22,11 @@ import { VibrationsResults } from "./vibrations/VibrationsResults";
 import { SaveResultButton } from "./SaveResultDialog";
 import { ExportReportButton } from "@/report/ExportReportButton";
 import type { ReportInput } from "@/report/reportData";
-import { RecommendationPanel } from "./RecommendationPanel";
+import { RecommendationPanel, UNAVAILABLE_TEXT } from "./RecommendationPanel";
 import { recommendedChips } from "./recommendedChips";
 import { sessionAxes } from "./axes";
 import { baselineFor, baselineForAxes } from "./fit";
+import { reportUnavailableReason } from "./selectedRecommendation";
 import { useSessionSelection } from "./selectionStore";
 import { type AxisInput, useSelection } from "./useSelection";
 
@@ -208,15 +209,27 @@ function Loaded({ id, meta, header }: { id: string; meta: SessionMeta; header: H
     const data = queryOf(a).data;
     return data ? [{ axis: a, analysis: data.analysis }] : [];
   });
+  // Any axis the report would cover whose pick the selection could not actually find; `no_axis` is
+  // not a failure here, since the report simply has no row for an axis the session lacks.
+  const reportUnavailable = selection
+    ? reportUnavailableReason(
+        readyAxes.map(({ axis: a }) => a),
+        selection,
+      )
+    : null;
   const reportInput: Omit<ReportInput, "exportedAt"> | null =
-    selection === null || pending || readyAxes.length !== axes.length
+    selection === null || pending || readyAxes.length !== axes.length || reportUnavailable !== null
       ? null
       : { meta, axes: readyAxes, selection, saved: null };
   const actions =
     axis === null ? null : (
       <>
         {save}
-        <ExportReportButton input={reportInput} source={{ sessionId: id, meta }} />
+        <ExportReportButton
+          input={reportInput}
+          source={{ sessionId: id, meta }}
+          reason={reportUnavailable ? UNAVAILABLE_TEXT[reportUnavailable] : null}
+        />
       </>
     );
   const column = (a: Axis): PairColumn => ({

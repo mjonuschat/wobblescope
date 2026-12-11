@@ -25,11 +25,14 @@ const EXPORT_LABEL = "Export report";
 export function ExportMenu({
   disabled,
   label,
+  reason,
   run,
 }: {
   disabled: boolean;
   /** The button's accessible name when it is idle. */
   label: string;
+  /** Why the menu is disabled, shown in its tooltip in place of `label` while it applies. */
+  reason?: string | null;
   run: (format: ReportFormat, onProgress: (text: string) => void) => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
@@ -49,6 +52,7 @@ export function ExportMenu({
   }
 
   const text = busy && progress ? progress : label;
+  const tooltip = disabled && !busy && reason ? reason : text;
   return (
     <Tooltip>
       <TooltipTrigger render={<span />}>
@@ -66,7 +70,7 @@ export function ExportMenu({
           </DropdownMenuContent>
         </DropdownMenu>
       </TooltipTrigger>
-      <TooltipContent side="bottom">{text}</TooltipContent>
+      <TooltipContent side="bottom">{tooltip}</TooltipContent>
     </Tooltip>
   );
 }
@@ -75,9 +79,12 @@ export function ExportMenu({
 export function ExportReportButton({
   input,
   source,
+  reason,
 }: {
   input: Omit<ReportInput, "exportedAt"> | null;
   source: ReportSource;
+  /** Why `input` is null, shown in the button's tooltip while it applies. */
+  reason?: string | null;
 }) {
   async function run(format: ReportFormat, onProgress: (text: string) => void) {
     if (!input) return;
@@ -87,7 +94,7 @@ export function ExportReportButton({
     await exportReport(data, format, exportedAt, source, onProgress);
   }
 
-  return <ExportMenu disabled={input === null} label={EXPORT_LABEL} run={run} />;
+  return <ExportMenu disabled={input === null} label={EXPORT_LABEL} reason={reason} run={run} />;
 }
 
 /** A menu of PNG and PDF, that builds and downloads a belts comparison report. Disabled while not ready or exporting. */
