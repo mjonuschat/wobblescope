@@ -210,6 +210,17 @@ function profileChart(data: BeltsReportData, theme: ChartTheme, size: { width: n
 const CROSS_GRID_BASE = { top: 44, left: 56, right: 16, bottom: 40 };
 
 /**
+ * The cross-belts slot's height when it is only as tall as its square plot needs, at `width`: the
+ * legend row and axis labels `CROSS_GRID_BASE` already reserves, plus a plot as wide as the slot
+ * leaves room for once its margins are taken out. `beltsLayout.ts` uses this so the offsets table
+ * can sit directly under the plot instead of duplicating `CROSS_GRID_BASE`'s numbers.
+ */
+export function crossSlotHeight(width: number): number {
+  const plot = Math.max(0, width - CROSS_GRID_BASE.left - CROSS_GRID_BASE.right);
+  return CROSS_GRID_BASE.top + CROSS_GRID_BASE.bottom + plot;
+}
+
+/**
  * `base`'s margins widened on whichever side leaves room, so the plot they frame is a square: the
  * scatter's axes share one scale, and a non-square plot would stretch it. Centred left to right,
  * but top-aligned, just below the legend `base.top` already clears, instead of centred top to
