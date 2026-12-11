@@ -1,43 +1,27 @@
 import { Alert } from "@mjonuschat/ui-kit/Alert";
 import { Field, Fields } from "@mjonuschat/ui-kit/Fields";
 import { Panel } from "@mjonuschat/ui-kit/Panel";
-import { Dot, type Tone } from "@/components/StatusDots";
+import { Dot } from "@/components/StatusDots";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@mjonuschat/ui-kit/ui/table";
 import type { AxesMapChip } from "@/lib/generated/AxesMapChip";
 import type { AxesMapResult } from "@/lib/generated/AxesMapResult";
-import type { AxisState } from "@/lib/generated/AxisState";
 import type { ChipMeta } from "@/lib/generated/ChipMeta";
-import type { ConfigCheck } from "@/lib/generated/ConfigCheck";
-import type { QualityStatus } from "@/lib/generated/QualityStatus";
 
 import { mountingLabel } from "@/lib/mounting";
 
-import { AxesMapPlot, chipAxisText } from "./AxesMapPlot";
+import { AxesMapPlot } from "./AxesMapPlot";
 import { CopyButton } from "./CopyButton";
-import { formatMap, noiseText } from "./axesMapFormat";
+import {
+  CONFIG_WORDS,
+  DEFAULT_MAP,
+  QUALITY_WORDS,
+  STATE_WORDS,
+  chipAxisText,
+  degrees,
+  formatMap,
+  noiseText,
+} from "./axesMapFormat";
 import { axesMapSnippet } from "./axesMapSnippet";
-
-const STATE_WORDS: Record<AxisState, string> = {
-  measured: "Measured",
-  virtual: "Inferred",
-  not_determined: "not determined",
-};
-
-const CONFIG_WORDS: Record<ConfigCheck, string> = {
-  already_correct: "matches the detected map",
-  does_not_match: "differs from the detected map",
-};
-
-const QUALITY_WORDS: Record<QualityStatus, { word: string; tone: Tone }> = {
-  Ok: { word: "Good", tone: "ok" },
-  Warning: { word: "Warning", tone: "warn" },
-  Error: { word: "Error", tone: "error" },
-};
-
-/** The map Klipper uses for a chip with no `axes_map` set. */
-const DEFAULT_MAP = "x, y, z";
-
-const degrees = (value: number) => `${value.toFixed(1)}°`;
 
 function AxisTable({ result }: { result: AxesMapResult }) {
   return (

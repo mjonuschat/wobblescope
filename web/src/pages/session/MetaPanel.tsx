@@ -11,7 +11,7 @@ import type { Analysis } from "@/lib/generated/Analysis";
 import type { Outcome } from "@/lib/generated/Outcome";
 import type { SessionMeta } from "@/lib/generated/SessionMeta";
 
-import { formatMap } from "./axesMapFormat";
+import { formatMap, positionText } from "./axesMapFormat";
 import { angleLabel, RESOLUTIONS } from "@/pages/run/planning";
 import { directionLabel } from "./belts/UnsupportedDirections";
 import { TONES } from "./EligibilityPanel";
@@ -37,12 +37,6 @@ const row = (label: string, value: React.ReactNode, className?: string) => (
     {value}
   </Field>
 );
-
-function positionText(position: [number, number, number] | null): string {
-  if (!position) return "Not recorded";
-  const [x, y, z] = position;
-  return `X: ${x}, Y: ${y}, Z: ${z}`;
-}
 
 function ProbePoints({ points }: { points: SessionMeta["probe_points"] }) {
   const [open, setOpen] = useState(false);
