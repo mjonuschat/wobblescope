@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "pnpm run build:wasm && vite",
     "build:wasm": "node scripts/build-wasm.mjs",
-    "build": "pnpm run build:wasm && tsc -b && vite build",
+    "build": "pnpm run build:wasm && tsc -b && vite build && node scripts/check-export-size.mjs",
     "preview": "vite preview",
     "test": "vitest run",
     "format": "biome format --write",
