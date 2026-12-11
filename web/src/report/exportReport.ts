@@ -32,19 +32,19 @@ const PNG_SCALE = PNG_WIDTH / PAGE.width;
  * fonts come out at their real size once the image is drawn back into the slot (a canvas twice
  * the slot's logical size draws fonts at half their intended size once scaled back down). This is
  * `getDataURL`'s own `pixelRatio`, not the renderer's `devicePixelRatio` set at `init` (see
- * `spectrogramPng`): it must stay above `SPECTROGRAM_INIT_DPR` for every spectrogram to paint.
+ * `canvasPng`): it must stay above `SPECTROGRAM_INIT_DPR` for every heatmap to paint.
  */
 const SPECTROGRAM_SCALE = 2;
 
 /**
  * The off-screen renderer's own pixel ratio, deliberately lower than `SPECTROGRAM_SCALE`: a
  * heatmap of tens of thousands of cells only paints every cell in one synchronous pass when
- * `getDataURL`'s `pixelRatio` is above this (see `spectrogramPng`).
+ * `getDataURL`'s `pixelRatio` is above this (see `canvasPng`).
  */
 const SPECTROGRAM_INIT_DPR = 1;
 
 /**
- * Fails the export rather than let the spectrogram paint only in part: `spectrogramPng` depends
+ * Fails the export rather than let a heatmap paint only in part: `canvasPng` depends
  * on the capture ratio staying above the renderer's own, and an ECharts or zrender upgrade that
  * changed either one could bring the half-painted spectrogram back unnoticed.
  */
@@ -201,7 +201,8 @@ async function exportPdf(page: string, name: string, title: string): Promise<voi
 
 /**
  * `option` drawn on an off-screen canvas sized to `slot` (so its point-sized fonts land at their
- * real size), as a PNG data URL.
+ * real size), as a PNG data URL. Both the resonance spectrograms and the vibrations heatmaps
+ * come through here.
  *
  * A heatmap this large (tens of thousands of cells, one `Rect` each) is not painted onto the
  * canvas in one pass: zrender's canvas painter budgets 15ms of painting per animation frame for
@@ -226,7 +227,7 @@ async function exportPdf(page: string, name: string, title: string): Promise<voi
  * later. `SPECTROGRAM_INIT_DPR` (the `init` ratio) stays strictly below `SPECTROGRAM_SCALE` (the
  * `getDataURL` ratio) so this path is always taken.
  */
-function spectrogramPng(option: EChartsCoreOption, slot: { width: number; height: number }): string {
+function canvasPng(option: EChartsCoreOption, slot: { width: number; height: number }): string {
   const div = document.createElement("div");
   div.style.cssText = `position:fixed;left:-10000px;top:0;width:${slot.width}px;height:${slot.height}px`;
   document.body.append(div);
@@ -270,7 +271,7 @@ async function spectrogramChart(
       maxFreq: axis.maxFreq,
     });
     const option = printSpectrogramOption(spectrogram, axis.spectrogram.peaks, axis.maxFreq, theme, slot);
-    const href = spectrogramPng(option, slot);
+    const href = canvasPng(option, slot);
     return { href };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

@@ -8,7 +8,7 @@ import type { PsdPeaks } from "@/lib/generated/PsdPeaks";
 import type { SummedPsd } from "@/lib/generated/SummedPsd";
 import type { ChartTheme } from "@mjonuschat/ui-kit/chartTheme";
 
-import { PRINT_FONT, printAxes, stripInteraction } from "./printChart";
+import { LABEL_CHARACTER, PRINT_FONT, printAxes, staggerLifts, stripInteraction, type LabelBox } from "./printChart";
 import type { ReportChart } from "./reportData";
 
 type Obj = Record<string, unknown>;
@@ -52,19 +52,10 @@ export interface PeakLabel {
   text: string;
 }
 
-export interface LabelBox {
-  x0: number;
-  x1: number;
-  y0: number;
-  y1: number;
-}
-
 /** A label starts this far right of and below its peak, so the marker itself stays clear. */
 const LABEL_OFFSET = { x: 8, y: 8 };
 const LABEL_HEIGHT = PRINT_FONT.small + 6;
 const LIFT_STEP = 2;
-/** The average width of a character of the label font, as a share of its size. */
-const LABEL_CHARACTER = 0.58;
 
 /** Where `label`'s box lies once it is lifted `lift` pixels; its width is estimated from its text. */
 export function peakLabelBox(label: PeakLabel, lift: number): LabelBox {
@@ -73,23 +64,13 @@ export function peakLabelBox(label: PeakLabel, lift: number): LabelBox {
   return { x0: label.x + LABEL_OFFSET.x, x1: label.x + LABEL_OFFSET.x + width, y0: bottom - LABEL_HEIGHT, y1: bottom };
 }
 
-const overlaps = (a: LabelBox, b: LabelBox) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
-
 /**
  * How far each label is lifted, in pixels. The highest peak is placed first and keeps its place;
  * every label after it rises only as far as it must to clear the ones already placed.
  */
 export function liftPeakLabels(labels: PeakLabel[]): number[] {
-  const lifts = labels.map(() => 0);
-  const placed: LabelBox[] = [];
   const highestFirst = labels.map((_, index) => index).sort((a, b) => labels[a].y - labels[b].y);
-  for (const index of highestFirst) {
-    let lift = 0;
-    while (placed.some((box) => overlaps(box, peakLabelBox(labels[index], lift)))) lift += LIFT_STEP;
-    placed.push(peakLabelBox(labels[index], lift));
-    lifts[index] = lift;
-  }
-  return lifts;
+  return staggerLifts(labels.length, (index, lift) => peakLabelBox(labels[index], lift), highestFirst, LIFT_STEP);
 }
 
 /** The tick step that splits `range` into about five intervals: 1, 2, 2.5 or 5 times a power of ten. */

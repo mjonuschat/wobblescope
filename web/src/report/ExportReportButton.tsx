@@ -15,25 +15,28 @@ import type { ReportSource } from "./exportReport";
 import type { ReportFormat } from "./fileName";
 import { buildReport, type ReportInput } from "./reportData";
 
-/** A menu of PNG and PDF, that builds and downloads a report of `input`. Disabled while not ready or exporting. */
-export function ExportReportButton({
-  input,
-  source,
+/** The idle accessible name of both report export menus. */
+const EXPORT_LABEL = "Export report";
+
+/** A menu of PNG and PDF that downloads a report through `run`. Disabled while not ready or exporting. */
+export function ExportMenu({
+  disabled,
+  label,
+  run,
 }: {
-  input: Omit<ReportInput, "exportedAt"> | null;
-  source: ReportSource;
+  disabled: boolean;
+  /** The button's accessible name when it is idle. */
+  label: string;
+  run: (format: ReportFormat, onProgress: (text: string) => void) => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
 
   async function choose(format: ReportFormat) {
-    if (!input || busy) return;
+    if (busy) return;
     setBusy(true);
     try {
-      const exportedAt = new Date();
-      const data = buildReport({ ...input, exportedAt });
-      const { exportReport } = await import("@/report/exportReport");
-      await exportReport(data, format, exportedAt, source, setProgress);
+      await run(format, setProgress);
     } catch (err) {
       toast.error(`Export failed: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
@@ -42,20 +45,14 @@ export function ExportReportButton({
     }
   }
 
-  const label = busy && progress ? progress : "Export report";
+  const text = busy && progress ? progress : label;
   return (
     <Tooltip>
       <TooltipTrigger render={<span />}>
         <DropdownMenu>
           <DropdownMenuTrigger
             render={
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                aria-label={label}
-                disabled={input === null || busy}
-              />
+              <Button type="button" variant="outline" size="icon" aria-label={text} disabled={disabled || busy} />
             }
           >
             <FileChartLineIcon aria-hidden="true" />
@@ -66,7 +63,26 @@ export function ExportReportButton({
           </DropdownMenuContent>
         </DropdownMenu>
       </TooltipTrigger>
-      <TooltipContent side="bottom">{label}</TooltipContent>
+      <TooltipContent side="bottom">{text}</TooltipContent>
     </Tooltip>
   );
+}
+
+/** A menu of PNG and PDF, that builds and downloads a report of `input`. Disabled while not ready or exporting. */
+export function ExportReportButton({
+  input,
+  source,
+}: {
+  input: Omit<ReportInput, "exportedAt"> | null;
+  source: ReportSource;
+}) {
+  async function run(format: ReportFormat, onProgress: (text: string) => void) {
+    if (!input) return;
+    const exportedAt = new Date();
+    const data = buildReport({ ...input, exportedAt });
+    const { exportReport } = await import("@/report/exportReport");
+    await exportReport(data, format, exportedAt, source, onProgress);
+  }
+
+  return <ExportMenu disabled={input === null} label={EXPORT_LABEL} run={run} />;
 }
