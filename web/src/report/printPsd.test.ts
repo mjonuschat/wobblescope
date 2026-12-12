@@ -5,8 +5,17 @@ import type { ChipAnalysis } from "@/lib/generated/ChipAnalysis";
 import type { PsdPeaks } from "@/lib/generated/PsdPeaks";
 import { analysis, recommendation } from "@/test/fixtures";
 
+import { labelBoxesOverlap, plainText } from "./printChart";
 import { lightChartTheme } from "./lightTheme";
-import { legendHeight, liftPeakLabels, peakLabelBox, printPsdOption, type PeakLabel } from "./printPsd";
+import {
+  LABEL_OFFSET,
+  legendBoxExtent,
+  legendHeight,
+  liftPeakLabels,
+  peakLabelBox,
+  printPsdOption,
+  type PeakLabel,
+} from "./printPsd";
 import type { ReportChart } from "./reportData";
 
 const theme = lightChartTheme();
@@ -61,7 +70,10 @@ interface Series {
   markLine?: { data: { xAxis?: number; yAxis?: number; lineStyle?: { type: string } }[] };
   markArea?: { data: unknown[] };
   markPoint?: {
-    data: { coord: [number, number]; label: { offset: [number, number]; fontSize: number; backgroundColor: string } }[];
+    data: {
+      coord: [number, number];
+      label: { offset: [number, number]; fontSize: number; backgroundColor: string; formatter: string };
+    }[];
   };
 }
 
@@ -142,14 +154,13 @@ describe("printPsdOption", () => {
     expect(marked.every((m) => m.lineStyle?.type === "dashed")).toBe(true);
   });
 
-  it("puts two legend boxes inside the plot, one per group", () => {
+  it("puts two legend rows above the plot, one per group", () => {
     expect(printed.legend).toHaveLength(2);
     const [measured, shapers] = printed.legend;
     for (const legend of printed.legend) {
-      expect(legend.orient).toBe("vertical");
+      expect(legend.orient).toBe("horizontal");
       expect(legend.backgroundColor).toBe("rgb(255, 255, 255)");
       expect(legend.textStyle.fontSize).toBe(10);
-      expect(legend.top).toBeGreaterThanOrEqual(printed.grid.top);
       expect(legend.itemStyle.color).toBe("transparent");
       expect(legend.itemWidth).toBe(28);
       expect(legend.itemHeight).toBe(8);
@@ -163,24 +174,69 @@ describe("printPsdOption", () => {
     expect(bands.map((band) => band.icon)).toEqual(["rect", "rect"]);
   });
 
-  it("stacks both boxes in the corner away from the main peak", () => {
-    const [low, lowShapers] = option(chipChart()).legend;
-    expect(low.right).toBeGreaterThanOrEqual(printed.grid.right);
-    expect(low.left).toBeUndefined();
-    expect(lowShapers.right).toBe(low.right);
-    expect(lowShapers.top).toBeGreaterThanOrEqual((low.top ?? 0) + legendHeight(low.data.length));
-    const [high, highShapers] = option(chipChart([150, 160, 170])).legend;
-    expect(high.left).toBeGreaterThanOrEqual(printed.grid.left);
-    expect(high.right).toBeUndefined();
-    expect(highShapers.left).toBe(high.left);
+  it("stacks both rows above the plot, clear of it, regardless of where the main peak falls", () => {
+    for (const chart of [chipChart(), chipChart([150, 160, 170])]) {
+      const printed = option(chart);
+      const [measured, shapers] = printed.legend;
+      expect(measured.left).toBeDefined();
+      expect(measured.right).toBeUndefined();
+      expect(shapers.left).toBe(measured.left);
+      expect(shapers.top).toBeGreaterThanOrEqual((measured.top ?? 0) + legendHeight());
+      expect((shapers.top ?? 0) + legendHeight()).toBeLessThanOrEqual(printed.grid.top);
+    }
   });
 
-  it("puts the boxes in opposite corners when the plot is too short for both", () => {
-    const short = printPsdOption(chipChart(), "zv", 200, theme, { width: 560, height: 160 }) as unknown as Option;
-    const [measured, shapers] = short.legend;
-    expect(measured.right).toBeGreaterThanOrEqual(short.grid.right);
-    expect(shapers.left).toBeGreaterThanOrEqual(short.grid.left);
-    expect(shapers.top).toBe(measured.top);
+  it("keeps a single legend row clear of the plot when there is no shaper legend", () => {
+    const summed = analysis().summed;
+    if (!summed) throw new Error("fixture has no summed PSD");
+    const plain = option({ kind: "summed", summed, recommendation: null, peaks: null }, null);
+    expect(plain.legend).toHaveLength(1);
+    expect((plain.legend[0].top ?? 0) + legendHeight()).toBeLessThanOrEqual(plain.grid.top);
+  });
+
+  it("keeps every peak label clear of the legend above it, on a cluster of close peaks shaped like a real session", () => {
+    // Shaped like a real session's Y axis profile: one dominant peak near the axis top and a
+    // cluster of much smaller peaks close together in frequency, the one at 116.3 Hz among them.
+    const crowdedPeaks: PsdPeaks = {
+      peaks: [
+        { freq: 37.7, level: 5, above_effect: true },
+        { freq: 72.3, level: 0.9, above_effect: false },
+        { freq: 100.6, level: 0.5, above_effect: false },
+        { freq: 116.3, level: 0.55, above_effect: false },
+        { freq: 124.2, level: 0.52, above_effect: false },
+      ],
+      detect_threshold: 1,
+      effect_threshold: 3,
+    };
+    const chip = analysis().per_chip[0];
+    const [point, data] = chip.datasets[0];
+    const withPeaks: ChipAnalysis = {
+      ...chip,
+      datasets: [[point, { ...data, freq_bins: [5, 5.2, 5.4] }]],
+      peaks: [[point, crowdedPeaks]],
+    };
+    const printed = option({ kind: "chip", chip: withPeaks, recommendation: rec });
+
+    const legendBoxes = printed.legend.map((legend) => legendBoxExtent(legendNames(legend), legend.top ?? 0));
+    const grid = printed.grid;
+    const plotWidth = size.width - grid.left - grid.right;
+    const plotHeight = size.height - grid.top - grid.bottom;
+    const axisTop = printed.yAxis[0].max;
+    const labelBoxes = printed.series
+      .flatMap((s) => s.markPoint?.data ?? [])
+      .map((pointData) => {
+        const [freq, value] = pointData.coord;
+        const x = grid.left + (freq / 200) * plotWidth;
+        const y = grid.top + plotHeight - (value / axisTop) * plotHeight;
+        const lift = LABEL_OFFSET.y - pointData.label.offset[1];
+        return peakLabelBox({ x, y, text: plainText(pointData.label.formatter) }, lift);
+      });
+    expect(labelBoxes.length).toBe(crowdedPeaks.peaks.length);
+    for (const label of labelBoxes) {
+      for (const legend of legendBoxes) {
+        expect(labelBoxesOverlap(label, legend)).toBe(false);
+      }
+    }
   });
 
   it("ends the left axis at the first tick above the highest measured value plus 5 %", () => {

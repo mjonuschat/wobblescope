@@ -11,6 +11,7 @@ import type { ChartTheme } from "@mjonuschat/ui-kit/chartTheme";
 import {
   LABEL_CHARACTER,
   PRINT_FONT,
+  estimateTextWidth,
   plainText,
   printAxes,
   staggerLifts,
@@ -21,16 +22,29 @@ import type { ReportChart } from "./reportData";
 
 type Obj = Record<string, unknown>;
 
-/** The plot's margins in the chart's pixels; the legend boxes sit inside them. */
-const GRID = { top: 30, left: 64, right: 64, bottom: 46 };
-/** How far inside the plot's corner a legend box sits. */
+/** The plot's left, right and bottom margins in the chart's pixels; its top margin is sized to fit the legend rows above it. */
+const BASE_GRID = { left: 64, right: 64, bottom: 46 };
+/** How far inside the plot's left edge a legend row starts. */
 const LEGEND_INSET = 6;
-/** A legend box's padding above and below its items, the height of one item and the gap between two. */
+/** A legend row's padding above and below its items and the height of one item. */
 const LEGEND_PADDING = 4;
 const LEGEND_ROW = 12;
-const LEGEND_ITEM_GAP = 3;
-/** The gap between two legend boxes stacked in the same corner. */
-const LEGEND_STACK_GAP = 8;
+/** A legend row's horizontal padding inside its border. */
+const LEGEND_PADDING_X = 8;
+/** The width of one legend item's colour swatch. */
+const LEGEND_ITEM_SWATCH = 28;
+/** The gap between two items on the same legend row. */
+const LEGEND_ITEM_GAP = 10;
+/** The gap between the measured and shaper legend rows, when both are shown. */
+const LEGEND_ROW_GAP = 4;
+/**
+ * How far below the lowest legend row the plot starts: room for the y axis name echarts draws
+ * just above the grid (its default `nameLocation: "end"`), plus a clearing for a peak label
+ * lifted near the top.
+ */
+const LEGEND_PLOT_GAP = 36;
+/** How far below the chart's top edge the first legend row starts. */
+const TOP_INSET = 4;
 
 /** Shake&Tune's scheme for the per-axis curves: X red, Y green, Z blue, behind the sum. */
 const AXIS_COLORS = ["rgb(196, 40, 40)", "rgb(36, 132, 56)", "rgb(40, 88, 200)"];
@@ -61,7 +75,7 @@ export interface PeakLabel {
 }
 
 /** A label starts this far right of and below its peak, so the marker itself stays clear. */
-const LABEL_OFFSET = { x: 8, y: 8 };
+export const LABEL_OFFSET = { x: 8, y: 8 };
 const LABEL_HEIGHT = PRINT_FONT.small + 6;
 const LIFT_STEP = 2;
 
@@ -103,23 +117,23 @@ function highestValue(series: Obj[], maxFreq: number): number {
   return Math.max(0, ...values);
 }
 
-/** The frequency at which `data` is strongest. */
-function peakFrequency(data: number[][]): number {
-  if (data.length === 0) return 0;
-  return data.reduce((best, point) => (point[1] > best[1] ? point : best))[0];
-}
-
 /** The peak labels of `total`, placed beside their peaks and lifted clear of one another. */
-function placePeakLabels(total: Obj, maxFreq: number, axisTop: number, size: { width: number; height: number }): void {
+function placePeakLabels(
+  total: Obj,
+  maxFreq: number,
+  axisTop: number,
+  size: { width: number; height: number },
+  grid: { top: number; left: number; right: number; bottom: number },
+): void {
   const markPoint = total.markPoint as { data: Obj[] } | undefined;
   if (!markPoint) return;
-  const plotWidth = size.width - GRID.left - GRID.right;
-  const plotHeight = size.height - GRID.top - GRID.bottom;
+  const plotWidth = size.width - grid.left - grid.right;
+  const plotHeight = size.height - grid.top - grid.bottom;
   const labels = markPoint.data.map((point): PeakLabel => {
     const [freq, value] = point.coord as number[];
     return {
-      x: GRID.left + (freq / maxFreq) * plotWidth,
-      y: GRID.top + plotHeight - (value / axisTop) * plotHeight,
+      x: grid.left + (freq / maxFreq) * plotWidth,
+      y: grid.top + plotHeight - (value / axisTop) * plotHeight,
       text: plainText(String((point.label as Obj).formatter ?? "")),
     };
   });
@@ -143,24 +157,38 @@ function placePeakLabels(total: Obj, maxFreq: number, axisTop: number, size: { w
   });
 }
 
-/** How tall a legend box of `items` draws, in the chart's pixels. */
-export function legendHeight(items: number): number {
-  return 2 * LEGEND_PADDING + items * LEGEND_ROW + Math.max(0, items - 1) * LEGEND_ITEM_GAP;
+/** How tall one legend row draws, in the chart's pixels; its items run left to right, so the row's height does not grow with their count. */
+export function legendHeight(): number {
+  return 2 * LEGEND_PADDING + LEGEND_ROW;
 }
 
-/** A legend box in a corner of the plot: one item per line, each sample a line with no centre dot. */
-function legendBox(theme: ChartTheme, data: unknown[], side: "left" | "right", top: number): Obj {
+/**
+ * The pixel box a legend row of `names` draws at `top`, estimated from the swatch and item gap
+ * every item draws plus its text's estimated width. Used to check that no peak label ever reaches
+ * into the row, alongside the box the row actually renders.
+ */
+export function legendBoxExtent(names: string[], top: number): LabelBox {
+  const itemsWidth = names.reduce(
+    (sum, name) => sum + LEGEND_ITEM_SWATCH + estimateTextWidth(name, PRINT_FONT.small) + LEGEND_ITEM_GAP,
+    -LEGEND_ITEM_GAP,
+  );
+  const left = BASE_GRID.left + LEGEND_INSET;
+  return { x0: left, x1: left + 2 * LEGEND_PADDING_X + itemsWidth, y0: top, y1: top + legendHeight() };
+}
+
+/** A legend row above the plot: items run left to right, each sample a line with no centre dot. */
+function legendBox(theme: ChartTheme, data: unknown[], top: number): Obj {
   return {
     type: "plain",
-    orient: "vertical",
+    orient: "horizontal",
     z: 20,
     data,
     top,
-    [side]: GRID[side] + LEGEND_INSET,
+    left: BASE_GRID.left + LEGEND_INSET,
     backgroundColor: "rgb(255, 255, 255)",
     borderColor: theme.grid,
     borderWidth: 1,
-    padding: [LEGEND_PADDING, 8],
+    padding: [LEGEND_PADDING, LEGEND_PADDING_X],
     itemGap: LEGEND_ITEM_GAP,
     itemWidth: 28,
     itemHeight: 8,
@@ -223,7 +251,7 @@ function firstPointOnly(series: Obj[], chip: ChipAnalysis): Obj[] {
  * The frequency profile of `chart` styled for print: the app's own option with the measured curves
  * in the Shake&Tune colours, each fitted shaper in its own colour and dash pattern (the picked one
  * thicker, with its applied curve), the peak labels spread so they do not overlap, and the legends
- * as boxes inside the plot, in the corner away from the main peak.
+ * as boxes above the plot (two rows when there is a shaper legend), clear of the curves and peak labels.
  */
 export function printPsdOption(
   chart: ReportChart,
@@ -281,8 +309,32 @@ export function printPsdOption(
     delete total.markArea;
   }
   const bands = total?.markArea !== undefined;
+
+  const bandEntry = (name: string, color: string) => ({
+    name,
+    icon: "rect",
+    itemStyle: { color, borderColor: "transparent" },
+  });
+  const measuredNames = [
+    ...measured.map((s) => s.name as string),
+    ...(bands ? [bandEntry("Relax region", relaxColor(theme)), bandEntry("Warning region", warningColor(theme))] : []),
+  ];
+  const shaperNames = [...shapers, ...applied].map((s) => s.name as string);
+
+  // Both rows sit above the plot, clear of every curve and peak label: the measured legend first,
+  // the shaper legend below it when there is one. The plot starts far enough below the lowest row
+  // that even a peak label lifted to clear its neighbours never reaches it.
+  const row = legendHeight();
+  const rows = shaperNames.length > 0 ? 2 : 1;
+  const gridTop = TOP_INSET + rows * row + (rows > 1 ? LEGEND_ROW_GAP : 0) + LEGEND_PLOT_GAP;
+  const grid = { ...BASE_GRID, top: gridTop };
+  const legend = [
+    legendBox(theme, measuredNames, TOP_INSET),
+    ...(shaperNames.length > 0 ? [legendBox(theme, shaperNames, TOP_INSET + row + LEGEND_ROW_GAP)] : []),
+  ];
+
   if (total) {
-    placePeakLabels(total, maxFreq, left.max, size);
+    placePeakLabels(total, maxFreq, left.max, size, grid);
     const markLine = total.markLine as { data: Obj[] } | undefined;
     if (markLine) {
       // The recommended-shaper marker is an `xAxis` line; the report names the pick in its strip instead.
@@ -301,29 +353,6 @@ export function printPsdOption(
     lineStyle: { width: 0 },
     areaStyle: { color },
   });
-  const bandEntry = (name: string, color: string) => ({
-    name,
-    icon: "rect",
-    itemStyle: { color, borderColor: "transparent" },
-  });
-  const measuredNames = [
-    ...measured.map((s) => s.name as string),
-    ...(bands ? [bandEntry("Relax region", relaxColor(theme)), bandEntry("Warning region", warningColor(theme))] : []),
-  ];
-  const shaperNames = [...shapers, ...applied].map((s) => s.name as string);
-
-  // Both boxes go in the corner away from the main peak, stacked, unless the plot is too short.
-  const away = peakFrequency((total?.data as number[][] | undefined) ?? []) < maxFreq / 2 ? "right" : "left";
-  const firstTop = GRID.top + LEGEND_INSET;
-  const secondTop = firstTop + legendHeight(measuredNames.length) + LEGEND_STACK_GAP;
-  const stacked = secondTop + legendHeight(shaperNames.length) <= size.height - GRID.bottom;
-  const opposite = away === "right" ? "left" : "right";
-  const legend = [
-    legendBox(theme, measuredNames, away, firstTop),
-    ...(shaperNames.length > 0
-      ? [legendBox(theme, shaperNames, stacked ? away : opposite, stacked ? secondTop : firstTop)]
-      : []),
-  ];
 
   // The shapers' scale sits beside the vibration axis; without a shaper curve it would be empty.
   const printed = printAxes(option.yAxis);
@@ -335,7 +364,7 @@ export function printPsdOption(
 
   return {
     ...option,
-    grid: GRID,
+    grid,
     legend,
     xAxis: printAxes(option.xAxis),
     yAxis,
