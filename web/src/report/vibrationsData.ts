@@ -140,10 +140,7 @@ function buildMotor(
   if (motor === null) {
     return {
       motorHeading: "Motor frequency profile",
-      motorNote:
-        shownChip === null
-          ? "No motor resonance profile for all chips; pick a chip to see its profile"
-          : "The motor resonance was not found",
+      motorNote: shownChip === null ? "No motor profile for all chips combined" : "The motor resonance was not found",
     };
   }
   const damping = motor.zeta === null ? "" : `, ζ ${motor.zeta.toFixed(3)}`;

@@ -424,7 +424,8 @@ describe("layoutVibrationsReport", () => {
   });
 
   it("draws the motor note in the muted colour instead of a chart when set", () => {
-    const motorNote = "No motor resonance profile for all chips; pick a chip to see its profile";
+    // Long enough to wrap across the motor cell, so the test also exercises that layout.
+    const motorNote = "No motor profile for all chips combined; the result is shown for one chip only";
     const data = dataOf({ motorNote, result: vibrationsResult({ motor: null }) });
     const slots = vibrationsSlots(data, measure);
     const charts: VibrationsCharts = {

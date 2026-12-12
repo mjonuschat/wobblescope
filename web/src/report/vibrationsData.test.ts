@@ -206,7 +206,7 @@ describe("buildVibrationsReport symmetry and motor", () => {
       inputOf({ result: vibrationsResult({ motor: null }), chips: ["a", "b"], shownChip: null }),
     );
     expect(report.motorHeading).toBe("Motor frequency profile");
-    expect(report.motorNote).toBe("No motor resonance profile for all chips; pick a chip to see its profile");
+    expect(report.motorNote).toBe("No motor profile for all chips combined");
   });
 
   it("says the resonance was not found for a chip without a motor profile", () => {
