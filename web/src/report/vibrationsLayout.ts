@@ -1,6 +1,6 @@
 import type { ChartTheme } from "@mjonuschat/ui-kit/chartTheme";
 
-import { footerMarkup, nestChart, PAGE } from "./layout";
+import { footerMarkup, FOOTER_LINE, nestChart, PAGE, PAGE_BACKGROUND, STRIP_FILL, STRIP_RADIUS } from "./layout";
 import type { VibrationsChart } from "./printVibrations";
 import { motorsPart, settingsPart } from "./reportHeader";
 import {
@@ -31,7 +31,6 @@ const TITLE_LINE = 25;
 const SECONDARY_LINE = 15;
 const RANGE_LINE = 18;
 const HEADING_LINE = 17;
-const FOOTER_LINE = 13;
 
 const BLOCK_GAP = 7;
 const COLUMN_GAP = 14;
@@ -43,8 +42,6 @@ const MOTORS_GAP = 20;
 const MIN_LEFT_SHARE = 0.55;
 
 const STRIP_PADDING = { x: 10, y: 5 };
-const STRIP_RADIUS = 3;
-const STRIP_FILL = "rgb(246, 247, 249)";
 const STRIP_GAP = 20;
 /** The speed entry gets 1 part of the strip width, the angle entry 1.6 parts. */
 const ANGLE_SHARE = 1.6;
@@ -52,8 +49,6 @@ const ANGLE_SHARE = 1.6;
 const BADGE_DIAMETER = 15;
 const BADGE_TEXT_GAP = 6;
 const GROUP_GAP = 14;
-
-const PAGE_BACKGROUND = "rgb(255, 255, 255)";
 
 /** The six headings in reading order, each drawn over its cell. */
 function headingsOf(data: VibrationsReportData): { chart: VibrationsChart; text: string }[] {

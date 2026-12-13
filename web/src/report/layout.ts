@@ -30,17 +30,20 @@ const FOOTER: TextStyle = { family: "sans", size: 10, weight: "normal" };
 const SECONDARY_LINE = 15;
 const PICK_LINE = 21;
 const HEADING_LINE = 17;
-const FOOTER_LINE = 13;
+export const FOOTER_LINE = 13;
 
-const BLOCK_GAP = 7;
+export const BLOCK_GAP = 7;
 const COLUMN_GAP = 20;
 const CHART_GAP = 2;
 const TABLE_GAP = 5;
+/** A table's data row, shared by the belts offsets table and the axes map table. */
+export const TABLE_ROW_LINE = 16;
 
-const STRIP_PADDING = { x: 10, y: 5 };
-const STRIP_RADIUS = 3;
-const STRIP_FILL = "rgb(246, 247, 249)";
-const PAGE_BACKGROUND = "rgb(255, 255, 255)";
+export const STRIP_PADDING = { x: 10, y: 5 };
+export const STRIP_RADIUS = 3;
+export const STRIP_FILL = "rgb(246, 247, 249)";
+export const PAGE_BACKGROUND = "rgb(255, 255, 255)";
+export const TABLE_CELL_PADDING = 5;
 
 /** The share of a column's chart height the frequency profile gets; the spectrogram gets the rest. */
 const PSD_SHARE = 0.6;

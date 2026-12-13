@@ -1,7 +1,16 @@
 import type { ChartTheme } from "@mjonuschat/ui-kit/chartTheme";
 
 import type { ReportAxis, ShaperRow } from "./reportData";
-import { baselineOf, coord, type Measure, textElement, textLines, type TextStyle, wrapText } from "./svgText";
+import {
+  baselineOf,
+  coord,
+  HEAD_RULE_ALPHA,
+  type Measure,
+  textElement,
+  textLines,
+  type TextStyle,
+  wrapText,
+} from "./svgText";
 
 const CELL: TextStyle = { family: "sans", size: 12, weight: "normal" };
 const PICKED_CELL: TextStyle = { family: "sans", size: 12, weight: "bold" };
@@ -14,8 +23,7 @@ const MARK_WIDTH = 14;
 
 const HEADS = ["Shaper", "Frequency", "Vibrations", "Smoothing", "Max accel"] as const;
 
-/** The rule under the head row and the ones between rows, as a share of the text colour on white. */
-const HEAD_RULE_ALPHA = 0.35;
+/** The rule between rows, as a share of the text colour on white. */
 const ROW_RULE_ALPHA = 0.12;
 
 export interface ShaperTable {
@@ -27,7 +35,8 @@ function cellsOf(row: ShaperRow): string[] {
   return [row.name, row.freq, row.vibrations, row.smoothing, row.maxAccel];
 }
 
-function rule(x: number, y: number, width: number, stroke: string): string {
+/** A hairline from (x, y) across `width`. */
+export function rule(x: number, y: number, width: number, stroke: string): string {
   return (
     `<line x1="${coord(x)}" y1="${coord(y)}" x2="${coord(x + width)}" y2="${coord(y)}"` +
     ` stroke="${stroke}" stroke-width="0.6"/>`

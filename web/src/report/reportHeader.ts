@@ -1,7 +1,16 @@
 import type { ChartTheme } from "@mjonuschat/ui-kit/chartTheme";
 
 import { PAIRS_PER_ROW, type MotorTable, type ReportData, type ReportField } from "./reportData";
-import { baselineOf, coord, type Measure, textElement, textLines, type TextStyle, wrapText } from "./svgText";
+import {
+  baselineOf,
+  coord,
+  HEAD_RULE_ALPHA,
+  type Measure,
+  textElement,
+  textLines,
+  type TextStyle,
+  wrapText,
+} from "./svgText";
 
 const TITLE: TextStyle = { family: "sans", size: 20, weight: "bold" };
 /** The subtitle, the explored note and the settings grid, all secondary type. */
@@ -22,9 +31,6 @@ const MOTORS_GAP = 20;
 /** However wide the motors table measures, the title and the settings keep this share of the width. */
 const MIN_LEFT_SHARE = 0.55;
 
-/** The rule under the motors head row, as a share of the text colour on white. */
-const HEAD_RULE_ALPHA = 0.35;
-
 const EXPLORED_NOTE = "explored, not saved";
 const AUTOTUNE_NOTE = "TMC Autotune not detected";
 
@@ -38,11 +44,17 @@ interface Part {
   markup: (x: number, top: number, theme: ChartTheme) => string;
 }
 
+/** The fields `titlePart` reads. */
+export type TitleData = Pick<ReportData, "title" | "subtitle" | "explored">;
+
+/** The fields `headerLayout` reads. */
+export type HeaderData = Pick<ReportData, "title" | "subtitle" | "explored" | "settings" | "motors">;
+
 /**
  * The title, with the subtitle always on its own line below it. The explored note sits next to the
  * title when that still fits the width, or else becomes a line of its own above the subtitle.
  */
-export function titlePart(data: ReportData, width: number, measure: Measure): Part {
+export function titlePart(data: TitleData, width: number, measure: Measure): Part {
   const title = wrapText(data.title, width, TITLE, measure);
   const titleWidth = measure(title[title.length - 1], TITLE);
   const exploredWidth = NOTE_GAP + measure(EXPLORED_NOTE, SECONDARY);
@@ -180,7 +192,7 @@ export function motorsPart(motors: MotorTable | null, maxWidth: number, measure:
  * The page's header `width` wide: the title with the subtitle and the settings grid on the left,
  * the recorded motors on the right.
  */
-export function headerLayout(data: ReportData, width: number, measure: Measure): ReportHeader {
+export function headerLayout(data: HeaderData, width: number, measure: Measure): ReportHeader {
   const minLeft = width * MIN_LEFT_SHARE;
   const motors = motorsPart(data.motors, width - minLeft - MOTORS_GAP, measure);
   const leftWidth = motors.width === 0 ? width : width - motors.width - MOTORS_GAP;

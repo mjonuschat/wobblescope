@@ -17,6 +17,9 @@ export const FAMILY_STACKS: Record<TextStyle["family"], string> = {
   mono: 'Courier, "Courier New", monospace',
 };
 
+/** The rule under a table head, as a share of the text colour on white. */
+export const HEAD_RULE_ALPHA = 0.35;
+
 const ESCAPES: Record<string, string> = {
   "&": "&amp;",
   "<": "&lt;",
