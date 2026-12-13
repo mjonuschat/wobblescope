@@ -1,5 +1,7 @@
 import type { EChartsCoreOption } from "echarts/core";
 
+import type { ChartTheme } from "@mjonuschat/ui-kit/chartTheme";
+
 import { FAMILY_STACKS } from "./svgText";
 
 /**
@@ -87,6 +89,27 @@ export function legendRowHeight(fontSize: number): number {
 /** `value` as a plain array: itself if already one, a single-item array if set, else empty. */
 export const asArray = (value: unknown): Record<string, unknown>[] =>
   Array.isArray(value) ? (value as Record<string, unknown>[]) : value ? [value as Record<string, unknown>] : [];
+
+/** The app's option without its interactive parts, in the report's 10 pt type. */
+export function printBase(option: EChartsCoreOption): Record<string, unknown> {
+  const stripped = stripInteraction(option);
+  const textStyle = stripped.textStyle as Record<string, unknown> | undefined;
+  return { ...stripped, textStyle: { ...textStyle, fontSize: PRINT_FONT.small } };
+}
+
+/** Every legend as a plain list in the report's type, leaving placement to `extra`. */
+export function plainLegends(
+  option: Record<string, unknown>,
+  theme: ChartTheme,
+  extra: Record<string, unknown> = {},
+): Record<string, unknown>[] {
+  return asArray(option.legend).map((legend) => ({
+    ...legend,
+    ...extra,
+    type: "plain",
+    textStyle: { color: theme.text, fontSize: PRINT_FONT.small },
+  }));
+}
 
 /** `rich` with every style set to the report's small type size. */
 export function smallRich(rich: Record<string, unknown>): Record<string, unknown> {

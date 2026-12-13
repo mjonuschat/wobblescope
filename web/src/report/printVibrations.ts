@@ -17,10 +17,11 @@ import {
   PRINT_FONT,
   estimateTextWidth,
   labelBoxesOverlap,
+  plainLegends,
   printAxes,
+  printBase,
   smallRich,
   staggerLifts,
-  stripInteraction,
   legendRowHeight,
 } from "./printChart";
 import type { LabelBox } from "./printChart";
@@ -63,23 +64,6 @@ const MARK_AREA_DISTANCE = 5;
 const ZONE_BADGE_HEIGHT = SMALL + 4;
 /** The gap a nudged zone badge keeps below the peak badge it overlapped. */
 const ZONE_BADGE_GAP = 4;
-
-/** The app's option without its interactive parts, in the report's 10 pt type. */
-function printBase(option: EChartsCoreOption): Obj {
-  const stripped = stripInteraction(option);
-  const textStyle = stripped.textStyle as Record<string, unknown> | undefined;
-  return { ...stripped, textStyle: { ...textStyle, fontSize: SMALL } };
-}
-
-/** Every legend as a plain list in the report's type, leaving placement to `extra`. */
-function plainLegends(option: Obj, theme: ChartTheme, extra: Obj = {}): Obj[] {
-  return asArray(option.legend).map((legend) => ({
-    ...legend,
-    ...extra,
-    type: "plain",
-    textStyle: { color: theme.text, fontSize: SMALL },
-  }));
-}
 
 /**
  * How wide a peak badge reading `peakNumber` over `speed` draws: the wider of its two lines at

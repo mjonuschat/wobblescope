@@ -12,12 +12,12 @@ import type { ChartTheme } from "@mjonuschat/ui-kit/chartTheme";
 
 import type { AxesMapReportData } from "./axesMapData";
 import {
-  asArray,
   estimateTextWidth,
+  plainLegends,
   PRINT_FONT,
   printAxes,
+  printBase,
   staggerLifts,
-  stripInteraction,
   type LabelBox,
 } from "./printChart";
 import { coord, escapeXml, FAMILY_STACKS, SVG_NS } from "./svgText";
@@ -42,22 +42,6 @@ const NOTE_FONT = 11;
 /** A rich-text line's drawn height: its font size plus a small line-height allowance. */
 const LETTER_LINE = LETTER_FONT + 4;
 const NOTE_LINE = NOTE_FONT + 4;
-
-/** The app's option without its interactive parts, in the report's 10 pt type. */
-function printBase(option: EChartsCoreOption): Obj {
-  const stripped = stripInteraction(option);
-  const textStyle = stripped.textStyle as Record<string, unknown> | undefined;
-  return { ...stripped, textStyle: { ...textStyle, fontSize: SMALL } };
-}
-
-/** Every legend as a plain list in the report's type. */
-function plainLegends(option: Obj, theme: ChartTheme): Obj[] {
-  return asArray(option.legend).map((legend) => ({
-    ...legend,
-    type: "plain",
-    textStyle: { color: theme.text, fontSize: SMALL },
-  }));
-}
 
 /** One zone's peak, placed on the joined time axis in chart pixels. */
 interface PeakEntry {
@@ -135,42 +119,25 @@ function watermarkBox(
  * letter and note, on a y axis fixed to the data's own range (the app's runtime-computed bounds,
  * done once here instead of left as functions for ECharts to re-evaluate).
  */
-export function printMovementOption(
-  data: AxesMapReportData,
-  theme: ChartTheme,
-  size: { width: number; height: number },
-): EChartsCoreOption {
-  const option = printBase(movementOption(data.result, theme));
-  const zones = movementZones(data.result);
-  const grid = { ...MOVEMENT_GRID };
-  const plotWidth = size.width - grid.left - grid.right;
-  const plotHeight = size.height - grid.top - grid.bottom;
-  const total = zones.length > 0 ? zones[zones.length - 1].end : 0;
-  const xOf = (t: number) => (total > 0 ? grid.left + (t / total) * plotWidth : grid.left + plotWidth / 2);
-
+/**
+ * The movement chart's y range: the velocity curves' extent, padded on both sides the way the
+ * live chart pads it (`padding`).
+ */
+function movementYRange(data: AxesMapReportData): { min: number; max: number } {
   const velocities = data.result.curves.flatMap((curve) => curve.velocity.flat());
   const extentMin = velocities.length > 0 ? Math.min(...velocities) : 0;
   const extentMax = velocities.length > 0 ? Math.max(...velocities) : 0;
   const pad = padding({ min: extentMin, max: extentMax });
-  const yMin = extentMin - pad;
-  const yMax = extentMax + pad;
-  const yOf = (value: number) =>
-    yMax > yMin ? grid.top + (1 - (value - yMin) / (yMax - yMin)) * plotHeight : grid.top + plotHeight / 2;
+  return { min: extentMin - pad, max: extentMax + pad };
+}
 
-  const entries = peakEntries(zones, xOf, yOf);
-  const watermarks = zones.map((zone) => watermarkBox(zone, xOf, grid, plotHeight));
-  const order = entries
-    .map((_, index) => index)
-    .sort((a, b) => Math.abs(entries[b].value) - Math.abs(entries[a].value));
-  const lifts = staggerLifts(
-    entries.length,
-    (index, lift) => peakBox(entries[index], lift),
-    order,
-    LIFT_STEP,
-    watermarks,
-  );
-
-  const series = (option.series as Obj[]).map((shown, seriesIndex) => {
+/**
+ * `series`' markPoint labels in the report's type size; a lifted peak (per `entries`/`lifts`,
+ * matched back to its point by series and point index) is also offset away from its marker, up
+ * for a trough's label and down for a crest's.
+ */
+function liftedMarkPointLabels(series: Obj[], entries: PeakEntry[], lifts: number[]): Obj[] {
+  return series.map((shown, seriesIndex) => {
     const markPoint = shown.markPoint as { data: Obj[] } | undefined;
     if (!markPoint) return shown;
     return {
@@ -188,6 +155,39 @@ export function printMovementOption(
       },
     };
   });
+}
+
+export function printMovementOption(
+  data: AxesMapReportData,
+  theme: ChartTheme,
+  size: { width: number; height: number },
+): EChartsCoreOption {
+  const option = printBase(movementOption(data.result, theme));
+  const zones = movementZones(data.result);
+  const grid = { ...MOVEMENT_GRID };
+  const plotWidth = size.width - grid.left - grid.right;
+  const plotHeight = size.height - grid.top - grid.bottom;
+  const total = zones.length > 0 ? zones[zones.length - 1].end : 0;
+  const xOf = (t: number) => (total > 0 ? grid.left + (t / total) * plotWidth : grid.left + plotWidth / 2);
+
+  const { min: yMin, max: yMax } = movementYRange(data);
+  const yOf = (value: number) =>
+    yMax > yMin ? grid.top + (1 - (value - yMin) / (yMax - yMin)) * plotHeight : grid.top + plotHeight / 2;
+
+  const entries = peakEntries(zones, xOf, yOf);
+  const watermarks = zones.map((zone) => watermarkBox(zone, xOf, grid, plotHeight));
+  const order = entries
+    .map((_, index) => index)
+    .sort((a, b) => Math.abs(entries[b].value) - Math.abs(entries[a].value));
+  const lifts = staggerLifts(
+    entries.length,
+    (index, lift) => peakBox(entries[index], lift),
+    order,
+    LIFT_STEP,
+    watermarks,
+  );
+
+  const series = liftedMarkPointLabels(option.series as Obj[], entries, lifts);
 
   return {
     ...option,

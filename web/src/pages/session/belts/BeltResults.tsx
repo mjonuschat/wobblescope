@@ -71,7 +71,8 @@ export function BeltResults({ id, meta, header }: { id: string; meta: SessionMet
     enabled: chip !== undefined,
   });
 
-  const result = query.data ? query.data.result : null;
+  const analysis = query.data ?? null;
+  const result = analysis ? analysis.result : null;
   // Absent once the comparison has resolved with no result (a belt missing, excluded or failed);
   // shown disabled while it is still pending.
   const showExport = query.isPending || result !== null;
@@ -82,7 +83,7 @@ export function BeltResults({ id, meta, header }: { id: string; meta: SessionMet
           <ChipTabs chips={chips} chip={chip} onChange={setSelected} />
           {showExport && (
             <div className="ml-auto flex items-center gap-2">
-              <ExportBeltsReportButton input={query.data && result ? { meta, analysis: query.data } : null} />
+              <ExportBeltsReportButton input={analysis && result ? { meta, analysis } : null} />
             </div>
           )}
         </div>

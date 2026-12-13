@@ -6,15 +6,15 @@ import type { ChartTheme } from "@mjonuschat/ui-kit/chartTheme";
 
 import type { BeltsReportData } from "./beltsData";
 import {
-  asArray,
   PRINT_FONT,
   estimateTextWidth,
   legendRowHeight,
+  plainLegends,
   plainText,
   printAxes,
+  printBase,
   smallRich,
   staggerLifts,
-  stripInteraction,
 } from "./printChart";
 import type { LabelBox } from "./printChart";
 
@@ -29,22 +29,6 @@ const LABEL_DISTANCE = 5;
 const LIFT_STEP = 2;
 /** The gap the belt profile's tallest badge keeps below the legend row. */
 const BADGE_GAP = 4;
-
-/** The app's option without its interactive parts, in the report's 10 pt type. */
-function printBase(option: EChartsCoreOption): Obj {
-  const stripped = stripInteraction(option);
-  const textStyle = stripped.textStyle as Record<string, unknown> | undefined;
-  return { ...stripped, textStyle: { ...textStyle, fontSize: SMALL } };
-}
-
-/** Every legend as a plain list in the report's type. */
-function plainLegends(option: Obj, theme: ChartTheme): Obj[] {
-  return asArray(option.legend).map((legend) => ({
-    ...legend,
-    type: "plain",
-    textStyle: { color: theme.text, fontSize: SMALL },
-  }));
-}
 
 /** One peak badge read from a series' own markPoint entry, before any lift is applied. */
 interface Badge {
@@ -166,7 +150,35 @@ function profileChart(data: BeltsReportData, theme: ChartTheme, size: { width: n
   const top = Math.max(badgeTop, curveTop);
   const legendBottom = legendRowHeight(SMALL);
 
-  // The loop settles once the headroom stops growing the lifts.
+  const { bounds, lifts } = stretchYAxisForBadges(badges, min, top, plotHeight, legendBottom);
+
+  const printedYAxis = printAxes(option.yAxis, SMALL) as Obj;
+  const finalYAxis =
+    bounds.max > bounds.min ? { ...printedYAxis, ...bounds, max: Math.max(bounds.max, curveTop) } : printedYAxis;
+
+  return {
+    ...option,
+    legend: plainLegends(option, theme),
+    grid: { ...PROFILE_GRID },
+    xAxis: printAxes(option.xAxis, SMALL),
+    yAxis: finalYAxis,
+    series: withLiftedBadges(series, lifts),
+  };
+}
+
+/**
+ * Stretches the profile's y axis, by repeated fixed-point search, until the badge lifts it
+ * implies (after staggering close peaks apart) clear the legend row below `legendBottom` by
+ * `BADGE_GAP`; settles once the headroom stops growing the lifts. With no badges, or no room to
+ * stretch into, the axis and y mapping are left at `min`..`top` and nothing is lifted.
+ */
+function stretchYAxisForBadges(
+  badges: Badge[],
+  min: number,
+  top: number,
+  plotHeight: number,
+  legendBottom: number,
+): { bounds: { min: number; max: number }; yOf: (value: number) => number; lifts: number[] } {
   let bounds = { min, max: top > min ? top : min + 1 };
   let yOf = (_value: number) => PROFILE_GRID.top + plotHeight;
   let lifts = badges.map(() => 0);
@@ -188,19 +200,7 @@ function profileChart(data: BeltsReportData, theme: ChartTheme, size: { width: n
       extra = highest;
     }
   }
-
-  const printedYAxis = printAxes(option.yAxis, SMALL) as Obj;
-  const finalYAxis =
-    bounds.max > bounds.min ? { ...printedYAxis, ...bounds, max: Math.max(bounds.max, curveTop) } : printedYAxis;
-
-  return {
-    ...option,
-    legend: plainLegends(option, theme),
-    grid: { ...PROFILE_GRID },
-    xAxis: printAxes(option.xAxis, SMALL),
-    yAxis: finalYAxis,
-    series: withLiftedBadges(series, lifts),
-  };
+  return { bounds, yOf, lifts };
 }
 
 /**

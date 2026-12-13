@@ -129,19 +129,31 @@ interface Table {
   markup: (x: number, top: number, theme: ChartTheme) => string;
 }
 
-/**
- * The offsets table turned on its side: the paired peaks' letters as column heads, "Frequency
- * delta" and "Amplitude delta" as row labels. Scaled down to fit `maxWidth` when it measures
- * wider, like the header's motors table, and every cell wrapped to its scaled column width so a
- * crowded band of peaks grows taller rather than spilling its columns into one another.
- */
-function offsetsTable(offsets: BeltOffsetColumn[], maxWidth: number, measure: Measure): Table {
-  const corner = "Peaks";
-  const freqLabel = "Frequency delta";
-  const ampLabel = "Amplitude delta";
+const OFFSETS_CORNER = "Peaks";
+const OFFSETS_FREQ_LABEL = "Frequency delta";
+const OFFSETS_AMP_LABEL = "Amplitude delta";
 
+/** The offsets table's column widths, once its natural (unwrapped) widths are scaled to fit `maxWidth`. */
+interface OffsetColumnWidths {
+  /** Each letter column's full width, label column included at index -1 via `rowLabelWidth`. */
+  rowLabelWidth: number;
+  letterWidths: number[];
+  /** The table's total width: the scaled row label column plus every scaled letter column. */
+  width: number;
+  /** Each column's width with its padding taken out, for wrapping the text that goes inside it. */
+  rowLabelTextWidth: number;
+  letterTextWidths: number[];
+}
+
+/**
+ * The offsets table's natural column widths, from its row labels and every letter column's
+ * widest cell, scaled down to fit `maxWidth` when they measure wider (like the header's motors
+ * table); never scaled up.
+ */
+function offsetColumnWidths(offsets: BeltOffsetColumn[], maxWidth: number, measure: Measure): OffsetColumnWidths {
   const rowLabelNatural =
-    Math.max(measure(corner, HEAD), measure(freqLabel, CELL), measure(ampLabel, CELL)) + 2 * TABLE_CELL_PADDING;
+    Math.max(measure(OFFSETS_CORNER, HEAD), measure(OFFSETS_FREQ_LABEL, CELL), measure(OFFSETS_AMP_LABEL, CELL)) +
+    2 * TABLE_CELL_PADDING;
   const letterNatural = offsets.map(
     (offset) =>
       Math.max(
@@ -155,13 +167,35 @@ function offsetsTable(offsets: BeltOffsetColumn[], maxWidth: number, measure: Me
   const scale = measured > maxWidth ? maxWidth / measured : 1;
   const rowLabelWidth = rowLabelNatural * scale;
   const letterWidths = letterNatural.map((w) => w * scale);
-  const width = measured * scale;
-  const rowLabelTextWidth = Math.max(rowLabelWidth - 2 * TABLE_CELL_PADDING, 1);
-  const letterTextWidths = letterWidths.map((w) => Math.max(w - 2 * TABLE_CELL_PADDING, 1));
 
-  const cornerLines = wrapText(corner, rowLabelTextWidth, HEAD, measure);
-  const freqLabelLines = wrapText(freqLabel, rowLabelTextWidth, CELL, measure);
-  const ampLabelLines = wrapText(ampLabel, rowLabelTextWidth, CELL, measure);
+  return {
+    rowLabelWidth,
+    letterWidths,
+    width: measured * scale,
+    rowLabelTextWidth: Math.max(rowLabelWidth - 2 * TABLE_CELL_PADDING, 1),
+    letterTextWidths: letterWidths.map((w) => Math.max(w - 2 * TABLE_CELL_PADDING, 1)),
+  };
+}
+
+/** Every offsets table cell wrapped to its column's text width, with each row's resulting height. */
+interface OffsetCells {
+  cornerLines: string[];
+  freqLabelLines: string[];
+  ampLabelLines: string[];
+  letterLines: string[][];
+  freqValueLines: string[][];
+  ampValueLines: string[][];
+  headRowHeight: number;
+  freqRowHeight: number;
+  ampRowHeight: number;
+}
+
+/** Wraps every offsets table cell to the widths `columns` scaled, and measures each row's height from the tallest cell it wrapped to. */
+function wrapOffsetCells(offsets: BeltOffsetColumn[], columns: OffsetColumnWidths, measure: Measure): OffsetCells {
+  const { rowLabelTextWidth, letterTextWidths } = columns;
+  const cornerLines = wrapText(OFFSETS_CORNER, rowLabelTextWidth, HEAD, measure);
+  const freqLabelLines = wrapText(OFFSETS_FREQ_LABEL, rowLabelTextWidth, CELL, measure);
+  const ampLabelLines = wrapText(OFFSETS_AMP_LABEL, rowLabelTextWidth, CELL, measure);
   const letterLines = offsets.map((offset, index) => wrapText(offset.letter, letterTextWidths[index], HEAD, measure));
   const freqValueLines = offsets.map((offset, index) =>
     wrapText(offset.frequencyDelta, letterTextWidths[index], CELL, measure),
@@ -171,12 +205,31 @@ function offsetsTable(offsets: BeltOffsetColumn[], maxWidth: number, measure: Me
   );
 
   const lineCount = (cells: string[][]) => Math.max(1, ...cells.map((lines) => lines.length));
-  const headRowLines = Math.max(cornerLines.length, lineCount(letterLines));
-  const freqRowLines = Math.max(freqLabelLines.length, lineCount(freqValueLines));
-  const ampRowLines = Math.max(ampLabelLines.length, lineCount(ampValueLines));
-  const headRowHeight = headRowLines * TABLE_ROW_LINE;
-  const freqRowHeight = freqRowLines * TABLE_ROW_LINE;
-  const ampRowHeight = ampRowLines * TABLE_ROW_LINE;
+  return {
+    cornerLines,
+    freqLabelLines,
+    ampLabelLines,
+    letterLines,
+    freqValueLines,
+    ampValueLines,
+    headRowHeight: Math.max(cornerLines.length, lineCount(letterLines)) * TABLE_ROW_LINE,
+    freqRowHeight: Math.max(freqLabelLines.length, lineCount(freqValueLines)) * TABLE_ROW_LINE,
+    ampRowHeight: Math.max(ampLabelLines.length, lineCount(ampValueLines)) * TABLE_ROW_LINE,
+  };
+}
+
+/**
+ * The offsets table turned on its side: the paired peaks' letters as column heads, "Frequency
+ * delta" and "Amplitude delta" as row labels. Scaled down to fit `maxWidth` when it measures
+ * wider, like the header's motors table, and every cell wrapped to its scaled column width so a
+ * crowded band of peaks grows taller rather than spilling its columns into one another.
+ */
+function offsetsTable(offsets: BeltOffsetColumn[], maxWidth: number, measure: Measure): Table {
+  const columns = offsetColumnWidths(offsets, maxWidth, measure);
+  const { width, rowLabelWidth, letterWidths } = columns;
+  const cells = wrapOffsetCells(offsets, columns, measure);
+  const { cornerLines, freqLabelLines, ampLabelLines, letterLines, freqValueLines, ampValueLines } = cells;
+  const { headRowHeight, freqRowHeight, ampRowHeight } = cells;
 
   const row = (
     x: number,
