@@ -10,16 +10,10 @@ import { cn } from "@mjonuschat/ui-kit/lib/utils";
 import { chipAxisColors } from "@/pages/stream/colors";
 import { DEFAULT_CHART_THEME, type ChartTheme, useChartTheme } from "@mjonuschat/ui-kit/chartTheme";
 import type { AxesMapResult } from "@/lib/generated/AxesMapResult";
-import type { AxisMatch } from "@/lib/generated/AxisMatch";
 import type { ChipAxis } from "@/lib/generated/ChipAxis";
 
 const MACHINE_AXES = ["X", "Y", "Z"] as const;
 const CHIP_AXIS_INDEX: Record<ChipAxis, number> = { X: 0, Y: 1, Z: 2 };
-
-/** A chip axis as the map writes it, with its sign: `-z`. */
-export function chipAxisText(match: AxisMatch): string {
-  return match.chip_axis === null ? "" : `${match.negative ? "-" : ""}${match.chip_axis.toLowerCase()}`;
-}
 
 export interface MovementZone {
   axis: (typeof MACHINE_AXES)[number];
@@ -330,7 +324,7 @@ function MovementChart({ result, height }: { result: AxesMapResult; height?: num
 }
 
 /** The padding at each end of the velocity axis: 15 % of the data range, or 1 mm/s for a flat recording. */
-function padding({ min, max }: { min: number; max: number }): number {
+export function padding({ min, max }: { min: number; max: number }): number {
   return max > min ? (max - min) * 0.15 : 1;
 }
 

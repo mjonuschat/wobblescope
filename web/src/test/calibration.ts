@@ -120,6 +120,7 @@ export function calibrationMeta(id = "cal1"): SessionMeta {
     mode: null,
     settings: null,
     printer: null,
+    motors: [],
     outcome: "Complete",
     axes_map_run: { speed: 80, accel: 3000, z_height: 30, travel_speed: 150, max_z_velocity: 100, max_z_accel: 3000 },
     vibrations_run: null,

@@ -111,7 +111,7 @@ describe("a running test", () => {
     await mount({ test: running, last: null });
     send({ test: null, last: { ...done, outcome: "failed", reason: "emergency stop" } });
     fireEvent.click(await screen.findByRole("button", { name: "Next" }));
-    expect(await screen.findByText("The test failed.")).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Test failed" })).toBeTruthy();
     expect(screen.getAllByText(/FIRMWARE_RESTART/).length).toBeGreaterThan(0);
   });
 
@@ -326,12 +326,12 @@ describe("a running test", () => {
 });
 
 describe("a finished test", () => {
-  it("does not announce a completed test with a heading, but does announce an incomplete one", async () => {
+  it("shows the heading for a completed test too, and updates it for an incomplete one", async () => {
     await mount({ test: null, last: done });
     await screen.findByText("session results for test-1");
-    expect(screen.queryByRole("heading", { name: "The test finished." })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Test complete" })).toBeTruthy();
     send({ test: null, last: { ...done, outcome: "incomplete", reason: "x" } });
-    expect(await screen.findByRole("heading", { name: "The test finished with missing data." })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Test finished with missing data" })).toBeTruthy();
   });
 
   it("shows the session's results under a complete or incomplete test", async () => {
@@ -339,15 +339,15 @@ describe("a finished test", () => {
     expect(await screen.findByText("session results for test-1")).toBeTruthy();
   });
 
-  it("puts the session's summary rows inside the Result card", async () => {
+  it("puts the session's summary rows in the Result panel below the heading", async () => {
     await mount({ test: null, last: done });
-    const card = await screen.findByRole("region", { name: "Test result" });
-    expect(within(card).getByText("summary rows")).toBeTruthy();
+    const panel = await screen.findByRole("region", { name: "Result" });
+    expect(within(panel).getByText("summary rows")).toBeTruthy();
   });
 
   it("shows no session results under a failed test", async () => {
     await mount({ test: null, last: { ...done, outcome: "failed", reason: "x" } });
-    await screen.findByText("The test failed.");
+    await screen.findByRole("heading", { name: "Test failed" });
     expect(screen.queryByText(/session results for/)).toBeNull();
   });
 

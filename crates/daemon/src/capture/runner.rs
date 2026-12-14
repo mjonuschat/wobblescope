@@ -30,6 +30,7 @@ use super::recorder::{Level, Missing, Recorder, Taken};
 use super::request::{Segment, TestPlan, diagonal_refusal};
 use super::slot::{SlotPermit, TestSlot};
 use super::vibrations::slowest_step_seconds;
+use crate::api::read_motor_settings;
 use crate::hold::settings::{Saved, calibration_setup};
 use crate::moonraker::Moonraker;
 use crate::moonraker::rpc::{Rpc, RpcError};
@@ -466,11 +467,20 @@ impl Run {
         Ok(())
     }
 
-    /// The journal the session starts with, which names the printer and its MCUs.
+    /// The journal the session starts with, which names the printer and its MCUs and records
+    /// the steppers' settings.
     async fn initial_meta(&self, control: &Rpc, facts: &[ChipFacts]) -> SessionMeta {
         let mut mcus: Vec<String> = facts.iter().filter_map(|f| f.mcu.clone()).collect();
-        let printer = printer_info(control, &mut mcus, self.r.timings.positioning.query).await;
-        initial(&self.plan, &self.id, &self.created_at, facts, printer)
+        let timeout = self.r.timings.positioning.query;
+        let printer = printer_info(control, &mut mcus, timeout).await;
+        let mut meta = initial(&self.plan, &self.id, &self.created_at, facts, printer);
+        // The motor settings are optional metadata, so a failed read records none rather than
+        // failing the test.
+        meta.motors = read_motor_settings(control, timeout)
+            .await
+            .map(|(motors, _kinematics)| motors)
+            .unwrap_or_default();
+        meta
     }
 
     fn spawn_recorders(&mut self, chips: Vec<OpenChip>, levels_tx: &mpsc::UnboundedSender<Level>) {

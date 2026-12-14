@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createAnalysisClient, type WorkerLike } from "@/analysis/client";
@@ -16,6 +16,8 @@ import { stubApiWithStatus } from "@/test/status";
 import { summary } from "@/test/summaries";
 
 const fake = vi.hoisted(() => ({ analyze: vi.fn(), analyzeAxesMap: vi.fn(), forget: vi.fn() }));
+const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), dismiss: vi.fn() }));
+const exportAxesMapReportMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@/analysis/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/analysis/client")>()),
@@ -24,6 +26,8 @@ vi.mock("@/analysis/client", async (importOriginal) => ({
 vi.mock("@/components/charts/EChart", () => ({
   EChart: ({ label }: { label: string }) => <div role="img" aria-label={label} />,
 }));
+vi.mock("sonner", () => ({ toast, Toaster: () => null }));
+vi.mock("@/report/exportReport", () => ({ exportAxesMapReport: exportAxesMapReportMock }));
 
 const NO_Z_LIMITS =
   "Z could not be checked because Klipper's Z speed and acceleration limits (max_z_velocity, max_z_accel) were not available.";
@@ -180,6 +184,9 @@ function clipboard(value: unknown) {
 
 beforeEach(() => {
   fake.analyzeAxesMap.mockReset();
+  toast.error.mockReset();
+  exportAxesMapReportMock.mockReset();
+  exportAxesMapReportMock.mockResolvedValue(undefined);
 });
 afterEach(() => clipboard(undefined));
 
@@ -426,7 +433,8 @@ describe("the axes-map result page", () => {
 
   it("the_result_card_holds_the_chip_tabs_and_the_detected_map", async () => {
     show(sessionMeta([chipMeta("a"), chipMeta("b")]), [analysed("a"), analysed("b")]);
-    const card = await screen.findByRole("region", { name: "Result" });
+    await screen.findAllByRole("tab");
+    const card = screen.getByRole("region", { name: "Result" });
     expect(card.querySelectorAll('[role="tab"]')).toHaveLength(2);
     expect(card.textContent).toContain("Detected map");
     expect(card.textContent).toContain("x, -z, y");
@@ -480,5 +488,85 @@ describe("the axes-map result page", () => {
     expect(snippetText()).toBe("[lis2dw bed]\naxes_map: x, -z, y\n");
     await openTab("beacon");
     expect(snippetText()).toBe("[beacon]\naccel_axes_map: x, -z, y\n");
+  });
+});
+
+describe("the export report button", () => {
+  it("is disabled while the analysis is pending", async () => {
+    let resolveAnalysis: ((outcomes: AxesMapChip[]) => void) | undefined;
+    fake.analyzeAxesMap.mockImplementation(() => new Promise((resolve) => (resolveAnalysis = resolve)));
+    serve(sessionMeta([chipMeta("c")]));
+    renderRoute("/sessions/s1");
+    const button = (await screen.findByRole("button", { name: /Export report/ })) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    resolveAnalysis?.([analysed("c")]);
+  });
+
+  it("is enabled when the shown chip is analysed", async () => {
+    show(sessionMeta([chipMeta("c")]), [analysed("c")]);
+    await openTab("c");
+    const button = screen.getByRole("button", { name: /Export report/ }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+  });
+
+  it("is absent for an incomplete chip", async () => {
+    show(sessionMeta([chipMeta("c")]), [{ state: "Incomplete", chip: "c", missing: "segment Z has no recording" }]);
+    await screen.findByText(/this chip was not analysed/i);
+    expect(screen.queryByRole("button", { name: /Export report/ })).toBeNull();
+  });
+
+  it("is absent for a failed chip", async () => {
+    show(sessionMeta([chipMeta("c")]), [{ state: "Failed", chip: "c", message: "segment X: not enough samples" }]);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("segment X: not enough samples");
+    expect(screen.queryByRole("button", { name: /Export report/ })).toBeNull();
+  });
+
+  it("is absent when there are no chips", async () => {
+    show(sessionMeta([]), []);
+    await screen.findByText("This session has no chips to analyse.");
+    expect(screen.queryByRole("button", { name: /Export report/ })).toBeNull();
+  });
+
+  it("choosing PDF exports data matching the shown tab", async () => {
+    show(sessionMeta([chipMeta("a"), chipMeta("b")]), [analysed("a"), analysed("b", { map: "y, x, z" })]);
+    await openTab("b");
+    const button = screen.getByRole("button", { name: /Export report/ });
+    fireEvent.click(button);
+    fireEvent.click(screen.getByRole("menuitem", { name: "PDF document" }));
+    await waitFor(() => expect(exportAxesMapReportMock).toHaveBeenCalledTimes(1));
+    const [data] = exportAxesMapReportMock.mock.calls[0];
+    expect(data.title).toBe("s1");
+    expect(data.detected).toBe("y, x, z");
+  });
+
+  it("shows the rendering progress while exporting", async () => {
+    show(sessionMeta([chipMeta("c")]), [analysed("c")]);
+    await openTab("c");
+    let onProgress: ((text: string) => void) | undefined;
+    let resolveExport: (() => void) | undefined;
+    exportAxesMapReportMock.mockImplementation((_data, _format, _exportedAt, progress) => {
+      onProgress = progress;
+      return new Promise<void>((resolve) => {
+        resolveExport = resolve;
+      });
+    });
+    const button = screen.getByRole("button", { name: /Export report/ });
+    fireEvent.click(button);
+    fireEvent.click(screen.getByRole("menuitem", { name: "PDF document" }));
+    await waitFor(() => expect(onProgress).toBeDefined());
+    act(() => onProgress?.("Rendering the charts\u2026"));
+    await screen.findByRole("button", { name: /Rendering the charts\u2026/ });
+    resolveExport?.();
+  });
+
+  it("shows a rejected export as a failure toast", async () => {
+    show(sessionMeta([chipMeta("c")]), [analysed("c")]);
+    await openTab("c");
+    exportAxesMapReportMock.mockRejectedValue(new Error("boom"));
+    const button = screen.getByRole("button", { name: /Export report/ });
+    fireEvent.click(button);
+    fireEvent.click(screen.getByRole("menuitem", { name: "PDF document" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Export failed: boom"));
   });
 });

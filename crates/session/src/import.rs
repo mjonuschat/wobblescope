@@ -157,6 +157,7 @@ pub fn build_klipper_group(
         source,
         time_domain: TimeDomain::KlipperPrintTime,
         axes_map_run: None,
+        motors: vec![],
         vibrations_run: None,
         mode: None,
         settings: None,

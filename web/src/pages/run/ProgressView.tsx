@@ -4,6 +4,7 @@ import {
   LoaderCircleIcon,
   type LucideIcon,
   OctagonXIcon,
+  PlusIcon,
   TriangleAlertIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -13,6 +14,8 @@ import { Panel } from "@mjonuschat/ui-kit/Panel";
 import { Button } from "@mjonuschat/ui-kit/ui/button";
 import { Progress } from "@mjonuschat/ui-kit/ui/progress";
 import { Separator } from "@mjonuschat/ui-kit/ui/separator";
+import { useSession } from "@/lib/api/queries";
+import { formatSessionDuration } from "@/lib/format";
 import { formatMm } from "@/lib/parse";
 import type { FinishedOutcome } from "@/lib/generated/FinishedOutcome";
 import type { FinishedTest } from "@/lib/generated/FinishedTest";
@@ -41,6 +44,14 @@ export const OUTCOME_WORDS: Record<FinishedOutcome, string> = {
   incomplete: "The test finished with missing data.",
   failed: "The test failed.",
   no_session: "The test failed before it recorded anything.",
+};
+
+/** The result page's heading, sentence case with no trailing period. */
+export const OUTCOME_HEADLINE: Record<FinishedOutcome, string> = {
+  complete: "Test complete",
+  incomplete: "Test finished with missing data",
+  failed: "Test failed",
+  no_session: "Test failed before it recorded anything",
 };
 
 /** What the user is told after an emergency stop. */
@@ -264,7 +275,18 @@ export const OUTCOME_ICON: Record<FinishedOutcome, { Icon: LucideIcon; className
 export function ResultView({ last, onNewTest }: ResultProps) {
   const { Icon, className } = OUTCOME_ICON[last.outcome];
   const analysed = last.session_id !== null && (last.outcome === "complete" || last.outcome === "incomplete");
-  const announced = last.outcome !== "complete";
+  // Hooks cannot be conditional, so the query is disabled when there is no session and the empty id is never fetched.
+  const session = useSession(last.session_id ?? "", last.session_id !== null);
+  const duration = session.data ? formatSessionDuration(session.data.meta.segments) : null;
+  const sessionId = last.session_id ? <span className="font-mono">{last.session_id}</span> : null;
+  const facts =
+    duration && sessionId ? (
+      <>
+        {duration} · {sessionId}
+      </>
+    ) : (
+      (duration ?? sessionId)
+    );
   const notes = (
     <>
       {last.reason && <p className="text-sm">{last.reason}</p>}
@@ -278,53 +300,48 @@ export function ResultView({ last, onNewTest }: ResultProps) {
     </>
   );
   const hasNotes = Boolean(last.reason) || last.code === "diagonal_axis_refused" || !last.session_id;
-  // A completed test is not announced; its notes, if any, stand alone.
-  const details = announced ? (
-    <div className="flex items-start gap-3">
-      <Icon aria-hidden="true" className={`mt-0.5 size-5 shrink-0 ${className}`} />
-      <div className="space-y-1">
-        <h2 className="font-medium">{OUTCOME_WORDS[last.outcome]}</h2>
-        {notes}
-      </div>
-    </div>
-  ) : hasNotes ? (
-    <div className="space-y-1">{notes}</div>
-  ) : null;
-  const card = (save: ReactNode, summary?: ReactNode) => (
-    <Panel
-      title="Result"
-      label="Test result"
-      action={
-        <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={onNewTest}
-            disabled={last.motion_uncertain}
-            title={last.motion_uncertain ? "Stop the printer first: it may still be moving." : undefined}
-          >
-            New test
-          </Button>
-          {save}
+  const card = (actions: ReactNode, summary?: ReactNode) => (
+    <div className="mb-6 space-y-6">
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <Icon aria-hidden="true" className={`size-5 shrink-0 ${className}`} />
+            <div>
+              <h2 className="text-xl font-medium">{OUTCOME_HEADLINE[last.outcome]}</h2>
+              {facts && <p className="text-sm text-muted-foreground">{facts}</p>}
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            {actions}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onNewTest}
+              disabled={last.motion_uncertain}
+              title={last.motion_uncertain ? "Stop the printer first: it may still be moving." : undefined}
+            >
+              <PlusIcon aria-hidden="true" data-icon="inline-start" />
+              New test
+            </Button>
+          </div>
         </div>
-      }
-    >
-      {details}
-      {summary}
-      {last.needs_restart && (
-        <Alert tone="warning" variant="inline" role="alert">
-          {RESTART_INSTRUCTION}
-        </Alert>
-      )}
-      {last.motion_uncertain && (
-        <div className="space-y-1">
+        {hasNotes && <div className="space-y-1">{notes}</div>}
+        {last.needs_restart && (
           <Alert tone="warning" variant="inline" role="alert">
-            The printer may still be moving.
+            {RESTART_INSTRUCTION}
           </Alert>
-          <p className="text-sm text-muted-foreground">Use the stop button at the top right to stop it.</p>
-        </div>
-      )}
-    </Panel>
+        )}
+        {last.motion_uncertain && (
+          <div className="space-y-1">
+            <Alert tone="warning" variant="inline" role="alert">
+              The printer may still be moving.
+            </Alert>
+            <p className="text-sm text-muted-foreground">Use the stop button at the top right to stop it.</p>
+          </div>
+        )}
+      </div>
+      {summary && <Panel title="Result">{summary}</Panel>}
+    </div>
   );
   return analysed && last.session_id ? <SessionResults id={last.session_id} header={card} /> : card(null);
 }

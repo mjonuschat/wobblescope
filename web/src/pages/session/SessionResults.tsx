@@ -21,10 +21,13 @@ import { BeltResults } from "./belts/BeltResults";
 import { UnsupportedDirections } from "./belts/UnsupportedDirections";
 import { VibrationsResults } from "./vibrations/VibrationsResults";
 import { SaveResultButton } from "./SaveResultDialog";
-import { RecommendationPanel } from "./RecommendationPanel";
+import { ExportReportButton } from "@/report/ExportReportButton";
+import type { ReportInput } from "@/report/reportData";
+import { RecommendationPanel, UNAVAILABLE_TEXT } from "./RecommendationPanel";
 import { recommendedChips } from "./recommendedChips";
 import { sessionAxes } from "./axes";
 import { baselineFor, baselineForAxes } from "./fit";
+import { reportUnavailableReason } from "./selectedRecommendation";
 import { useSessionSelection } from "./selectionStore";
 import { type AxisInput, useSelection } from "./useSelection";
 
@@ -134,19 +137,19 @@ export function SessionResults({ id, header = defaultHeader }: { id: string; hea
 }
 
 /**
- * What shows above the analysis. It gets the Save result button, or null while there is nothing
- * to save yet, and the belt similarity rows, or null when there are none, and places them where
- * the page wants them.
+ * What shows above the analysis. It gets the page's actions (Save result and Export report), or
+ * null while there is nothing to act on yet, and the belt similarity rows, or null when there are
+ * none, and places them where the page wants them.
  */
-export type Header = (save: ReactNode, summary?: ReactNode) => ReactNode;
+export type Header = (actions: ReactNode, summary?: ReactNode) => ReactNode;
 
-const defaultHeader: Header = (save, summary) =>
+const defaultHeader: Header = (actions, summary) =>
   summary ? (
-    <Panel title="Result" action={save}>
+    <Panel title="Result" action={actions}>
       {summary}
     </Panel>
-  ) : save ? (
-    <div className="flex justify-end">{save}</div>
+  ) : actions ? (
+    <div className="flex justify-end">{actions}</div>
   ) : null;
 
 function Loaded({ id, meta, header }: { id: string; meta: SessionMeta; header: Header }) {
@@ -203,6 +206,33 @@ function Loaded({ id, meta, header }: { id: string; meta: SessionMeta; header: H
         selectionFailed={error}
       />
     );
+  const readyAxes = axes.flatMap((a) => {
+    const data = queryOf(a).data;
+    return data ? [{ axis: a, analysis: data.analysis }] : [];
+  });
+  // Any axis the report would cover whose pick the selection could not actually find; `no_axis` is
+  // not a failure here, since the report simply has no row for an axis the session lacks.
+  const reportUnavailable = selection
+    ? reportUnavailableReason(
+        readyAxes.map(({ axis: a }) => a),
+        selection,
+      )
+    : null;
+  const reportInput: Omit<ReportInput, "exportedAt"> | null =
+    selection === null || pending || readyAxes.length !== axes.length || reportUnavailable !== null
+      ? null
+      : { meta, axes: readyAxes, selection, saved: null };
+  const actions =
+    axis === null ? null : (
+      <>
+        {save}
+        <ExportReportButton
+          input={reportInput}
+          source={{ sessionId: id, meta }}
+          reason={reportUnavailable ? UNAVAILABLE_TEXT[reportUnavailable] : null}
+        />
+      </>
+    );
   const column = (a: Axis): PairColumn => ({
     axis: a,
     result: queryOf(a).data ?? null,
@@ -212,7 +242,7 @@ function Loaded({ id, meta, header }: { id: string; meta: SessionMeta; header: H
 
   return (
     <div className="space-y-4">
-      {header(save)}
+      {header(actions)}
       {axis === null ? (
         <p className="text-sm">This session has no recordings to analyse.</p>
       ) : (

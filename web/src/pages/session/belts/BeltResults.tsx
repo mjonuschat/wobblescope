@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from "react";
 
 import { useBelts } from "@/analysis/useBelts";
+import { ExportBeltsReportButton } from "@/report/ExportReportButton";
 import { Tabs, TabsList, TabsTrigger } from "@mjonuschat/ui-kit/ui/tabs";
 import { chipLabel } from "@/lib/format";
 import type { BeltHealth } from "@/lib/generated/BeltHealth";
@@ -9,21 +10,11 @@ import type { SessionMeta } from "@/lib/generated/SessionMeta";
 
 import type { Header } from "../SessionResults";
 import { BeltView } from "./BeltView";
+import { imbalanceText } from "./beltText";
 import { healthGrade } from "./healthGrade";
 
 /** Shake&Tune's default; the chart zoom covers closer looks. */
 const MAX_FREQ = 200;
-
-/** One sentence on how unequal the belts' power is; the score is only scaled when it was found. */
-function imbalanceText({ state, figure, lo_hz, hi_hz, stronger }: BeltImbalance): string {
-  if (state === "Unavailable") return "Level balance unavailable. The health score is not scaled.";
-  if (state === "NoneFound" || stronger === null)
-    return "No sustained imbalance found. The health score is not scaled.";
-  const weaker = stronger === "A" ? "B" : "A";
-  const range = `${Math.round(lo_hz)} to ${Math.round(hi_hz)} Hz`;
-  if (figure <= 0) return `There is no power in belt ${weaker} in most of this range, ${range}`;
-  return `Belt ${stronger} has a median of ${(1 / figure).toFixed(1)}x belt ${weaker}'s power from ${range}`;
-}
 
 /** The similarity, belt level and health rows, styled like the progress panel's labelled rows. */
 function BeltSummary({
@@ -80,11 +71,22 @@ export function BeltResults({ id, meta, header }: { id: string; meta: SessionMet
     enabled: chip !== undefined,
   });
 
-  const result = query.data ? query.data.result : null;
+  const analysis = query.data ?? null;
+  const result = analysis ? analysis.result : null;
+  // Absent once the comparison has resolved with no result (a belt missing, excluded or failed);
+  // shown disabled while it is still pending.
+  const showExport = query.isPending || result !== null;
   const summary: ReactNode =
     chip === undefined ? null : (
       <div className="space-y-4">
-        <ChipTabs chips={chips} chip={chip} onChange={setSelected} />
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+          <ChipTabs chips={chips} chip={chip} onChange={setSelected} />
+          {showExport && (
+            <div className="ml-auto flex items-center gap-2">
+              <ExportBeltsReportButton input={analysis && result ? { meta, analysis } : null} />
+            </div>
+          )}
+        </div>
         {result && <BeltSummary similarity={result.similarity} health={result.health} imbalance={result.imbalance} />}
       </div>
     );

@@ -26,7 +26,7 @@ export interface FitDraft {
 }
 
 /** A fraction as a percentage, without the float noise of multiplying by 100. */
-const toPercent = (fraction: number) => Number((fraction * 100).toPrecision(12));
+export const toPercent = (fraction: number) => Number((fraction * 100).toPrecision(12));
 
 /**
  * The form text for `params`: an unset value is an empty field. The vibration limit is a

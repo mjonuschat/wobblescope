@@ -2,6 +2,7 @@
 import type { AxesMapRun } from "./AxesMapRun";
 import type { ChipMeta } from "./ChipMeta";
 import type { Mode } from "./Mode";
+import type { MotorSettings } from "./MotorSettings";
 import type { Outcome } from "./Outcome";
 import type { PrinterInfo } from "./PrinterInfo";
 import type { ProbePoint } from "./ProbePoint";
@@ -51,6 +52,10 @@ settings: SweepSettings | null,
  * Printer identity, when known.
  */
 printer: PrinterInfo | null, 
+/**
+ * The steppers' settings when the test started; empty when not recorded.
+ */
+motors: Array<MotorSettings>, 
 /**
  * How the session ended.
  */

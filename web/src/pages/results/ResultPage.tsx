@@ -24,14 +24,17 @@ import { AxisPairResults } from "../session/AxisPairResults";
 import { AxisResults } from "../session/AxisResults";
 import { MetaPanel } from "../session/MetaPanel";
 import { ResultNameDialog } from "../session/ResultNameDialog";
-import { RecommendationPanel } from "../session/RecommendationPanel";
+import { RecommendationPanel, UNAVAILABLE_TEXT } from "../session/RecommendationPanel";
 import { recommendedChips } from "../session/recommendedChips";
+import { reportUnavailableReason } from "../session/selectedRecommendation";
 import { defaultChoice } from "../session/selectionStore";
 import { type AxisInput, useSelection } from "../session/useSelection";
 import { compareAnalyses } from "./compare";
 import { Alert } from "@mjonuschat/ui-kit/Alert";
 import { PageHeader } from "@mjonuschat/ui-kit/PageHeader";
 import { useResultsLayout } from "@/lib/resultsLayout";
+import { ExportReportButton } from "@/report/ExportReportButton";
+import type { ReportInput } from "@/report/reportData";
 
 type AxisSnapshot = ResultDetail["record"]["axes"][number];
 
@@ -344,6 +347,24 @@ function ResultContent({ rid, detail }: { rid: string; detail: ResultDetail }) {
     />
   );
   const supplying = recommendedChips(selection);
+  // Any axis the report would cover whose pick the selection could not actually find; `no_axis` is
+  // not a failure here, since the report simply has no row for an axis the session lacks.
+  const reportUnavailable = selection ? reportUnavailableReason(axes, selection) : null;
+  const reportInput: Omit<ReportInput, "exportedAt"> | null =
+    shown.pending || shown.error || selection === null || reportUnavailable !== null
+      ? null
+      : {
+          meta,
+          axes: record.axes.map((a) => ({ axis: a.axis, analysis: a.analysis })),
+          selection,
+          saved: {
+            id: record.id,
+            label: record.label,
+            createdAt: record.created_at,
+            daemonVersion: record.daemon_version,
+            explored: explored !== null,
+          },
+        };
 
   return (
     <div className={`mx-auto space-y-6 ${pair ? "max-w-[1600px]" : "max-w-5xl"}`}>
@@ -353,6 +374,13 @@ function ResultContent({ rid, detail }: { rid: string; detail: ResultDetail }) {
           <Button render={<Link to="/results" />} variant="outline" size="icon" aria-label="Back to results">
             <ArrowLeftIcon />
           </Button>
+        }
+        actions={
+          <ExportReportButton
+            input={reportInput}
+            source={{ sessionId: `result:${rid}`, resultId: rid, meta }}
+            reason={reportUnavailable ? UNAVAILABLE_TEXT[reportUnavailable] : null}
+          />
         }
       />
       <p className="text-sm text-muted-foreground">

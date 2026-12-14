@@ -272,6 +272,14 @@ describe("the session view", () => {
     expect(await screen.findByText(/Open the chart and table in a larger view/)).toBeTruthy();
   });
 
+  it("explains the header's download button in a tooltip", async () => {
+    fake.analyze.mockResolvedValue(result(analysis(), [SNIPPET, null]));
+    serve();
+    renderRoute("/sessions/s1");
+    fireEvent.focus(await screen.findByRole("button", { name: "Download" }));
+    expect(await screen.findByText("Download session")).toBeTruthy();
+  });
+
   it("offers the chart scale for a chip that has no recommendation to expand", async () => {
     fake.analyze.mockResolvedValue(result(analysis(), [SNIPPET, null]));
     serve();

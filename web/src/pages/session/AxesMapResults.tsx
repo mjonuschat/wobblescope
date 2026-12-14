@@ -5,6 +5,7 @@ import { Waiting } from "@/components/Waiting";
 import { Tabs, TabsList, TabsTrigger } from "@mjonuschat/ui-kit/ui/tabs";
 import { chipLabel } from "@/lib/format";
 import type { SessionMeta } from "@/lib/generated/SessionMeta";
+import { ExportAxesMapReportButton } from "@/report/ExportReportButton";
 
 import { analysisFailed } from "./analysisFailed";
 import type { Header } from "./SessionResults";
@@ -17,7 +18,7 @@ export function AxesMapResults({ id, meta, header }: { id: string; meta: Session
   if (query.isPending) {
     return (
       <div className="space-y-4">
-        {header(null)}
+        {header(null, <ExportAxesMapReportButton input={null} />)}
         <Waiting>Analysing the calibration…</Waiting>
       </div>
     );
@@ -45,15 +46,22 @@ export function AxesMapResults({ id, meta, header }: { id: string; meta: Session
   const chip = meta.chips.find((c) => c.name === shown.chip) ?? null;
   const summary = (
     <div className="space-y-4">
-      <Tabs value={shown.chip} onValueChange={setChipName}>
-        <TabsList variant="line">
-          {outcomes.map((o) => (
-            <TabsTrigger key={o.chip} value={o.chip} className="after:bg-primary">
-              {chipLabel(o.chip)}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      </Tabs>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+        <Tabs value={shown.chip} onValueChange={setChipName}>
+          <TabsList variant="line">
+            {outcomes.map((o) => (
+              <TabsTrigger key={o.chip} value={o.chip} className="after:bg-primary">
+                {chipLabel(o.chip)}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+        {shown.state === "Analysed" && (
+          <div className="ml-auto flex items-center gap-2">
+            <ExportAxesMapReportButton input={{ meta, chip, outcome: shown }} />
+          </div>
+        )}
+      </div>
       {shown.state === "Analysed" && <AxesMapSummary outcome={shown} chip={chip} />}
     </div>
   );

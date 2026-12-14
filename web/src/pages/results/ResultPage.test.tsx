@@ -19,10 +19,13 @@ const fake = vi.hoisted(() => ({
   select: vi.fn(),
 }));
 
+const exportReportMock = vi.hoisted(() => vi.fn());
+
 vi.mock("@/analysis/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/analysis/client")>()),
   getAnalysisClient: () => fake,
 }));
+vi.mock("@/report/exportReport", () => ({ exportReport: exportReportMock }));
 vi.mock("@/components/charts/EChart", () => ({
   EChart: ({ label }: { label: string }) => <div role="img" aria-label={label} />,
 }));
@@ -50,6 +53,8 @@ beforeEach(() => {
   fake.spectrogram.mockReset();
   fake.select.mockReset();
   fake.select.mockImplementation(fakeSelect);
+  exportReportMock.mockReset();
+  exportReportMock.mockResolvedValue(undefined);
 });
 
 function pending(_job: unknown, signal?: AbortSignal) {
@@ -154,6 +159,39 @@ describe("the result page", () => {
     renderRoute("/results/r1");
     expect(await screen.findByText("the manifest does not match")).toBeTruthy();
     expect(fake.analyze).not.toHaveBeenCalled();
+  });
+
+  it("exports the shown selection, including a chosen profile", async () => {
+    fake.analyze.mockImplementation(pending);
+    serve();
+    renderRoute("/results/r1");
+    const button = (await screen.findByRole("button", { name: /Export report/ })) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+
+    const profileSelect = await screen.findByRole("combobox", { name: "Profile" });
+    fireEvent.click(profileSelect);
+    fireEvent.keyDown(await screen.findByRole("option", { name: /Performance/ }), { key: "Enter" });
+    await screen.findByText("Not saved");
+
+    fireEvent.click(button);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "PDF document" }));
+    await waitFor(() => expect(exportReportMock).toHaveBeenCalledTimes(1));
+    const [data] = exportReportMock.mock.calls[0];
+    expect(data.picks.some((pick: { context: string }) => pick.context.includes("Performance"))).toBe(true);
+    expect(data.explored).toBe(true);
+  });
+
+  it("exports the saved selection as not explored when nothing was changed", async () => {
+    fake.analyze.mockImplementation(pending);
+    serve();
+    renderRoute("/results/r1");
+    const button = (await screen.findByRole("button", { name: /Export report/ })) as HTMLButtonElement;
+
+    fireEvent.click(button);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "PDF document" }));
+    await waitFor(() => expect(exportReportMock).toHaveBeenCalledTimes(1));
+    const [data] = exportReportMock.mock.calls[0];
+    expect(data.explored).toBe(false);
   });
 
   it("a saved result gets the spectrogram panel and fetches from the result route", async () => {
@@ -326,6 +364,30 @@ describe("a reopened result", () => {
     expect(within(await profileSelect()).getByText("Performance")).toBeTruthy();
     expect(within(await chipSelect()).getByText("a")).toBeTruthy();
     expect(fake.select).not.toHaveBeenCalled();
+  });
+
+  it("disables Export report when the explored chip has no recommendation", async () => {
+    serve();
+    renderRoute("/results/r1");
+    await chooseChip("b");
+    const button = (await screen.findByRole("button", { name: /Export report/ })) as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(true));
+    fireEvent.focus(button);
+    await waitFor(() =>
+      expect(
+        screen
+          .getAllByText("No recommendation for this axis.")
+          .some((el) => el.closest('[data-slot="tooltip-content"]')),
+      ).toBe(true),
+    );
+  });
+
+  it("re-enables Export report once the explored chip has a recommendation", async () => {
+    serve();
+    renderRoute("/results/r1");
+    await chooseChip("a");
+    const button = (await screen.findByRole("button", { name: /Export report/ })) as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(false));
   });
 
   it("ResultPage keeps Not saved, Back to saved and Save as new in the panel", async () => {

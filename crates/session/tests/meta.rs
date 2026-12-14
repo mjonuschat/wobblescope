@@ -7,9 +7,10 @@ use wobblescope_core::fit::Axis;
 use wobblescope_session::SessionError;
 use wobblescope_session::codec::MAX_SAMPLES;
 use wobblescope_session::meta::{
-    AXES_MAP_DIRECTIONS, AxesMapRun, ChipMeta, Mode, Outcome, PrinterInfo, ProbePoint, SegmentFile,
-    SegmentMeta, SessionKind, SessionMeta, Source, StepMeta, SweepSettings, TimeDomain, TimeWindow,
-    VibrationsRun, normalize_name, sample_file_name, validate_session_id,
+    AXES_MAP_DIRECTIONS, AxesMapRun, ChipMeta, Mode, MotorSettings, Outcome, PrinterInfo,
+    ProbePoint, SegmentFile, SegmentMeta, SessionKind, SessionMeta, Source, StepMeta,
+    SweepSettings, TimeDomain, TimeWindow, VibrationsRun, normalize_name, sample_file_name,
+    validate_session_id,
 };
 
 fn chip(name: &str, chip_type: Option<&str>, rate: Option<f64>) -> ChipMeta {
@@ -66,6 +67,7 @@ fn capture_meta() -> SessionMeta {
         axes_map_run: None,
         vibrations_run: None,
         notes: vec![],
+        motors: vec![],
         probe_points: vec![ProbePoint {
             position: Some([150.0, 150.0, 50.0]),
         }],
@@ -1019,4 +1021,43 @@ fn a_new_meta_serialises_name_null() {
         serde_json::from_str(&capture_meta().to_json().unwrap()).unwrap();
     assert_eq!(value["name"], serde_json::Value::Null);
     assert!(value.as_object().unwrap().contains_key("name"));
+}
+
+#[test]
+fn a_meta_without_motors_reads_as_empty() {
+    let mut value: serde_json::Value =
+        serde_json::from_str(&capture_meta().to_json().unwrap()).unwrap();
+    value.as_object_mut().unwrap().remove("motors");
+    let meta = SessionMeta::from_json(&value.to_string()).unwrap();
+    assert!(meta.motors.is_empty());
+}
+
+#[test]
+fn motor_settings_round_trip_through_json_unchanged() {
+    let mut meta = capture_meta();
+    meta.motors = vec![MotorSettings {
+        stepper: "stepper_x".to_owned(),
+        driver: Some("tmc2209".to_owned()),
+        run_current: Some(0.8),
+        hold_current: Some(0.5),
+        microsteps: Some(16),
+        motor: Some("ldo-42sth48-2504ac".to_owned()),
+        tuning_goal: Some("auto".to_owned()),
+        extra_hysteresis: Some(0.0),
+        tbl: Some(2.0),
+        toff: Some(3.0),
+        tpfd: Some(4.0),
+        sgt: Some(1.0),
+        sg4_thrs: Some(10.0),
+        semin: Some(0.0),
+        semax: Some(5.0),
+        seup: Some(2.0),
+        sedn: Some(1.0),
+        seimin: Some(1.0),
+        voltage: Some(24.0),
+        overvoltage_vth: Some(36.0),
+        pwm_freq_target: Some(55_000.0),
+    }];
+    let back = SessionMeta::from_json(&meta.to_json().unwrap()).unwrap();
+    assert_eq!(back, meta);
 }

@@ -36,7 +36,7 @@ function dampingHintFor(settings: Recommendation["settings"]): string | undefine
 
 const SOURCE_TEXT = { Estimated: "Estimated", Fallback: "Fell back to 0.1", Fixed: "Set" } as const;
 
-const UNAVAILABLE_TEXT = {
+export const UNAVAILABLE_TEXT = {
   no_axis: "This session has no results for this axis.",
   no_recommendation: "No recommendation for this axis.",
   no_such_chip: "This chip has no results.",

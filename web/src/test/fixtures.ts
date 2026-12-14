@@ -55,6 +55,7 @@ export function twoAxisMeta(id = "s1"): SessionMeta {
     mode: null,
     settings: null,
     printer: null,
+    motors: [],
     outcome: "Complete",
     axes_map_run: null,
     vibrations_run: null,

@@ -9,6 +9,8 @@ use axum::extract::State;
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use wobblescope_session::meta::MotorSettings;
+
 use super::error::ApiPath;
 use super::printer::{require_idle, require_no_uncertain_motion};
 use super::{ApiError, ApiState};
@@ -106,8 +108,8 @@ pub(super) async fn motor_tuning(
         .moonraker
         .control()
         .ok_or_else(|| unavailable("the daemon is not connected to Moonraker".to_owned()))?;
-    let status = match control.query_config(QUERY_TIMEOUT).await {
-        Ok(status) => status,
+    let (settings, kinematics) = match read_motor_settings(&control, QUERY_TIMEOUT).await {
+        Ok(result) => result,
         // Klipper answers with an error while it is not ready.
         Err(RpcError::Moonraker { .. }) => return Ok(Json(Vec::new())),
         Err(e) => {
@@ -116,14 +118,29 @@ pub(super) async fn motor_tuning(
             )));
         }
     };
-    let mut list = parse(&status);
-    read_currents(&control, &mut list).await;
-    mark_differences(&mut list, kinematics(&status));
+    let mut list: Vec<MotorTuning> = settings.into_iter().map(MotorTuning::from).collect();
+    mark_differences(&mut list, kinematics.as_deref());
     Ok(Json(list))
 }
 
+/// Every stepper with a TMC driver or an `[autotune_tmc <stepper>]` section, with the currents
+/// the driver runs at, and the printer's kinematics from the same `query_config`. The capture
+/// runner uses this to record the steppers' settings when a test starts.
+///
+/// # Errors
+/// The config query's error.
+pub(crate) async fn read_motor_settings(
+    control: &Rpc,
+    timeout: Duration,
+) -> Result<(Vec<MotorSettings>, Option<String>), RpcError> {
+    let status = control.query_config(timeout).await?;
+    let mut list = parse(&status);
+    read_currents(control, &mut list).await;
+    Ok((list, kinematics(&status).map(str::to_owned)))
+}
+
 /// Fills in the run and hold currents of the drivers that have them.
-async fn read_currents(control: &Rpc, list: &mut [MotorTuning]) {
+async fn read_currents(control: &Rpc, list: &mut [MotorSettings]) {
     let drivers: serde_json::Map<String, Value> = list
         .iter()
         .filter_map(|m| {
@@ -159,7 +176,7 @@ fn kinematics(status: &Value) -> Option<&str> {
         .and_then(Value::as_str)
 }
 
-fn parse(status: &Value) -> Vec<MotorTuning> {
+fn parse(status: &Value) -> Vec<MotorSettings> {
     let Some(settings) = status
         .pointer("/configfile/settings")
         .and_then(Value::as_object)
@@ -193,7 +210,7 @@ fn microsteps(settings: &serde_json::Map<String, Value>, stepper: &str) -> Optio
         .and_then(|m| u32::try_from(m).ok())
 }
 
-fn parse_stepper(settings: &serde_json::Map<String, Value>, stepper: &str) -> MotorTuning {
+fn parse_stepper(settings: &serde_json::Map<String, Value>, stepper: &str) -> MotorSettings {
     let autotune = settings.get(&format!("{SECTION_PREFIX}{stepper}"));
     let text = |key: &str| {
         autotune
@@ -205,7 +222,7 @@ fn parse_stepper(settings: &serde_json::Map<String, Value>, stepper: &str) -> Mo
     let driver = DRIVERS
         .iter()
         .find(|driver| settings.contains_key(&format!("{driver} {stepper}")));
-    MotorTuning {
+    MotorSettings {
         stepper: stepper.to_owned(),
         driver: driver.map(|d| (*d).to_owned()),
         run_current: None,
@@ -227,12 +244,42 @@ fn parse_stepper(settings: &serde_json::Map<String, Value>, stepper: &str) -> Mo
         voltage: number("voltage"),
         overvoltage_vth: number("overvoltage_vth"),
         pwm_freq_target: number("pwm_freq_target"),
-        differs_from: None,
-        differs: Vec::new(),
     }
 }
 
-fn apply_currents(list: &mut [MotorTuning], status: &Value) {
+/// [`MotorTuning`] as the API answers it, before the comparison with the other motor of a
+/// CoreXY pair is marked.
+impl From<MotorSettings> for MotorTuning {
+    fn from(m: MotorSettings) -> Self {
+        Self {
+            stepper: m.stepper,
+            driver: m.driver,
+            run_current: m.run_current,
+            hold_current: m.hold_current,
+            microsteps: m.microsteps,
+            motor: m.motor,
+            tuning_goal: m.tuning_goal,
+            extra_hysteresis: m.extra_hysteresis,
+            tbl: m.tbl,
+            toff: m.toff,
+            tpfd: m.tpfd,
+            sgt: m.sgt,
+            sg4_thrs: m.sg4_thrs,
+            semin: m.semin,
+            semax: m.semax,
+            seup: m.seup,
+            sedn: m.sedn,
+            seimin: m.seimin,
+            voltage: m.voltage,
+            overvoltage_vth: m.overvoltage_vth,
+            pwm_freq_target: m.pwm_freq_target,
+            differs_from: None,
+            differs: Vec::new(),
+        }
+    }
+}
+
+fn apply_currents(list: &mut [MotorSettings], status: &Value) {
     for motor in list {
         let Some(driver) = &motor.driver else {
             continue;

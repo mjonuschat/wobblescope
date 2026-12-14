@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -13,6 +13,8 @@ import type { Header } from "../SessionResults";
 import { BeltResults } from "./BeltResults";
 
 const fake = vi.hoisted(() => ({ analyze: vi.fn(), spectrogram: vi.fn(), belts: vi.fn(), forget: vi.fn() }));
+const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
+const exportBeltsReportMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@/analysis/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/analysis/client")>()),
@@ -23,6 +25,8 @@ vi.mock("@/components/charts/EChart", () => ({
     <div role="img" aria-label={label} data-ymax={option.yAxis?.max} />
   ),
 }));
+vi.mock("sonner", () => ({ toast }));
+vi.mock("@/report/exportReport", () => ({ exportBeltsReport: exportBeltsReportMock }));
 
 const side = (over: Partial<BeltSide> = {}): BeltSide => ({
   present: true,
@@ -61,6 +65,9 @@ function renderView() {
 
 beforeEach(() => {
   fake.belts.mockReset();
+  toast.error.mockReset();
+  exportBeltsReportMock.mockReset();
+  exportBeltsReportMock.mockResolvedValue(undefined);
 });
 
 describe("the belt view", () => {
@@ -300,5 +307,77 @@ describe("the belt view", () => {
       expect(screen.getAllByRole("img")).toHaveLength(1);
       view.unmount();
     }
+  });
+});
+
+describe("the export report button", () => {
+  it("is disabled while the comparison is pending", async () => {
+    let resolveBelts: ((analysis: BeltsAnalysis) => void) | undefined;
+    fake.belts.mockImplementation(() => new Promise((resolve) => (resolveBelts = resolve)));
+    renderView();
+    const button = (await screen.findByRole("button", { name: /Export report/ })) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    resolveBelts?.(beltsComparison());
+  });
+
+  it("is enabled once the comparison is ready", async () => {
+    fake.belts.mockResolvedValue(beltsComparison());
+    renderView();
+    const button = (await screen.findByRole("button", { name: /Export report/ })) as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(false));
+  });
+
+  it("is absent when a belt is missing, excluded or failed, so there is no comparison", async () => {
+    fake.belts.mockResolvedValue(oneBelt("a"));
+    renderView();
+    await screen.findByText("Belt B was not recorded.");
+    expect(screen.queryByRole("button", { name: /Export report/ })).toBeNull();
+  });
+
+  it("choosing PDF exports data with the shown tab's chip and similarity", async () => {
+    fake.belts.mockImplementation(async ({ chip }: { chip: string }) =>
+      beltsComparison(chip, beltsResult({ similarity: 96.15 })),
+    );
+    renderView();
+    const button = await screen.findByRole("button", { name: /Export report/ });
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(button);
+    fireEvent.click(screen.getByRole("menuitem", { name: "PDF document" }));
+    await waitFor(() => expect(exportBeltsReportMock).toHaveBeenCalledTimes(1));
+    const [data] = exportBeltsReportMock.mock.calls[0];
+    expect(data.chip).toBe("adxl345");
+    expect(data.similarity).toBe("96.2%");
+  });
+
+  it("shows the rendering progress while exporting", async () => {
+    fake.belts.mockResolvedValue(beltsComparison());
+    let onProgress: ((text: string) => void) | undefined;
+    let resolveExport: (() => void) | undefined;
+    exportBeltsReportMock.mockImplementation((_data, _format, _exportedAt, progress) => {
+      onProgress = progress;
+      return new Promise<void>((resolve) => {
+        resolveExport = resolve;
+      });
+    });
+    renderView();
+    const button = await screen.findByRole("button", { name: /Export report/ });
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(button);
+    fireEvent.click(screen.getByRole("menuitem", { name: "PDF document" }));
+    await waitFor(() => expect(onProgress).toBeDefined());
+    act(() => onProgress?.("Rendering the charts\u2026"));
+    await screen.findByRole("button", { name: /Rendering the charts\u2026/ });
+    resolveExport?.();
+  });
+
+  it("shows a rejected export as a failure toast", async () => {
+    fake.belts.mockResolvedValue(beltsComparison());
+    exportBeltsReportMock.mockRejectedValue(new Error("boom"));
+    renderView();
+    const button = await screen.findByRole("button", { name: /Export report/ });
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(button);
+    fireEvent.click(screen.getByRole("menuitem", { name: "PDF document" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Export failed: boom"));
   });
 });

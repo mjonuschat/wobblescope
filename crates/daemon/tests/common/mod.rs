@@ -97,6 +97,7 @@ impl Spec {
             source: self.source.clone(),
             time_domain: TimeDomain::KlipperPrintTime,
             axes_map_run: None,
+            motors: vec![],
             vibrations_run: None,
             mode: self.mode,
             settings: None,

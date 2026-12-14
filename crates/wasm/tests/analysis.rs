@@ -72,6 +72,7 @@ fn two_chip_x_meta(w: &Win, ebb_health: Health) -> SessionMeta {
         source: Source::Capture,
         time_domain: TimeDomain::KlipperPrintTime,
         axes_map_run: None,
+        motors: vec![],
         vibrations_run: None,
         mode: None,
         settings: None,
@@ -660,6 +661,7 @@ fn axes_map_meta(
         source: Source::Capture,
         time_domain: TimeDomain::KlipperPrintTime,
         axes_map_run: Some(am_run()),
+        motors: vec![],
         vibrations_run: None,
         mode: None,
         settings: None,
@@ -891,6 +893,7 @@ fn vibrations_meta(outcome: Outcome) -> SessionMeta {
         printer: None,
         outcome,
         axes_map_run: None,
+        motors: vec![],
         vibrations_run: Some(VibrationsRun {
             size: 100.0,
             z_height: 20.0,

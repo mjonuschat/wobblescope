@@ -4,6 +4,7 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Button } from "@mjonuschat/ui-kit/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@mjonuschat/ui-kit/ui/tooltip";
 import { sessionDownloadUrl } from "@/lib/api/endpoints";
 import { useSession } from "@/lib/api/queries";
 import { useResultsLayout } from "@/lib/resultsLayout";
@@ -33,15 +34,22 @@ export function SessionPage({ id }: { id: string }) {
         actions={
           <>
             <span ref={setSaveSlot} className="contents" />
-            <Button
-              render={<a href={sessionDownloadUrl(id)} download />}
-              nativeButton={false}
-              variant="outline"
-              size="icon"
-              aria-label="Download"
-            >
-              <DownloadIcon />
-            </Button>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    render={<a href={sessionDownloadUrl(id)} download />}
+                    nativeButton={false}
+                    variant="outline"
+                    size="icon"
+                    aria-label="Download"
+                  />
+                }
+              >
+                <DownloadIcon />
+              </TooltipTrigger>
+              <TooltipContent side="bottom">Download session</TooltipContent>
+            </Tooltip>
           </>
         }
       />
