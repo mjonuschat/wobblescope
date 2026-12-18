@@ -57,6 +57,15 @@ export function autoscale(chip: ChipAnalysis, maxFreq: number): number | undefin
 /** Where a legend row's items start, to the right of its switch (see `EChart`'s `legendSwitches`). */
 export const LEGEND_LEFT = 92;
 
+/**
+ * The widest a legend row may grow, on a chart with buttons in its top right corner (the scale
+ * and expand buttons of a chip's result). A scrolling legend ends in its paging arrows, which
+ * would otherwise sit under those buttons. ECharts ignores `right` on a legend and takes `width`
+ * as its maximum, so this is a share of the chart: the 560 px a chart keeps at least leaves
+ * about 190 px beside the 92 px the row starts at.
+ */
+export const LEGEND_WIDTH_FOR_BUTTONS = "66%";
+
 /** A shaper's `vals` is the worst case over all points, so a shaped line is only meaningful for one dataset. */
 export function hasShapedRow(chip: ChipAnalysis, recommendation: Recommendation | null): boolean {
   return recommendation !== null && recommendation.all.length > 0 && chip.datasets.length === 1;
@@ -235,9 +244,26 @@ export function psdOption({
       bottom: 40,
     },
     legend: [
-      { type: "scroll", data: measured, top: 0, left: LEGEND_LEFT, selected, textStyle: { color: theme.text } },
+      {
+        type: "scroll",
+        data: measured,
+        top: 0,
+        left: LEGEND_LEFT,
+        width: LEGEND_WIDTH_FOR_BUTTONS,
+        selected,
+        textStyle: { color: theme.text },
+      },
       ...(shapers.length > 0
-        ? [{ type: "scroll", data: shapers, top: 28, left: LEGEND_LEFT, textStyle: { color: theme.text } }]
+        ? [
+            {
+              type: "scroll",
+              data: shapers,
+              top: 28,
+              left: LEGEND_LEFT,
+              width: LEGEND_WIDTH_FOR_BUTTONS,
+              textStyle: { color: theme.text },
+            },
+          ]
         : []),
       ...(shaped.length > 0
         ? [
@@ -246,6 +272,7 @@ export function psdOption({
               data: shaped,
               top: 56,
               left: LEGEND_LEFT,
+              width: LEGEND_WIDTH_FOR_BUTTONS,
               selected: shapedHidden,
               formatter: (name: string) => name.replace(/^With (.+) applied$/, "$1"),
               textStyle: { color: theme.text },
@@ -298,6 +325,7 @@ export function summedOption(
       data: curves.map(([name]) => name),
       top: 0,
       left: LEGEND_LEFT,
+      width: LEGEND_WIDTH_FOR_BUTTONS,
       selected: { X: false, Y: false, Z: false },
       textStyle: { color: theme.text },
     },

@@ -6,7 +6,7 @@ import { DEFAULT_CHART_THEME } from "@mjonuschat/ui-kit/chartTheme";
 import { analysis, candidate, recommendation } from "@/test/fixtures";
 
 import { palette } from "./common";
-import { liveSpectrumOption, pointLabel, psdOption, summedOption } from "./options";
+import { LEGEND_WIDTH_FOR_BUTTONS, liveSpectrumOption, pointLabel, psdOption, summedOption } from "./options";
 
 type Series = {
   name: string;
@@ -53,6 +53,11 @@ describe("psdOption", () => {
     expect(legends[0].data).toEqual(["Total", "X", "Y", "Z"]);
     expect(legends[1].data).toEqual(rec.all.map((c) => c.name));
     expect(legends[2].data).toEqual(rec.all.map((c) => `With ${c.name} applied`));
+  });
+
+  it("keeps every legend row clear of the buttons in the chart's top right corner", () => {
+    const legends = (option as { legend: { width?: string }[] }).legend;
+    for (const legend of legends) expect(legend.width).toBe(LEGEND_WIDTH_FOR_BUTTONS);
   });
 
   it("has only the measured legend without a recommendation", () => {
