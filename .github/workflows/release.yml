@@ -100,7 +100,8 @@ jobs:
         run: |
           {
             echo 'content<<CHANGELOG_EOF'
-            parse-changelog CHANGELOG.md "${GITHUB_REF_NAME#v}"
+            # Drop the link definitions that close the section; they only serve the file.
+            parse-changelog CHANGELOG.md "${GITHUB_REF_NAME#v}" | grep -vE '^\[[^]]+\]: '
             echo 'CHANGELOG_EOF'
           } >> "$GITHUB_OUTPUT"
       - name: Upload the assets to the release
