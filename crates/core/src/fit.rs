@@ -12,7 +12,9 @@ use crate::multichip::estimation_psd;
 use crate::numeric::{InterpPlan, arange};
 use crate::psd::{CalibrationData, MAX_FREQ};
 use crate::resonance::{DampingEstimate, FALLBACK_DAMPING, estimate_damping};
-use crate::score::{find_max_accel, remaining_vibrations, shaper_smoothing};
+use crate::score::{
+    PsdProfile, find_max_accel, remaining_ratio, remaining_vibrations, shaper_smoothing,
+};
 use crate::shaper::{AUTOTUNE_SHAPERS, Impulses, Shaper, builtin};
 
 /// Damping ratios the robustness check is evaluated across.
@@ -638,7 +640,12 @@ fn fit_with_damping(
 ) -> Result<ShaperFit, CoreError> {
     let test_ratios = test_ratios_of(params);
     let test_freqs = test_freqs_of(shaper, params);
-    let FitGrid { grid, kept, plans } = fit_grid(data, params, &test_freqs)?;
+    let FitGrid {
+        grid,
+        kept,
+        profiles,
+        plans,
+    } = fit_grid(data, params, &test_freqs)?;
     let mut best: Option<usize> = None;
     let mut results: Vec<CalibrationResult> = Vec::new();
     for &test_freq in test_freqs.iter().rev() {
@@ -656,6 +663,7 @@ fn fit_with_damping(
             CandidateInputs {
                 data,
                 kept: &kept,
+                profiles: &profiles,
                 ratios: &test_ratios,
                 plans: &plans,
                 grid_len: grid.len(),
@@ -684,6 +692,7 @@ fn stopped_fit(grid: Vec<f64>, results: Vec<CalibrationResult>, best: usize) -> 
 struct CandidateInputs<'a> {
     data: &'a [CalibrationData],
     kept: &'a [usize],
+    profiles: &'a [PsdProfile],
     ratios: &'a [f64],
     plans: &'a [InterpPlan],
     grid_len: usize,
@@ -704,7 +713,14 @@ fn evaluate_candidate(
         vibrations_max,
         per_dataset,
         dataset_vibrs,
-    } = candidate_vibrations(imp, inputs.data, inputs.kept, inputs.ratios, inputs.curves)?;
+    } = candidate_vibrations(
+        imp,
+        inputs.data,
+        inputs.kept,
+        inputs.profiles,
+        inputs.ratios,
+        inputs.curves,
+    )?;
     let score = smoothing * (vibrations_max.powf(1.5) + vibrations_max * 0.2 + 0.01);
     let vals = if inputs.curves {
         merge_candidate_values(inputs.grid_len, inputs.plans, &per_dataset)
@@ -747,23 +763,28 @@ fn candidate_vibrations(
     imp: &Impulses,
     data: &[CalibrationData],
     kept: &[usize],
+    profiles: &[PsdProfile],
     test_ratios: &[f64],
     curves: bool,
 ) -> Result<CandidateVibrations, CoreError> {
     let mut vibrations_max = 0.0_f64;
     let mut per_dataset: Vec<Vec<f64>> = Vec::with_capacity(data.len());
     let mut dataset_vibrs: Vec<f64> = Vec::with_capacity(data.len());
-    for (d, &keep) in data.iter().zip(kept) {
+    for ((d, &keep), profile) in data.iter().zip(kept).zip(profiles) {
         let bins = &d.freq_bins[..keep];
         let psd = &d.psd_sum[..keep];
         let mut vals_max = vec![0.0_f64; if curves { bins.len() } else { 0 }];
         let mut own_max = 0.0_f64;
         for &dr in test_ratios {
-            let (vibrations, vals) = remaining_vibrations(imp, dr, bins, psd)?;
-            // With no curves wanted `vals_max` is empty and this loop does nothing.
-            for (m, v) in vals_max.iter_mut().zip(&vals) {
-                *m = m.max(*v);
-            }
+            let vibrations = if curves {
+                let (vibrations, vals) = remaining_vibrations(imp, dr, bins, psd)?;
+                for (m, v) in vals_max.iter_mut().zip(&vals) {
+                    *m = m.max(*v);
+                }
+                vibrations
+            } else {
+                remaining_ratio(imp, dr, bins, psd, profile)?
+            };
             own_max = own_max.max(vibrations);
             if vibrations > vibrations_max {
                 vibrations_max = vibrations;
@@ -782,6 +803,7 @@ fn candidate_vibrations(
 struct FitGrid {
     grid: Vec<f64>,
     kept: Vec<usize>,
+    profiles: Vec<PsdProfile>,
     plans: Vec<InterpPlan>,
 }
 
@@ -814,7 +836,17 @@ fn fit_grid(
         .zip(&kept)
         .map(|(d, &keep)| InterpPlan::new(&grid, &d.freq_bins[..keep]))
         .collect();
-    Ok(FitGrid { grid, kept, plans })
+    let profiles = data
+        .iter()
+        .zip(&kept)
+        .map(|(d, &keep)| PsdProfile::new(&d.psd_sum[..keep]))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(FitGrid {
+        grid,
+        kept,
+        profiles,
+        plans,
+    })
 }
 
 fn check_fit_memory(min_freq: f64, max_freq: f64, candidate_count: usize) -> Result<(), CoreError> {
@@ -997,10 +1029,15 @@ fn fill_curve(
 ) -> Result<(), CoreError> {
     let shaper =
         builtin(&result.name).ok_or_else(|| CoreError::UnknownShaper(result.name.clone()))?;
-    let FitGrid { grid, kept, plans } = fit_grid(data, params, &test_freqs_of(shaper, params))?;
+    let FitGrid {
+        grid,
+        kept,
+        profiles,
+        plans,
+    } = fit_grid(data, params, &test_freqs_of(shaper, params))?;
     let imp = shaper.impulses(result.freq, damping_ratio)?;
     let CandidateVibrations { per_dataset, .. } =
-        candidate_vibrations(&imp, data, &kept, &test_ratios_of(params), true)?;
+        candidate_vibrations(&imp, data, &kept, &profiles, &test_ratios_of(params), true)?;
     result.vals = merge_candidate_values(grid.len(), &plans, &per_dataset);
     Ok(())
 }
