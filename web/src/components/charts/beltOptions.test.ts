@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { beltSpectrum, beltsResult } from "@/test/fixtures";
 import { DEFAULT_CHART_THEME } from "@mjonuschat/ui-kit/chartTheme";
 
+import { LEGEND_WIDTH_FOR_BUTTONS } from "./common";
 import { beltOverlayOption, beltScatterOption, beltSingleOption, goodZoneBoundary } from "./beltOptions";
 
 const T = DEFAULT_CHART_THEME;
@@ -198,6 +199,14 @@ describe("the belt chart curves", () => {
     (option as { series: { type: string; name: string; showSymbol?: boolean; symbol?: string }[] }).series.filter(
       (s) => s.type === "line",
     );
+
+  it.each([
+    ["overlay", beltOverlayOption(beltsResult())],
+    ["single", beltSingleOption(beltSpectrum(), "A (axis 1,-1)")],
+    ["scatter", beltScatterOption(beltsResult())],
+  ])("the_%s_legend_stops_short_of_the_zoom_buttons", (_, option) => {
+    expect((option as { legend: { width?: string } }).legend.width).toBe(LEGEND_WIDTH_FOR_BUTTONS);
+  });
 
   it.each([
     ["overlay", beltOverlayOption(beltsResult())],

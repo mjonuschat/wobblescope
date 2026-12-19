@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CHART_PARTS } from "@/components/charts/register";
 import { ON_HEATMAP } from "@/components/charts/colormaps";
+import { LEGEND_WIDTH_FOR_BUTTONS } from "@/components/charts/common";
 import { LEGEND_LEFT } from "@/components/charts/options";
 import { DEFAULT_CHART_THEME } from "@mjonuschat/ui-kit/chartTheme";
 import { linspaceVibrationsResult, motorResult, vibrationsResult } from "@/test/vibrations";
@@ -459,7 +460,7 @@ describe("the speed charts' zoom", () => {
       expect("scale" in axis).toBe(false);
     }
     const first = legendsOf(option)[0];
-    expect(first.right).toBeGreaterThanOrEqual(96);
+    expect(first.width).toBe(LEGEND_WIDTH_FOR_BUTTONS);
     expect(typeof first.left).toBe("number");
     expect(first.left).toBe(64);
   });
@@ -474,7 +475,7 @@ describe("the speed charts' zoom", () => {
       expect("scale" in axis).toBe(false);
     }
     const first = legendsOf(option)[0];
-    expect(first.right).toBeGreaterThanOrEqual(96);
+    expect(first.width).toBe(LEGEND_WIDTH_FOR_BUTTONS);
     expect(typeof first.left).toBe("number");
     expect(first.left).toBe(LEGEND_LEFT);
   });

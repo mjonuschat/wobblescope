@@ -5,7 +5,7 @@ import type { BeltSpectrum } from "@/lib/generated/BeltSpectrum";
 import type { BeltsResult } from "@/lib/generated/BeltsResult";
 import { DEFAULT_CHART_THEME, type ChartTheme } from "@mjonuschat/ui-kit/chartTheme";
 
-import { BADGE_PADDING, base, splitLine, zip, zoomControls } from "./common";
+import { BADGE_PADDING, base, LEGEND_WIDTH_FOR_BUTTONS, splitLine, zip, zoomControls } from "./common";
 import { formatFrequency, formatPsd } from "./format";
 
 /** Shake&Tune's names for paired peaks, in pair order. */
@@ -144,7 +144,14 @@ export function beltOverlayOption(result: BeltsResult, theme: ChartTheme = DEFAU
     animation: false,
     tooltip: { trigger: "axis", formatter: beltAxisTooltip },
     grid: BELT_GRID,
-    legend: { type: "scroll", data: ["Belt A", "Belt B"], top: 0, left: 56, textStyle: { color: theme.text } },
+    legend: {
+      type: "scroll",
+      data: ["Belt A", "Belt B"],
+      top: 0,
+      left: 56,
+      width: LEGEND_WIDTH_FOR_BUTTONS,
+      textStyle: { color: theme.text },
+    },
     ...zoomControls(false, theme),
     yAxis: {
       type: "value",
@@ -170,7 +177,14 @@ export function beltSingleOption(
     animation: false,
     tooltip: { trigger: "axis", formatter: beltAxisTooltip },
     grid: BELT_GRID,
-    legend: { type: "scroll", data: [label], top: 0, left: 56, textStyle: { color: theme.text } },
+    legend: {
+      type: "scroll",
+      data: [label],
+      top: 0,
+      left: 56,
+      width: LEGEND_WIDTH_FOR_BUTTONS,
+      textStyle: { color: theme.text },
+    },
     ...zoomControls(false, theme),
     yAxis: {
       type: "value",
@@ -246,7 +260,14 @@ export function beltScatterOption(result: BeltsResult, theme: ChartTheme = DEFAU
     animation: false,
     tooltip: { trigger: "axis", formatter: beltScatterTooltip },
     grid: { top: 40, left: 72, right: 24, bottom: 56 },
-    legend: { type: "scroll", data: ["Ideal line", "Good zone"], top: 0, left: 56, textStyle: { color: theme.text } },
+    legend: {
+      type: "scroll",
+      data: ["Ideal line", "Good zone"],
+      top: 0,
+      left: 56,
+      width: LEGEND_WIDTH_FOR_BUTTONS,
+      textStyle: { color: theme.text },
+    },
     ...zoomControls(true, theme),
     xAxis: {
       ...axisName("Belt A", 30),

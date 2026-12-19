@@ -6,7 +6,8 @@ import { DEFAULT_CHART_THEME } from "@mjonuschat/ui-kit/chartTheme";
 import { analysis, candidate, recommendation } from "@/test/fixtures";
 
 import { palette } from "./common";
-import { LEGEND_WIDTH_FOR_BUTTONS, liveSpectrumOption, pointLabel, psdOption, summedOption } from "./options";
+import { LEGEND_WIDTH_FOR_BUTTONS } from "./common";
+import { liveSpectrumOption, pointLabel, psdOption, summedOption } from "./options";
 
 type Series = {
   name: string;

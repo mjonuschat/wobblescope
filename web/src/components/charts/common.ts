@@ -104,3 +104,12 @@ export function labelLevels(freqs: number[], gap: number): number[] {
   }
   return levels;
 }
+
+/**
+ * The widest a legend row may grow, on a chart with buttons in its top right corner (zoom, scale or
+ * expand). A scrolling legend ends in its paging arrows, which
+ * would otherwise sit under those buttons. ECharts ignores `right` on a legend and takes `width`
+ * as its maximum, so this is a share of the chart: the 560 px a chart keeps at least leaves
+ * about 190 px beside the 92 px the row starts at.
+ */
+export const LEGEND_WIDTH_FOR_BUTTONS = "66%";

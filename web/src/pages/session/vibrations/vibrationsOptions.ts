@@ -3,7 +3,7 @@ import type { EChartsCoreOption } from "echarts/core";
 import type { MotorResult } from "@/lib/generated/MotorResult";
 import type { VibrationsResult } from "@/lib/generated/VibrationsResult";
 import { INFERNO, ON_HEATMAP } from "@/components/charts/colormaps";
-import { axisTooltip, zoomControls } from "@/components/charts/common";
+import { axisTooltip, LEGEND_WIDTH_FOR_BUTTONS, zoomControls } from "@/components/charts/common";
 import { siEnergy } from "@/components/charts/format";
 import { clampIndex, closestIndex } from "@/components/charts/indexes";
 import { LEGEND_LEFT } from "@/components/charts/options";
@@ -465,7 +465,7 @@ export function speedProfileOption(
     // The vibration metric is what the chart is about, so it takes the accent and the rest stay neutral.
     color: [theme.neutral[2], theme.neutral[0], theme.neutral[1], theme.accent],
     tooltip: axisTooltip("mm/s", siEnergy),
-    legend: { type: "scroll", top: 0, left: 64, right: 96, textStyle: { color: theme.text } },
+    legend: { type: "scroll", top: 0, left: 64, width: LEGEND_WIDTH_FOR_BUTTONS, textStyle: { color: theme.text } },
     grid: { top: 48, left: 64, right: 64, bottom: 40 },
     xAxis: { type: "value", name: "Speed (mm/s)", min: "dataMin", max: "dataMax", splitLine: splitLine(theme) },
     yAxis: [
@@ -650,7 +650,7 @@ export function angularProfilesOption(
         data: MAJOR_ANGLES.map(curve),
         top: 0,
         left: LEGEND_LEFT,
-        right: 96,
+        width: LEGEND_WIDTH_FOR_BUTTONS,
         textStyle: { color: theme.text },
       },
       ...MINOR_TIERS.map((tier, i) => ({
@@ -658,6 +658,7 @@ export function angularProfilesOption(
         data: tier.angles.map(curve),
         top: 28 * (i + 1),
         left: LEGEND_LEFT,
+        width: LEGEND_WIDTH_FOR_BUTTONS,
         textStyle: { color: theme.text },
         selected: Object.fromEntries(tier.angles.map((angle) => [curve(angle), shown.includes(tier.value)])),
       })),
