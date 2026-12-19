@@ -16,21 +16,87 @@ pub fn estimate_shaper(imp: &Impulses, damping_ratio: f64, freqs: &[f64]) -> Vec
     let inv_d = 1.0 / imp.a.iter().sum::<f64>();
     let t_last = imp.t[imp.t.len() - 1];
     let df = (1.0 - damping_ratio * damping_ratio).sqrt();
-    freqs
-        .iter()
-        .map(|&f| {
-            let omega = 2.0 * PI * f;
-            let damping = damping_ratio * omega;
-            let omega_d = omega * df;
-            let (mut s, mut c) = (0.0, 0.0);
-            for (a, t) in imp.a.iter().zip(&imp.t) {
-                let w = a * (-damping * (t_last - t)).exp();
+    let direct = |f: f64| -> (f64, f64) {
+        let omega = 2.0 * PI * f;
+        let damping = damping_ratio * omega;
+        let omega_d = omega * df;
+        let (mut s, mut c) = (0.0, 0.0);
+        for (a, t) in imp.a.iter().zip(&imp.t) {
+            // At t = 0 the sine is 0 and the cosine 1, and at t = t_last the decay is 1;
+            // both are exact, so skipping the libm calls changes no result.
+            let w = if *t == t_last {
+                *a
+            } else {
+                a * (-damping * (t_last - t)).exp()
+            };
+            if *t == 0.0 {
+                c += w;
+            } else {
                 s += w * (omega_d * t).sin();
                 c += w * (omega_d * t).cos();
             }
-            (s * s + c * c).sqrt() * inv_d
+        }
+        (s, c)
+    };
+    let magnitude = |(s, c): (f64, f64)| (s * s + c * c).sqrt() * inv_d;
+
+    let Some(step) = uniform_step(freqs) else {
+        return freqs.iter().map(|&f| magnitude(direct(f))).collect();
+    };
+    // On evenly spaced bins each impulse's term is a * exp(omega * lambda) with
+    // lambda = -zeta * (t_last - t) + i * df * t, so the next bin's term is this one's times
+    // exp(d_omega * lambda). A direct evaluation every `REANCHOR` bins stops rounding from
+    // accumulating.
+    let d_omega = 2.0 * PI * step;
+    let rotations: Vec<(f64, f64)> = imp
+        .t
+        .iter()
+        .map(|t| {
+            let decay = (-damping_ratio * d_omega * (t_last - t)).exp();
+            let angle = d_omega * df * t;
+            (decay * angle.cos(), decay * angle.sin())
         })
-        .collect()
+        .collect();
+    let mut terms: Vec<(f64, f64)> = vec![(0.0, 0.0); imp.t.len()];
+    let mut out = Vec::with_capacity(freqs.len());
+    for (k, &f) in freqs.iter().enumerate() {
+        if k % REANCHOR == 0 {
+            let omega = 2.0 * PI * f;
+            for ((term, a), t) in terms.iter_mut().zip(&imp.a).zip(&imp.t) {
+                let w = a * (-damping_ratio * omega * (t_last - t)).exp();
+                let angle = omega * df * t;
+                *term = (w * angle.cos(), w * angle.sin());
+            }
+        } else {
+            for (term, (rc, rs)) in terms.iter_mut().zip(&rotations) {
+                let (c, s) = *term;
+                *term = (c * rc - s * rs, c * rs + s * rc);
+            }
+        }
+        let (c, s) = terms
+            .iter()
+            .fold((0.0, 0.0), |(c, s), (tc, ts)| (c + tc, s + ts));
+        out.push(magnitude((s, c)));
+    }
+    out
+}
+
+/// Bins between direct evaluations of the response in [`estimate_shaper`].
+const REANCHOR: usize = 32;
+
+/// The spacing of `freqs` when they are evenly spaced to within rounding, else `None`.
+fn uniform_step(freqs: &[f64]) -> Option<f64> {
+    if freqs.len() < 2 {
+        return None;
+    }
+    let step = (freqs[freqs.len() - 1] - freqs[0]) / (freqs.len() - 1) as f64;
+    let tolerance = step.abs() * 1e-9;
+    let even = step > 0.0
+        && freqs
+            .iter()
+            .enumerate()
+            .all(|(k, &f)| (f - (freqs[0] + k as f64 * step)).abs() <= tolerance);
+    even.then_some(step)
 }
 
 /// Fraction of the above-threshold vibration that remains after shaping, and the per-bin
@@ -153,4 +219,70 @@ fn bisect(func: impl Fn(f64) -> bool) -> f64 {
 pub fn find_max_accel(imp: &Impulses, scv: f64) -> f64 {
     const TARGET_SMOOTHING: f64 = 0.12;
     bisect(|accel| shaper_smoothing(imp, accel, scv) <= TARGET_SMOOTHING)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shaper::builtin;
+
+    /// The response as Klipper writes it: every term from `exp`, `sin` and `cos`.
+    fn reference(imp: &Impulses, damping_ratio: f64, freqs: &[f64]) -> Vec<f64> {
+        let inv_d = 1.0 / imp.a.iter().sum::<f64>();
+        let t_last = imp.t[imp.t.len() - 1];
+        let df = (1.0 - damping_ratio * damping_ratio).sqrt();
+        freqs
+            .iter()
+            .map(|&f| {
+                let omega = 2.0 * PI * f;
+                let (mut s, mut c) = (0.0, 0.0);
+                for (a, t) in imp.a.iter().zip(&imp.t) {
+                    let w = a * (-damping_ratio * omega * (t_last - t)).exp();
+                    s += w * (omega * df * t).sin();
+                    c += w * (omega * df * t).cos();
+                }
+                (s * s + c * c).sqrt() * inv_d
+            })
+            .collect()
+    }
+
+    fn assert_close(got: &[f64], want: &[f64]) {
+        assert_eq!(got.len(), want.len());
+        for (g, w) in got.iter().zip(want) {
+            assert!((g - w).abs() <= 1e-12, "{g} vs {w}");
+        }
+    }
+
+    #[test]
+    fn evenly_spaced_bins_match_the_direct_formula_for_every_shaper() {
+        let freqs: Vec<f64> = (0..1500).map(|k| 0.1 + f64::from(k) * 0.2).collect();
+        for name in ["zv", "mzv", "zvd", "ei", "2hump_ei", "3hump_ei"] {
+            for damping in [0.0, 0.05, 0.1, 0.15] {
+                let imp = builtin(name).unwrap().impulses(52.0, damping).unwrap();
+                assert_close(
+                    &estimate_shaper(&imp, damping, &freqs),
+                    &reference(&imp, damping, &freqs),
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn unevenly_spaced_bins_still_match_the_direct_formula() {
+        let freqs: Vec<f64> = (0..200).map(|k| f64::from(k).powf(1.3)).collect();
+        let imp = builtin("ei").unwrap().impulses(40.0, 0.1).unwrap();
+        assert_close(
+            &estimate_shaper(&imp, 0.1, &freqs),
+            &reference(&imp, 0.1, &freqs),
+        );
+    }
+
+    #[test]
+    fn a_single_bin_is_evaluated() {
+        let imp = builtin("zv").unwrap().impulses(40.0, 0.1).unwrap();
+        assert_close(
+            &estimate_shaper(&imp, 0.1, &[33.0]),
+            &reference(&imp, 0.1, &[33.0]),
+        );
+    }
 }
