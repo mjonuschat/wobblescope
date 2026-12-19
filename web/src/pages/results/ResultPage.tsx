@@ -371,7 +371,13 @@ function ResultContent({ rid, detail }: { rid: string; detail: ResultDetail }) {
       <PageHeader
         title={record.label ?? record.id}
         leading={
-          <Button render={<Link to="/results" />} variant="outline" size="icon" aria-label="Back to results">
+          <Button
+            render={<Link to="/results" />}
+            nativeButton={false}
+            variant="outline"
+            size="icon"
+            aria-label="Back to results"
+          >
             <ArrowLeftIcon />
           </Button>
         }

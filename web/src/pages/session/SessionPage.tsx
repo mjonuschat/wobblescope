@@ -27,7 +27,13 @@ export function SessionPage({ id }: { id: string }) {
         title={session?.summary.name ?? id}
         mono={!session?.summary.name}
         leading={
-          <Button render={<Link to="/sessions" />} variant="outline" size="icon" aria-label="Back to sessions">
+          <Button
+            render={<Link to="/sessions" />}
+            nativeButton={false}
+            variant="outline"
+            size="icon"
+            aria-label="Back to sessions"
+          >
             <ArrowLeftIcon />
           </Button>
         }
