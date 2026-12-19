@@ -73,14 +73,15 @@ fn response(
     let mut out = Vec::with_capacity(freqs.len());
     let mut skipping = false;
     for (k, &f) in freqs.iter().enumerate() {
-        if k % REANCHOR == 0 {
+        let anchor = k % REANCHOR == 0;
+        if anchor {
             skipping = active.is_some_and(|a| !a[k / REANCHOR]);
         }
         if skipping {
             out.push(0.0);
             continue;
         }
-        if k % REANCHOR == 0 {
+        if anchor {
             let omega = 2.0 * PI * f;
             for ((term, a), t) in terms.iter_mut().zip(&imp.a).zip(&imp.t) {
                 let w = a * (-damping_ratio * omega * (t_last - t)).exp();
@@ -119,6 +120,24 @@ fn uniform_step(freqs: &[f64]) -> Option<f64> {
     even.then_some(step)
 }
 
+/// Power relative to the PSD's peak below which an unshaped bin is not counted as vibration.
+const VIBRATION_THRESHOLD: f64 = 1.0 / SHAPER_VIBRATION_REDUCTION;
+
+fn check_psd(psd: &[f64]) -> Result<(), CoreError> {
+    if psd.iter().any(|p| !p.is_finite() || *p < 0.0) {
+        return Err(CoreError::InvalidParameter(
+            "PSD entries must be finite and non-negative".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+fn non_finite_response() -> CoreError {
+    CoreError::InvalidParameter(
+        "non-finite shaper response or remaining-vibration ratio".to_owned(),
+    )
+}
+
 /// What [`remaining_vibrations`] needs from a PSD whatever the shaper, worked out once.
 #[derive(Debug, Clone)]
 pub(crate) struct PsdProfile {
@@ -136,22 +155,20 @@ impl PsdProfile {
     /// [`CoreError::InvalidParameter`] for PSD entries that are negative or not finite;
     /// [`CoreError::FlatSignal`] when the PSD has no positive power.
     pub(crate) fn new(psd: &[f64]) -> Result<Self, CoreError> {
-        if psd.iter().any(|p| !p.is_finite() || *p < 0.0) {
-            return Err(CoreError::InvalidParameter(
-                "PSD entries must be finite and non-negative".to_owned(),
-            ));
-        }
+        check_psd(psd)?;
         let max = psd.iter().copied().fold(0.0, f64::max);
         if max <= 0.0 {
             return Err(CoreError::FlatSignal);
         }
-        let threshold = 1.0 / SHAPER_VIBRATION_REDUCTION;
         let relative: Vec<f64> = psd.iter().map(|p| p / max).collect();
-        let all: f64 = relative.iter().map(|p| (p - threshold).max(0.0)).sum();
+        let all: f64 = relative
+            .iter()
+            .map(|p| (p - VIBRATION_THRESHOLD).max(0.0))
+            .sum();
         // A response is at most 1 for non-negative amplitudes, so a bin whose relative power is
         // at or below the threshold adds nothing. The margin covers the rounding of a response
         // that comes out a hair above 1.
-        let low = threshold * (1.0 - 1e-9);
+        let low = VIBRATION_THRESHOLD * (1.0 - 1e-9);
         let active = relative
             .chunks(REANCHOR)
             .map(|block| block.iter().any(|p| *p > low))
@@ -177,6 +194,8 @@ pub(crate) fn remaining_ratio(
     profile: &PsdProfile,
 ) -> Result<f64, CoreError> {
     validate_shaper_inputs(imp, damping_ratio, freq_bins, psd)?;
+    // The bound that lets low bins be skipped (see `PsdProfile::new`) holds for non-negative
+    // amplitudes only.
     let skippable = imp.a.iter().all(|a| *a >= 0.0);
     let vals = response(
         imp,
@@ -184,17 +203,14 @@ pub(crate) fn remaining_ratio(
         freq_bins,
         skippable.then_some(profile.active.as_slice()),
     );
-    let threshold = 1.0 / SHAPER_VIBRATION_REDUCTION;
     let remaining: f64 = vals
         .iter()
         .zip(&profile.relative)
-        .map(|(v, p)| (v * p - threshold).max(0.0))
+        .map(|(v, p)| (v * p - VIBRATION_THRESHOLD).max(0.0))
         .sum();
     let ratio = remaining / profile.all;
     if !ratio.is_finite() || vals.iter().any(|v| !v.is_finite()) {
-        return Err(CoreError::InvalidParameter(
-            "non-finite shaper response or remaining-vibration ratio".to_owned(),
-        ));
+        return Err(non_finite_response());
     }
     Ok(ratio)
 }
@@ -214,17 +230,13 @@ pub fn remaining_vibrations(
 ) -> Result<(f64, Vec<f64>), CoreError> {
     validate_shaper_inputs(imp, damping_ratio, freq_bins, psd)?;
     let vals = estimate_shaper(imp, damping_ratio, freq_bins);
-    if psd.iter().any(|p| !p.is_finite() || *p < 0.0) {
-        return Err(CoreError::InvalidParameter(
-            "PSD entries must be finite and non-negative".to_owned(),
-        ));
-    }
+    check_psd(psd)?;
     let max = psd.iter().copied().fold(0.0, f64::max);
     if max <= 0.0 {
         return Err(CoreError::FlatSignal);
     }
     // The ratio is scale-invariant; working on psd / max keeps the sums from overflowing.
-    let threshold = 1.0 / SHAPER_VIBRATION_REDUCTION;
+    let threshold = VIBRATION_THRESHOLD;
     let remaining: f64 = vals
         .iter()
         .zip(psd)
@@ -233,9 +245,7 @@ pub fn remaining_vibrations(
     let all: f64 = psd.iter().map(|p| (p / max - threshold).max(0.0)).sum();
     let ratio = remaining / all;
     if !ratio.is_finite() || vals.iter().any(|v| !v.is_finite()) {
-        return Err(CoreError::InvalidParameter(
-            "non-finite shaper response or remaining-vibration ratio".to_owned(),
-        ));
+        return Err(non_finite_response());
     }
     Ok((ratio, vals))
 }
