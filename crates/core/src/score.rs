@@ -25,21 +25,59 @@ fn response(
     if imp.a.is_empty() || imp.a.len() != imp.t.len() {
         return vec![1.0; freqs.len()];
     }
-    let inv_d = 1.0 / imp.a.iter().sum::<f64>();
-    let t_last = imp.t[imp.t.len() - 1];
-    let df = (1.0 - damping_ratio * damping_ratio).sqrt();
-    let direct = |f: f64| -> (f64, f64) {
+    let shape = Shape::new(imp, damping_ratio);
+    match uniform_step(freqs) {
+        Some(step) => shape.stepped(freqs, step, active),
+        None => freqs
+            .iter()
+            .map(|&f| shape.magnitude(shape.direct(f)))
+            .collect(),
+    }
+}
+
+/// A shaper's impulses with the figures every bin's response shares.
+struct Shape<'a> {
+    imp: &'a Impulses,
+    damping_ratio: f64,
+    /// `sqrt(1 - damping_ratio^2)`.
+    df: f64,
+    t_last: f64,
+    inv_d: f64,
+}
+
+/// An impulse's term at one bin, as (cosine part, sine part).
+type Term = (f64, f64);
+
+impl<'a> Shape<'a> {
+    fn new(imp: &'a Impulses, damping_ratio: f64) -> Self {
+        Self {
+            imp,
+            damping_ratio,
+            df: (1.0 - damping_ratio * damping_ratio).sqrt(),
+            t_last: imp.t[imp.t.len() - 1],
+            inv_d: 1.0 / imp.a.iter().sum::<f64>(),
+        }
+    }
+
+    /// The response at a bin from the sums of its terms, as (sine, cosine).
+    fn magnitude(&self, (s, c): (f64, f64)) -> f64 {
+        (s * s + c * c).sqrt() * self.inv_d
+    }
+
+    /// The sums of the terms at frequency `f`, as (sine, cosine), straight from `exp`, `sin` and
+    /// `cos`.
+    fn direct(&self, f: f64) -> (f64, f64) {
         let omega = 2.0 * PI * f;
-        let damping = damping_ratio * omega;
-        let omega_d = omega * df;
+        let damping = self.damping_ratio * omega;
+        let omega_d = omega * self.df;
         let (mut s, mut c) = (0.0, 0.0);
-        for (a, t) in imp.a.iter().zip(&imp.t) {
+        for (a, t) in self.imp.a.iter().zip(&self.imp.t) {
             // At t = 0 the sine is 0 and the cosine 1, and at t = t_last the decay is 1;
             // both are exact, so skipping the libm calls changes no result.
-            let w = if *t == t_last {
+            let w = if *t == self.t_last {
                 *a
             } else {
-                a * (-damping * (t_last - t)).exp()
+                a * (-damping * (self.t_last - t)).exp()
             };
             if *t == 0.0 {
                 c += w;
@@ -49,57 +87,70 @@ fn response(
             }
         }
         (s, c)
-    };
-    let magnitude = |(s, c): (f64, f64)| (s * s + c * c).sqrt() * inv_d;
-
-    let Some(step) = uniform_step(freqs) else {
-        return freqs.iter().map(|&f| magnitude(direct(f))).collect();
-    };
-    // On evenly spaced bins each impulse's term is a * exp(omega * lambda) with
-    // lambda = -zeta * (t_last - t) + i * df * t, so the next bin's term is this one's times
-    // exp(d_omega * lambda). A direct evaluation every `REANCHOR` bins stops rounding from
-    // accumulating.
-    let d_omega = 2.0 * PI * step;
-    let rotations: Vec<(f64, f64)> = imp
-        .t
-        .iter()
-        .map(|t| {
-            let decay = (-damping_ratio * d_omega * (t_last - t)).exp();
-            let angle = d_omega * df * t;
-            (decay * angle.cos(), decay * angle.sin())
-        })
-        .collect();
-    let mut terms: Vec<(f64, f64)> = vec![(0.0, 0.0); imp.t.len()];
-    let mut out = Vec::with_capacity(freqs.len());
-    let mut skipping = false;
-    for (k, &f) in freqs.iter().enumerate() {
-        let anchor = k % REANCHOR == 0;
-        if anchor {
-            skipping = active.is_some_and(|a| !a[k / REANCHOR]);
-        }
-        if skipping {
-            out.push(0.0);
-            continue;
-        }
-        if anchor {
-            let omega = 2.0 * PI * f;
-            for ((term, a), t) in terms.iter_mut().zip(&imp.a).zip(&imp.t) {
-                let w = a * (-damping_ratio * omega * (t_last - t)).exp();
-                let angle = omega * df * t;
-                *term = (w * angle.cos(), w * angle.sin());
-            }
-        } else {
-            for (term, (rc, rs)) in terms.iter_mut().zip(&rotations) {
-                let (c, s) = *term;
-                *term = (c * rc - s * rs, c * rs + s * rc);
-            }
-        }
-        let (c, s) = terms
-            .iter()
-            .fold((0.0, 0.0), |(c, s), (tc, ts)| (c + tc, s + ts));
-        out.push(magnitude((s, c)));
     }
-    out
+
+    /// The response on evenly spaced bins `step` apart. Each impulse's term is
+    /// a * exp(omega * lambda) with lambda = -zeta * (t_last - t) + i * df * t, so the next
+    /// bin's term is this one's times exp(d_omega * lambda). A direct evaluation every
+    /// [`REANCHOR`] bins stops rounding from accumulating, and a block `active` marks unwanted
+    /// is left at 0.0.
+    fn stepped(&self, freqs: &[f64], step: f64, active: Option<&[bool]>) -> Vec<f64> {
+        let rotations = self.rotations(2.0 * PI * step);
+        let mut terms: Vec<Term> = vec![(0.0, 0.0); self.imp.t.len()];
+        let mut out = Vec::with_capacity(freqs.len());
+        let mut skipping = false;
+        for (k, &f) in freqs.iter().enumerate() {
+            let anchor = k % REANCHOR == 0;
+            if anchor {
+                skipping = active.is_some_and(|a| !a[k / REANCHOR]);
+            }
+            if skipping {
+                out.push(0.0);
+                continue;
+            }
+            if anchor {
+                self.anchor(&mut terms, f);
+            } else {
+                rotate(&mut terms, &rotations);
+            }
+            let (c, s) = terms
+                .iter()
+                .fold((0.0, 0.0), |(c, s), (tc, ts)| (c + tc, s + ts));
+            out.push(self.magnitude((s, c)));
+        }
+        out
+    }
+
+    /// What each impulse's term is multiplied by to move on one bin of `d_omega`.
+    fn rotations(&self, d_omega: f64) -> Vec<Term> {
+        self.imp
+            .t
+            .iter()
+            .map(|t| {
+                let decay = (-self.damping_ratio * d_omega * (self.t_last - t)).exp();
+                let angle = d_omega * self.df * t;
+                (decay * angle.cos(), decay * angle.sin())
+            })
+            .collect()
+    }
+
+    /// Sets every impulse's term at frequency `f` directly.
+    fn anchor(&self, terms: &mut [Term], f: f64) {
+        let omega = 2.0 * PI * f;
+        for ((term, a), t) in terms.iter_mut().zip(&self.imp.a).zip(&self.imp.t) {
+            let w = a * (-self.damping_ratio * omega * (self.t_last - t)).exp();
+            let angle = omega * self.df * t;
+            *term = (w * angle.cos(), w * angle.sin());
+        }
+    }
+}
+
+/// Moves every term one bin on by its rotation.
+fn rotate(terms: &mut [Term], rotations: &[Term]) {
+    for (term, (rc, rs)) in terms.iter_mut().zip(rotations) {
+        let (c, s) = *term;
+        *term = (c * rc - s * rs, c * rs + s * rc);
+    }
 }
 
 /// Bins between direct evaluations of the response in [`estimate_shaper`].
@@ -132,6 +183,18 @@ fn check_psd(psd: &[f64]) -> Result<(), CoreError> {
     Ok(())
 }
 
+/// The largest PSD value.
+///
+/// # Errors
+/// [`CoreError::FlatSignal`] when the PSD has no positive power.
+fn peak_power(psd: &[f64]) -> Result<f64, CoreError> {
+    let max = psd.iter().copied().fold(0.0, f64::max);
+    if max <= 0.0 {
+        return Err(CoreError::FlatSignal);
+    }
+    Ok(max)
+}
+
 fn non_finite_response() -> CoreError {
     CoreError::InvalidParameter(
         "non-finite shaper response or remaining-vibration ratio".to_owned(),
@@ -156,10 +219,7 @@ impl PsdProfile {
     /// [`CoreError::FlatSignal`] when the PSD has no positive power.
     pub(crate) fn new(psd: &[f64]) -> Result<Self, CoreError> {
         check_psd(psd)?;
-        let max = psd.iter().copied().fold(0.0, f64::max);
-        if max <= 0.0 {
-            return Err(CoreError::FlatSignal);
-        }
+        let max = peak_power(psd)?;
         let relative: Vec<f64> = psd.iter().map(|p| p / max).collect();
         let all: f64 = relative
             .iter()
@@ -231,18 +291,17 @@ pub fn remaining_vibrations(
     validate_shaper_inputs(imp, damping_ratio, freq_bins, psd)?;
     let vals = estimate_shaper(imp, damping_ratio, freq_bins);
     check_psd(psd)?;
-    let max = psd.iter().copied().fold(0.0, f64::max);
-    if max <= 0.0 {
-        return Err(CoreError::FlatSignal);
-    }
+    let max = peak_power(psd)?;
     // The ratio is scale-invariant; working on psd / max keeps the sums from overflowing.
-    let threshold = VIBRATION_THRESHOLD;
     let remaining: f64 = vals
         .iter()
         .zip(psd)
-        .map(|(v, p)| (v * (p / max) - threshold).max(0.0))
+        .map(|(v, p)| (v * (p / max) - VIBRATION_THRESHOLD).max(0.0))
         .sum();
-    let all: f64 = psd.iter().map(|p| (p / max - threshold).max(0.0)).sum();
+    let all: f64 = psd
+        .iter()
+        .map(|p| (p / max - VIBRATION_THRESHOLD).max(0.0))
+        .sum();
     let ratio = remaining / all;
     if !ratio.is_finite() || vals.iter().any(|v| !v.is_finite()) {
         return Err(non_finite_response());
@@ -336,6 +395,8 @@ mod tests {
     use super::*;
     use crate::shaper::builtin;
 
+    const ALL_SHAPERS: [&str; 6] = ["zv", "mzv", "zvd", "ei", "2hump_ei", "3hump_ei"];
+
     /// The response as Klipper writes it: every term from `exp`, `sin` and `cos`.
     fn reference(imp: &Impulses, damping_ratio: f64, freqs: &[f64]) -> Vec<f64> {
         let inv_d = 1.0 / imp.a.iter().sum::<f64>();
@@ -366,7 +427,7 @@ mod tests {
     #[test]
     fn evenly_spaced_bins_match_the_direct_formula_for_every_shaper() {
         let freqs: Vec<f64> = (0..1500).map(|k| 0.1 + f64::from(k) * 0.2).collect();
-        for name in ["zv", "mzv", "zvd", "ei", "2hump_ei", "3hump_ei"] {
+        for name in ALL_SHAPERS {
             for damping in [0.0, 0.05, 0.1, 0.15] {
                 let imp = builtin(name).unwrap().impulses(52.0, damping).unwrap();
                 assert_close(
@@ -410,7 +471,7 @@ mod tests {
             .collect();
         let profile = PsdProfile::new(&psd).unwrap();
         assert!(profile.active.iter().filter(|a| !**a).count() > 20);
-        for name in ["zv", "mzv", "zvd", "ei", "2hump_ei", "3hump_ei"] {
+        for name in ALL_SHAPERS {
             for freq in [25.0, 52.0, 61.0, 90.0] {
                 let imp = builtin(name).unwrap().impulses(freq, 0.1).unwrap();
                 let full = remaining_vibrations(&imp, 0.1, &freqs, &psd).unwrap().0;
