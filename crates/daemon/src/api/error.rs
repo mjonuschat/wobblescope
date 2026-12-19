@@ -198,6 +198,7 @@ impl From<StorageError> for ApiError {
         match e {
             StorageError::NotFound(_)
             | StorageError::NoRecording { .. }
+            | StorageError::NoAnalysis { .. }
             | StorageError::ResultNotFound(_) => Self::NotFound { message },
             StorageError::BadRequest(_) => Self::InvalidRequest { message },
             StorageError::DownloadBusy => Self::Busy { message },

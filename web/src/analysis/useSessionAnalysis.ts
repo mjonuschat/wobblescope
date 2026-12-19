@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
 import { ApiClientError } from "@/lib/api/client";
+import { getStoredAnalysis } from "@/lib/api/endpoints";
 import { queryKeys, shouldRetry } from "@/lib/api/queries";
 import type { Axis } from "@/lib/generated/Axis";
 import type { FitParams } from "@/lib/generated/FitParams";
@@ -27,6 +28,11 @@ interface Args {
   params: FitParams;
   /** Chips to include although their health or coverage would exclude them. */
   overrides?: string[];
+  /**
+   * Show the analysis the daemon stored when the test ended, if it has one. Only right while
+   * `params` are the ones the session recorded and there are no `overrides`.
+   */
+  stored?: boolean;
   client?: AnalysisClient;
 }
 
@@ -42,9 +48,10 @@ export function useSessionAnalysis({
   axis,
   params,
   overrides = NO_OVERRIDES,
+  stored = false,
   client = getAnalysisClient(),
 }: Args) {
-  const key = queryKeys.analysis(sessionId, axis ?? "X", params, overrides, meta?.created_at, resultId);
+  const key = queryKeys.analysis(sessionId, axis ?? "X", params, overrides, meta?.created_at, resultId, stored);
   const serializedKey = JSON.stringify(key);
   const currentKeyRef = useRef<string>(serializedKey);
   currentKeyRef.current = serializedKey;
@@ -54,7 +61,11 @@ export function useSessionAnalysis({
 
   const query = useQuery({
     queryKey: key,
-    queryFn: ({ signal }) => {
+    queryFn: async ({ signal }) => {
+      if (stored) {
+        const found = await getStoredAnalysis(sessionId, axis!, signal);
+        if (found) return { analysis: found.analysis, snippets: { perChip: found.snippets.per_chip }, stored: true };
+      }
       const onProgress = (p: AnalysisProgress) => {
         if (serializedKey !== currentKeyRef.current) return;
         setProgressState({ key: serializedKey, progress: p });
@@ -72,8 +83,10 @@ export function useSessionAnalysis({
   const progress: AnalysisProgress =
     progressState?.key === serializedKey ? progressState.progress : { phase: "queued" };
 
+  // A stored analysis needs no recordings, so there is nothing to have ready for the other axis.
+  const analysedHere = query.isSuccess && !query.data.stored;
   useEffect(() => {
-    if (!query.isSuccess || !meta || !axis || resultId !== undefined) return;
+    if (!analysedHere || !meta || !axis || resultId !== undefined) return;
     const scope = `${sessionId}:${meta.created_at}`;
     if (prefetchedScopeRef.current === scope) return;
     prefetchedScopeRef.current = scope;
@@ -83,7 +96,7 @@ export function useSessionAnalysis({
     for (const otherAxis of uniqueAxes) {
       client.prefetch({ sessionId, resultId, meta, axis: otherAxis });
     }
-  }, [query.isSuccess, sessionId, resultId, meta, axis, client]);
+  }, [analysedHere, sessionId, resultId, meta, axis, client]);
 
   return { ...query, progress };
 }

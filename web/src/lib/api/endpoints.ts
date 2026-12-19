@@ -1,4 +1,5 @@
 import type { Axis } from "@/lib/generated/Axis";
+import type { AxisSnapshot } from "@/lib/generated/AxisSnapshot";
 import type { AxesMapRequest } from "@/lib/generated/AxesMapRequest";
 import type { VibrationsRequest } from "@/lib/generated/VibrationsRequest";
 import type { TestKind } from "@/lib/generated/TestKind";
@@ -68,6 +69,16 @@ export function listSessions(filters: SessionFilters = {}, signal?: AbortSignal)
 
 export function getSession(id: string, signal?: AbortSignal) {
   return apiJson<SessionDetail>(`sessions/${encodeURIComponent(id)}`, { signal });
+}
+
+/** The analysis the daemon stored when the test ended, or null when the session has none for the axis. */
+export async function getStoredAnalysis(id: string, axis: Axis, signal?: AbortSignal): Promise<AxisSnapshot | null> {
+  try {
+    return await apiJson<AxisSnapshot>(`sessions/${encodeURIComponent(id)}/analysis/${axis}`, { signal });
+  } catch (error) {
+    if (error instanceof ApiClientError && error.status === 404) return null;
+    throw error;
+  }
 }
 
 export function getStorage(signal?: AbortSignal) {

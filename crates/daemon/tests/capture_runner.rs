@@ -19,7 +19,10 @@ use wobblescope::moonraker::settings::parse_settings;
 use wobblescope_core::axes_map::Mounting;
 use wobblescope_core::direction::Direction;
 use wobblescope_core::eligibility::{Coverage, Health};
-use wobblescope_core::fit::Axis;
+use wobblescope_core::fit::{Axis, FitParams};
+use wobblescope_core::multichip::analyze;
+use wobblescope_session::bridge::{dataset_inputs, with_sweep};
+use wobblescope_session::fs::open_session;
 use wobblescope_session::meta::{AXES_MAP_DIRECTIONS, Mode, Outcome, SessionKind};
 
 const CHIPS: [&str; 2] = ["adxl345", "lis2dw ebb36"];
@@ -87,6 +90,36 @@ async fn two_chips_two_axes_one_point_finish_as_a_complete_session() {
     assert_eq!(rig.storage.usage().unwrap().reserved_bytes, 0);
     assert_eq!(rig.leftovers(), [id]);
     assert!(!rig.slot.is_held());
+}
+
+#[tokio::test]
+async fn a_finished_shaper_test_stores_the_analysis_of_each_axis_with_the_recorded_settings() {
+    let rig = rig().await;
+    rig.sim
+        .printer
+        .set_field("toolhead", "square_corner_velocity", json!(8.0));
+    let task = start(&rig, &test_plan(&CHIPS, &[Axis::X, Axis::Y])).await;
+    let id = rig.finished().await.session_id.unwrap();
+    task.await.unwrap();
+    let session = open_session(&common::sessions_dir(rig.dir.path()), &id).unwrap();
+    let meta = session.meta();
+    let params = FitParams {
+        scv: 8.0,
+        ..FitParams::default()
+    };
+    for axis in [Axis::X, Axis::Y] {
+        let stored = rig.storage.stored_analysis(&id, axis).unwrap();
+        let inputs = dataset_inputs(meta, axis, |file| session.load(file)).unwrap();
+        assert_eq!(stored.axis, axis);
+        assert_eq!(
+            stored.analysis,
+            analyze(&inputs, &with_sweep(&params, meta)).unwrap()
+        );
+        assert_eq!(stored.snippets.per_chip.len(), CHIPS.len());
+    }
+    // The stored files count towards the session's size.
+    let listed = rig.storage.get(&id).unwrap().size_bytes;
+    assert_eq!(listed, session.size_bytes().unwrap());
 }
 
 #[tokio::test]

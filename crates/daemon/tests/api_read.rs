@@ -440,3 +440,46 @@ async fn a_name_of_only_punctuation_downloads_as_its_id() {
         "attachment; filename=\"s1.zip\""
     );
 }
+
+#[tokio::test]
+async fn the_stored_analysis_is_served_per_axis_and_counts_towards_the_session() {
+    let dir = TempDir::new().unwrap();
+    seal_in(
+        dir.path(),
+        &Spec::new("a", "2026-10-01T10:00:00Z").samples(20_000),
+    );
+    let (s, _) = open(dir.path(), BIG);
+    let before = s.usage().unwrap().used_bytes;
+    let app = app(Some(s.clone()));
+    let (status, _) = json(&app, "GET", "/api/sessions/a/analysis/X").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    s.analyse_session("a").unwrap();
+    let (status, body) = json(&app, "GET", "/api/sessions/a/analysis/X").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["axis"], "X");
+    assert_eq!(body["analysis"]["per_chip"][0]["chip"], "adxl345");
+    let file = sessions_dir(dir.path()).join("a/analysis-x.json.zst");
+    let size = std::fs::metadata(&file).unwrap().len();
+    assert_eq!(s.usage().unwrap().used_bytes, before + size);
+
+    // The session has no Y recording, and Z is no axis an analysis exists for.
+    let (status, _) = json(&app, "GET", "/api/sessions/a/analysis/Y").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = json(&app, "GET", "/api/sessions/a/analysis/Z").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn a_damaged_stored_analysis_is_served_as_missing() {
+    let dir = TempDir::new().unwrap();
+    seal_in(dir.path(), &Spec::new("a", "2026-10-01T10:00:00Z"));
+    let (s, _) = open(dir.path(), BIG);
+    std::fs::write(
+        sessions_dir(dir.path()).join("a/analysis-x.json.zst"),
+        b"not a zstd frame",
+    )
+    .unwrap();
+    let (status, _) = json(&app(Some(s)), "GET", "/api/sessions/a/analysis/X").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

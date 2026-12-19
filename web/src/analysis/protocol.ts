@@ -114,6 +114,8 @@ export interface AnalysisResult {
      */
     perChip: (string[] | null)[];
   };
+  /** True when the daemon stored this when the test ended, rather than the worker computing it. */
+  stored?: boolean;
 }
 
 export type WorkerResponse =

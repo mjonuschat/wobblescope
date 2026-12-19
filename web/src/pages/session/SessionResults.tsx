@@ -5,6 +5,7 @@ import { Panel } from "@mjonuschat/ui-kit/Panel";
 import { axisTabClass, axisTabsListClass } from "@/lib/axisTabs";
 import { useResultsLayout } from "@/lib/resultsLayout";
 import { Waiting } from "@/components/Waiting";
+import { Button } from "@mjonuschat/ui-kit/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@mjonuschat/ui-kit/ui/tabs";
 import { useSession } from "@/lib/api/queries";
 import type { Axis } from "@/lib/generated/Axis";
@@ -158,6 +159,7 @@ function Loaded({ id, meta, header }: { id: string; meta: SessionMeta; header: H
   // The settings the user applied. Until they do, the fit starts from what the session recorded.
   const [applied, setApplied] = useState<FitParams | null>(null);
   const [overrides, setOverrides] = useState<string[]>([]);
+  const [reanalyse, setReanalyse] = useState(false);
 
   // Only a session of X and Y segments gets here, so no vector is dropped.
   const axes = sessionAxes(meta);
@@ -165,10 +167,12 @@ function Loaded({ id, meta, header }: { id: string; meta: SessionMeta; header: H
   const together = layout === "side-by-side" && axes.length >= 2;
   const baseline = together ? baselineForAxes(meta, axes) : baselineFor(meta, axis ?? "X");
   const params = applied ?? baseline.params;
+  // The daemon analysed with the recorded settings, so anything else is analysed here.
+  const stored = applied === null && overrides.length === 0 && !reanalyse;
   // Every axis is analysed, so that a save keeps both and a switch of tab shows at once.
   const queries = [
-    useSessionAnalysis({ sessionId: id, meta, axis: axes[0] ?? null, params, overrides }),
-    useSessionAnalysis({ sessionId: id, meta, axis: axes[1] ?? null, params, overrides }),
+    useSessionAnalysis({ sessionId: id, meta, axis: axes[0] ?? null, params, overrides, stored }),
+    useSessionAnalysis({ sessionId: id, meta, axis: axes[1] ?? null, params, overrides, stored }),
   ];
   const queryOf = (a: Axis) => queries[Math.max(0, axes.indexOf(a))];
   const query = queryOf(axis ?? "X");
@@ -193,6 +197,7 @@ function Loaded({ id, meta, header }: { id: string; meta: SessionMeta; header: H
     chips.push(choice.chip);
 
   const supplying = recommendedChips(selection);
+  const shownStored = queries.map((q) => q.data).find((data) => data?.stored);
 
   const save =
     axis === null ? null : (
@@ -243,6 +248,16 @@ function Loaded({ id, meta, header }: { id: string; meta: SessionMeta; header: H
   return (
     <div className="space-y-4">
       {header(actions)}
+      {shownStored && (
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="text-sm text-muted-foreground">
+            Analysed by version {shownStored.analysis.core_version} when the test ended.
+          </p>
+          <Button type="button" variant="outline" size="sm" onClick={() => setReanalyse(true)}>
+            Re-analyse
+          </Button>
+        </div>
+      )}
       {axis === null ? (
         <p className="text-sm">This session has no recordings to analyse.</p>
       ) : (

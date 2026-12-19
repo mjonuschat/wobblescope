@@ -7,6 +7,7 @@ use wobblescope_core::direction::Direction;
 use wobblescope_core::eligibility::{
     Coverage, DatasetDecision, DatasetInput, Decision, Health, select_eligible,
 };
+use wobblescope_core::fit::{FitParams, sweep_max_freq, sweep_max_shaper_freq};
 use wobblescope_core::vibrations::{
     ANCHOR_MARGIN_SECONDS, Grid, Kinematics, MeasuredCurve, StepInput, VibrationsParams,
     VibrationsResult, analyze_chip, constant_speed_stretches, stretch_window, worst_case,
@@ -148,6 +149,22 @@ pub fn apply_overrides(inputs: &mut [DatasetInput], chips: &[String]) {
             input.include_override = true;
         }
     }
+}
+
+/// `params` with what the session recorded about its sweep. When the sweep is known and `params`
+/// sets no `max_freq`, the fit reads up to [`sweep_max_freq`] of the sweep end, and likewise the
+/// shaper search up to [`sweep_max_shaper_freq`] when it sets no `max_shaper_freq`. The sweep rate
+/// lets the damping ratio be estimated from a longer window when it sets no `sweep_rate`.
+pub fn with_sweep(params: &FitParams, meta: &SessionMeta) -> FitParams {
+    let mut params = params.clone();
+    if let Some(sweep) = &meta.settings {
+        params.max_freq = params.max_freq.or(Some(sweep_max_freq(sweep.freq_end)));
+        params.max_shaper_freq = params
+            .max_shaper_freq
+            .or(Some(sweep_max_shaper_freq(sweep.freq_end)));
+        params.sweep_rate = params.sweep_rate.or(Some(sweep.hz_per_sec));
+    }
+    params
 }
 
 /// What an axes-map analysis made of one chip.

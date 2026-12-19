@@ -56,14 +56,52 @@ pub fn encode_samples(samples: &RawSamples) -> Result<Vec<u8>, SessionError> {
             payload.extend_from_slice(&v.to_le_bytes());
         }
     }
+    Ok(compress(&payload))
+}
+
+/// Compresses `bytes` as one zstd frame with a content checksum.
+pub(crate) fn compress(bytes: &[u8]) -> Vec<u8> {
     let mut compressor = FrameCompressor::new(CompressionLevel::Default);
     compressor.set_content_checksum(true);
-    compressor.set_source(payload.as_slice());
+    compressor.set_source(bytes);
     compressor.set_drain(Vec::new());
     compressor.compress();
-    Ok(compressor
+    compressor
         .take_drain()
-        .expect("the drain was set before compressing"))
+        .expect("the drain was set before compressing")
+}
+
+/// Undoes [`compress`], refusing a frame that holds more than `limit` bytes.
+///
+/// # Errors
+/// [`SessionError::Corrupt`] above `limit`, or the error of a damaged frame.
+#[cfg(feature = "fs")]
+pub(crate) fn decompress(bytes: &[u8], limit: u64) -> Result<Vec<u8>, SessionError> {
+    check_frame_prefix(bytes)?;
+    let mut out = Vec::new();
+    frames(bytes)?
+        .take(limit + 1)
+        .read_to_end(&mut out)
+        .map_err(map_io)?;
+    if out.len() as u64 > limit {
+        return Err(SessionError::Corrupt(format!(
+            "holds more than {limit} bytes"
+        )));
+    }
+    Ok(out)
+}
+
+/// A reader of the frames in `bytes` that checks their window size and checksum.
+fn frames(bytes: &[u8]) -> Result<Frames<'_>, SessionError> {
+    let mut decoder = FrameDecoder::new();
+    decoder
+        .set_max_window_size(MAX_WINDOW)
+        .map_err(|e| SessionError::Corrupt(e.to_string()))?;
+    decoder.set_content_checksum(ContentChecksum::Verify);
+    Ok(Frames {
+        decoder: StreamingDecoder::new_with_decoder(bytes, decoder),
+        finished: Vec::new(),
+    })
 }
 
 /// Decodes a sample file.
@@ -77,15 +115,7 @@ pub fn encode_samples(samples: &RawSamples) -> Result<Vec<u8>, SessionError> {
 /// truncation, trailing data or a damaged frame. Never fewer samples than claimed.
 pub fn decode_samples(bytes: &[u8]) -> Result<RawSamples, SessionError> {
     check_frame_prefix(bytes)?;
-    let mut decoder = FrameDecoder::new();
-    decoder
-        .set_max_window_size(MAX_WINDOW)
-        .map_err(|e| SessionError::Corrupt(e.to_string()))?;
-    decoder.set_content_checksum(ContentChecksum::Verify);
-    let mut stream = Frames {
-        decoder: StreamingDecoder::new_with_decoder(bytes, decoder),
-        finished: Vec::new(),
-    };
+    let mut stream = frames(bytes)?;
 
     let n = read_header(&mut stream)?;
     let mut samples = RawSamples::default();

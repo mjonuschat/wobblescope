@@ -279,6 +279,7 @@ fn session_routes() -> Router<ApiState> {
                 .delete(sessions::delete),
         )
         .route("/sessions/{id}/name", put(sessions::rename))
+        .route("/sessions/{id}/analysis/{axis}", get(sessions::analysis))
         .route(
             "/sessions/{id}/samples/{chip}/{segment}",
             get(samples::download),

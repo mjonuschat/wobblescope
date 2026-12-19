@@ -6,6 +6,7 @@
 //! them on a blocking thread.
 
 pub mod admission;
+mod analysis;
 pub mod capture;
 pub mod estimate;
 pub mod index;
@@ -21,6 +22,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde::Serialize;
+use wobblescope_core::fit::Axis;
 use wobblescope_session::SessionError;
 use wobblescope_session::fs::{
     Session, open_session, remove_session, set_session_name, sweep_leftovers,
@@ -112,6 +114,14 @@ pub enum StorageError {
         chip: u32,
         /// Segment position asked for.
         segment: usize,
+    },
+    /// The session holds no readable analysis of this axis.
+    #[error("session {id} has no stored analysis of axis {axis:?}")]
+    NoAnalysis {
+        /// The session.
+        id: String,
+        /// The axis asked for.
+        axis: Axis,
     },
     #[error("session {0} was replaced since it was analysed")]
     SessionChanged(String),

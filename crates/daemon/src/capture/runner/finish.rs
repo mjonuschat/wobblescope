@@ -9,6 +9,7 @@ use crate::capture::preflight::quarantine_duration;
 use crate::capture::recorder::{ChipSummary, Recorder};
 use crate::capture::seal::{Sealing, abandon, seal};
 use crate::moonraker::status::KlippyState;
+use crate::storage::run_blocking;
 
 impl Run {
     /// Sends the after hook, unless Klipper is down, a stop
@@ -117,6 +118,12 @@ impl Run {
         let reason = failure.as_ref().map(|f| f.reason.clone());
         let code = failure.as_ref().and_then(|f| f.code);
         let mut finished = self.finish_storage(summaries, reason).await;
+        // A failed test may have left the machine in trouble, so its analysis waits for a browser.
+        if failure.is_none()
+            && let Some(session) = finished.session_id.clone()
+        {
+            self.analyse(session).await;
+        }
         finished.code = code;
         finished.needs_restart = needs_restart;
         self.end(
@@ -152,6 +159,20 @@ impl Run {
             f
         });
         (failure, confirmed_down)
+    }
+
+    /// Analyses the sealed session before the test is shown as ended, so the page that opens then
+    /// finds the result. The slot is still held, so no other test runs meanwhile. A failure is only
+    /// logged: the session is safe and the browser can analyse it.
+    async fn analyse(&self, session: String) {
+        let storage = self.r.storage.clone();
+        let id = session.clone();
+        let error = match run_blocking(move || storage.analyse_session(&id)).await {
+            Ok(Ok(())) => return,
+            Ok(Err(e)) => e.to_string(),
+            Err(e) => e,
+        };
+        tracing::warn!(session, error, "could not analyse the session");
     }
 
     async fn finish_storage(

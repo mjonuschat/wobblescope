@@ -11,12 +11,24 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use wobblescope_core::RawSamples;
+use wobblescope_core::fit::Axis;
 
 use crate::SessionError;
-use crate::codec::{decode_samples, encode_samples};
+use crate::codec::{compress, decode_samples, decompress, encode_samples};
 use crate::meta::{SegmentFile, SessionMeta, normalize_name, validate_session_id};
 
 pub(crate) const META_FILE: &str = "meta.json";
+
+/// Largest decompressed analysis a session may hold.
+const MAX_ANALYSIS: u64 = 16 << 20;
+
+/// The file that holds the stored analysis of `axis`.
+fn analysis_file(axis: Axis) -> &'static str {
+    match axis {
+        Axis::X => "analysis-x.json.zst",
+        Axis::Y => "analysis-y.json.zst",
+    }
+}
 
 /// A sealed session opened for reading.
 #[derive(Debug)]
@@ -87,6 +99,48 @@ impl Session {
             }
         }
         Ok(total)
+    }
+}
+
+impl Session {
+    /// Stores `json` as the analysis of `axis`, compressed, replacing an earlier one atomically.
+    ///
+    /// # Errors
+    /// [`SessionError::Io`] when the file cannot be written; no partial file is left under the
+    /// final name.
+    pub fn write_analysis(&self, axis: Axis, json: &[u8]) -> Result<(), SessionError> {
+        let name = analysis_file(axis);
+        let staging = self.dir.join(format!("{name}.tmp"));
+        // A crash can leave the staging file behind, which `write_synced` would refuse.
+        if fs::symlink_metadata(&staging).is_ok() {
+            remove_entry(&staging)?;
+        }
+        let written = write_synced(&staging, &compress(json))
+            .and_then(|()| Ok(fs::rename(&staging, self.dir.join(name))?));
+        if let Err(e) = written {
+            let _ = fs::remove_file(&staging);
+            return Err(e);
+        }
+        sync_dir(&self.dir);
+        Ok(())
+    }
+
+    /// The stored analysis of `axis` as JSON, or `None` when the session has none.
+    ///
+    /// # Errors
+    /// [`SessionError::UnsafePath`] for a non-regular file, the error of a damaged file, or an
+    /// I/O error.
+    pub fn read_analysis(&self, axis: Axis) -> Result<Option<Vec<u8>>, SessionError> {
+        let path = self.dir.join(analysis_file(axis));
+        match fs::symlink_metadata(&path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e.into()),
+            Ok(_) => {}
+        }
+        Ok(Some(decompress(
+            &fs::read(regular_file(&path)?)?,
+            MAX_ANALYSIS,
+        )?))
     }
 }
 

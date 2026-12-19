@@ -12,6 +12,7 @@ use wobblescope_session::meta::{SessionKind, SessionMeta};
 use super::error::{ApiBody, ApiError, ApiJson, ApiPath, ApiQuery};
 use super::{ApiState, ImportPermit, Store, blocking};
 use crate::csv_import::{ImportOptions, import_csv};
+use crate::results::record::AxisSnapshot;
 use crate::storage::Usage;
 use crate::storage::index::{ListFilter, Summary, created_at_unix};
 
@@ -109,6 +110,16 @@ pub(super) async fn detail(
 ) -> Result<Json<SessionDetail>, ApiError> {
     let (summary, meta) = blocking(move || Ok(storage.session(&id)?)).await?;
     Ok(Json(SessionDetail { summary, meta }))
+}
+
+/// `GET /api/sessions/{id}/analysis/{axis}`: the analysis stored when the test ended.
+pub(super) async fn analysis(
+    Store(storage): Store,
+    ApiPath((id, axis)): ApiPath<(String, Axis)>,
+) -> Result<Json<AxisSnapshot>, ApiError> {
+    Ok(Json(
+        blocking(move || Ok(storage.stored_analysis(&id, axis)?)).await?,
+    ))
 }
 
 pub(super) async fn usage(Store(storage): Store) -> Result<Json<Usage>, ApiError> {

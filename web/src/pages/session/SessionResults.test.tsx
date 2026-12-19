@@ -84,6 +84,34 @@ describe("the session results", () => {
     expect(fake.belts).not.toHaveBeenCalled();
   });
 
+  it("axes_shows_the_stored_analysis_without_analysing_until_asked_to", async () => {
+    fake.analyze.mockResolvedValue({ analysis: analysis(), snippets: { perChip: [null, null] } });
+    const stored = { ...analysis(), core_version: "0.0.1" };
+    stubApi(({ url }) => {
+      if (url.pathname.endsWith("/sessions/s1")) return { body: { summary: summary("s1"), meta: twoAxisMeta() } };
+      const axis = url.pathname.match(/\/sessions\/s1\/analysis\/([XY])$/)?.[1];
+      return axis
+        ? { body: { axis, analysis: stored, snippets: { worst_case: null, per_chip: [null, null] } } }
+        : { status: 404, body: { error: "not_found", message: "no such path" } };
+    });
+    renderResults();
+    expect(await screen.findByText("Analysed by version 0.0.1 when the test ended.")).toBeTruthy();
+    expect(await screen.findByRole("img", { name: /^(?!Spectrogram)/ })).toBeTruthy();
+    expect(fake.analyze).not.toHaveBeenCalled();
+    expect(fake.prefetch).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Re-analyse" }));
+    await waitFor(() => expect(fake.analyze).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Re-analyse" })).toBeNull());
+  });
+
+  it("axes_analyses_a_session_without_a_stored_analysis", async () => {
+    fake.analyze.mockResolvedValue({ analysis: analysis(), snippets: { perChip: [null, null] } });
+    serve("axes", twoAxisMeta());
+    renderResults();
+    await waitFor(() => expect(fake.analyze).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole("button", { name: "Re-analyse" })).toBeNull();
+  });
+
   it("axes_puts_the_selection_controls_above_the_axis_views", async () => {
     fake.analyze.mockResolvedValue({ analysis: analysis(), snippets: { perChip: [null, null] } });
     serve("axes", twoAxisMeta());

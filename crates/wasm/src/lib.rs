@@ -14,9 +14,7 @@ use wobblescope_core::belts_run::{BeltsAnalysis, analyze_belts};
 use wobblescope_core::direction::Direction;
 use wobblescope_core::eligibility::DatasetInput;
 use wobblescope_core::error::CoreError;
-use wobblescope_core::fit::{
-    Axis, FitParams, Recommendation, sweep_max_freq, sweep_max_shaper_freq,
-};
+use wobblescope_core::fit::{Axis, FitParams, Recommendation};
 use wobblescope_core::multichip::{Analysis, analyze};
 use wobblescope_core::selection::{Profile, Selection, SourceChoice, select};
 use wobblescope_core::spectrogram::{Spectrogram, spectrogram_of};
@@ -24,7 +22,7 @@ use wobblescope_core::spectrum::{LiveSpectrum, Peak, Spectrum, top_peaks};
 use wobblescope_session::SessionError;
 use wobblescope_session::bridge::{
     AxesMapChip, ChipCapture, VibrationsAnalysis, analyze_vibrations, apply_overrides,
-    axes_map_inputs, axes_map_params, belt_inputs, dataset_inputs,
+    axes_map_inputs, axes_map_params, belt_inputs, dataset_inputs, with_sweep,
 };
 use wobblescope_session::codec::decode_samples;
 use wobblescope_session::meta::SessionMeta;
@@ -72,11 +70,8 @@ impl Session {
         self.files.insert(name.to_owned(), bytes);
     }
 
-    /// Analyses every recording of `axis` with `core`. When `params` sets no `max_freq` and the
-    /// session recorded its sweep, the fit reads up to [`sweep_max_freq`] of the sweep end, and likewise the shaper search up to
-    /// [`sweep_max_shaper_freq`] when it sets no `max_shaper_freq`, and the sweep rate lets the damping ratio be
-    /// estimated from a longer window when it sets no `sweep_rate`. Files are decoded one at a time for the
-    /// call only. The chips named in `overrides` are included even when their health or
+    /// Analyses every recording of `axis` with `core`. What `params` leaves unset follows the
+    /// recorded sweep, as [`with_sweep`] says. Files are decoded one at a time for the call only. The chips named in `overrides` are included even when their health or
     /// coverage would exclude them; the result's eligibility says so. A damaged file, or one
     /// holding a different number of samples than the metadata records, is reported in the
     /// result as dropped or failed rather than stopping the analysis.
@@ -91,15 +86,7 @@ impl Session {
     ) -> Result<Analysis, AnalyzeError> {
         let mut inputs = self.inputs(axis)?;
         apply_overrides(&mut inputs, overrides);
-        let mut params = params.clone();
-        if let Some(sweep) = &self.meta.settings {
-            params.max_freq = params.max_freq.or(Some(sweep_max_freq(sweep.freq_end)));
-            params.max_shaper_freq = params
-                .max_shaper_freq
-                .or(Some(sweep_max_shaper_freq(sweep.freq_end)));
-            params.sweep_rate = params.sweep_rate.or(Some(sweep.hz_per_sec));
-        }
-        Ok(analyze(&inputs, &params)?)
+        Ok(analyze(&inputs, &with_sweep(params, &self.meta))?)
     }
 
     /// The time-frequency map of the recording of `chip` at probe point `point` on `axis`, up to
