@@ -605,7 +605,7 @@ pub fn fit_shaper(
     let data = &*checked_data(data)?;
     let params = &with_ceiling_in_range(params, data);
     let damping = resolve_damping(data, params, None);
-    fit_with_damping(shaper, data, params, damping.ratio)
+    fit_with_damping(shaper, data, params, damping.ratio, true)
 }
 
 fn checked_data(data: &[CalibrationData]) -> Result<Cow<'_, [CalibrationData]>, CoreError> {
@@ -626,12 +626,15 @@ fn exceeds_smoothing_limit(params: &FitParams, smoothing: f64) -> bool {
         .is_some_and(|limit| limit != 0.0 && smoothing > limit)
 }
 
-/// [`fit_shaper`] for normalised, well formed `data` and a resolved damping ratio.
+/// [`fit_shaper`] for normalised, well formed `data` and a resolved damping ratio. Without
+/// `curves` the results' `vals` are left empty: the search does not need them, and
+/// [`fill_curve`] makes them for the few results that are kept.
 fn fit_with_damping(
     shaper: &dyn Shaper,
     data: &[CalibrationData],
     params: &FitParams,
     damping_ratio: f64,
+    curves: bool,
 ) -> Result<ShaperFit, CoreError> {
     let test_ratios = test_ratios_of(params);
     let test_freqs = test_freqs_of(shaper, params);
@@ -656,6 +659,7 @@ fn fit_with_damping(
                 ratios: &test_ratios,
                 plans: &plans,
                 grid_len: grid.len(),
+                curves,
             },
         )?);
         let last = results.len() - 1;
@@ -683,6 +687,7 @@ struct CandidateInputs<'a> {
     ratios: &'a [f64],
     plans: &'a [InterpPlan],
     grid_len: usize,
+    curves: bool,
 }
 
 fn evaluate_candidate(
@@ -699,9 +704,13 @@ fn evaluate_candidate(
         vibrations_max,
         per_dataset,
         dataset_vibrs,
-    } = candidate_vibrations(imp, inputs.data, inputs.kept, inputs.ratios)?;
+    } = candidate_vibrations(imp, inputs.data, inputs.kept, inputs.ratios, inputs.curves)?;
     let score = smoothing * (vibrations_max.powf(1.5) + vibrations_max * 0.2 + 0.01);
-    let vals = merge_candidate_values(inputs.grid_len, inputs.plans, &per_dataset);
+    let vals = if inputs.curves {
+        merge_candidate_values(inputs.grid_len, inputs.plans, &per_dataset)
+    } else {
+        Vec::new()
+    };
     Ok(CalibrationResult {
         name: shaper.name().to_owned(),
         freq: test_freq,
@@ -739,6 +748,7 @@ fn candidate_vibrations(
     data: &[CalibrationData],
     kept: &[usize],
     test_ratios: &[f64],
+    curves: bool,
 ) -> Result<CandidateVibrations, CoreError> {
     let mut vibrations_max = 0.0_f64;
     let mut per_dataset: Vec<Vec<f64>> = Vec::with_capacity(data.len());
@@ -746,10 +756,11 @@ fn candidate_vibrations(
     for (d, &keep) in data.iter().zip(kept) {
         let bins = &d.freq_bins[..keep];
         let psd = &d.psd_sum[..keep];
-        let mut vals_max = vec![0.0_f64; bins.len()];
+        let mut vals_max = vec![0.0_f64; if curves { bins.len() } else { 0 }];
         let mut own_max = 0.0_f64;
         for &dr in test_ratios {
             let (vibrations, vals) = remaining_vibrations(imp, dr, bins, psd)?;
+            // With no curves wanted `vals_max` is empty and this loop does nothing.
             for (m, v) in vals_max.iter_mut().zip(&vals) {
                 *m = m.max(*v);
             }
@@ -951,7 +962,7 @@ fn fit_shapers(
         let ShaperFit {
             freq_bins: grid,
             results: mut fit,
-        } = fit_with_damping(shaper, data, params, damping_ratio)?;
+        } = fit_with_damping(shaper, data, params, damping_ratio, false)?;
         // Every shaper's grid starts at the same bin, so the longest holds the others.
         if grid.len() > freq_bins.len() {
             freq_bins = grid;
@@ -963,7 +974,10 @@ fn fit_shapers(
         all.push(shaper_res);
     }
 
-    let best = prefer_non_zv(best.expect("at least one shaper is evaluated"), &all);
+    let mut best = prefer_non_zv(best.expect("at least one shaper is evaluated"), &all);
+    for result in all.iter_mut().chain(std::iter::once(&mut best)) {
+        fill_curve(result, data, params, damping_ratio)?;
+    }
 
     Ok(ShaperSearch {
         best,
@@ -971,6 +985,24 @@ fn fit_shapers(
         max_freq_used,
         freq_bins,
     })
+}
+
+/// Makes the `vals` of a result the search left empty, from its shaper, frequency and the same
+/// datasets, grid and damping ratio the search used.
+fn fill_curve(
+    result: &mut CalibrationResult,
+    data: &[CalibrationData],
+    params: &FitParams,
+    damping_ratio: f64,
+) -> Result<(), CoreError> {
+    let shaper =
+        builtin(&result.name).ok_or_else(|| CoreError::UnknownShaper(result.name.clone()))?;
+    let FitGrid { grid, kept, plans } = fit_grid(data, params, &test_freqs_of(shaper, params))?;
+    let imp = shaper.impulses(result.freq, damping_ratio)?;
+    let CandidateVibrations { per_dataset, .. } =
+        candidate_vibrations(&imp, data, &kept, &test_ratios_of(params), true)?;
+    result.vals = merge_candidate_values(grid.len(), &plans, &per_dataset);
+    Ok(())
 }
 
 fn prefer_non_zv(mut best: CalibrationResult, all: &[CalibrationResult]) -> CalibrationResult {
