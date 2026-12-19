@@ -5,6 +5,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-19
+
 ### Added
 
 - Export a result as a PNG or PDF report on one A3 landscape page:
@@ -28,4 +30,5 @@ All notable changes to this project are documented in this file. The format foll
 - Chart legends no longer overlap zoom buttons, curves or labels.
 - A combined pick names its chips.
 
-[Unreleased]: https://github.com/mjonuschat/wobblescope/compare/v0.4.5...HEAD
+[Unreleased]: https://github.com/mjonuschat/wobblescope/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/mjonuschat/wobblescope/compare/v0.4.5...v0.5.0
