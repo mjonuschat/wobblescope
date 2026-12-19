@@ -92,14 +92,17 @@ jobs:
             test -s "dist/$asset" || { echo "missing asset $asset"; exit 1; }
           done
           test "$(find dist -type f | wc -l)" -eq 6
-      - name: Generate release notes
-        id: changelog
-        uses: orhun/git-cliff-action@v4
+      - uses: taiki-e/install-action@v2
         with:
-          config: cliff.toml
-          args: --latest --strip header
-        env:
-          OUTPUT: CHANGES.md
+          tool: parse-changelog
+      - name: Extract the release notes
+        id: changelog
+        run: |
+          {
+            echo 'content<<CHANGELOG_EOF'
+            parse-changelog CHANGELOG.md "${GITHUB_REF_NAME#v}"
+            echo 'CHANGELOG_EOF'
+          } >> "$GITHUB_OUTPUT"
       - name: Upload the assets to the release
         uses: svenstaro/upload-release-action@v2
         with:

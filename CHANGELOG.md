@@ -1,0 +1,31 @@
+# Changelog
+
+All notable changes to this project are documented in this file. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased]
+
+### Added
+
+- Export a result as a PNG or PDF report on one A3 landscape page:
+  - resonance results, from the session and result pages
+  - vibrations profiles
+  - belts comparisons
+  - axes maps
+- Sessions record the steppers' settings, and reports show them.
+- A warning when a chip's reading of gravity varies over seconds.
+- Sensor faults and analyses that cannot run are explained in the result box.
+- A vibrations step shows its target speed while it runs.
+- A tooltip on the session download button.
+
+### Changed
+
+- Analysis is faster, and a session's two axes are analysed in parallel.
+
+### Fixed
+
+- One segment without a move no longer stops the other segments from being used.
+- Chart legends no longer overlap zoom buttons, curves or labels.
+- A combined pick names its chips.
+
+[Unreleased]: https://github.com/mjonuschat/wobblescope/compare/v0.4.5...HEAD
