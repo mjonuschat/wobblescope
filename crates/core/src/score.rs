@@ -10,6 +10,18 @@ use crate::shaper::{Impulses, SHAPER_VIBRATION_REDUCTION};
 ///
 /// An empty impulse sequence is the identity shaper: the response is 1 everywhere.
 pub fn estimate_shaper(imp: &Impulses, damping_ratio: f64, freqs: &[f64]) -> Vec<f64> {
+    response(imp, damping_ratio, freqs, None)
+}
+
+/// [`estimate_shaper`], leaving 0.0 in every block of [`REANCHOR`] bins that `active` marks
+/// unwanted. The wanted bins hold exactly what [`estimate_shaper`] gives. Blocks are only
+/// skipped on evenly spaced bins.
+fn response(
+    imp: &Impulses,
+    damping_ratio: f64,
+    freqs: &[f64],
+    active: Option<&[bool]>,
+) -> Vec<f64> {
     if imp.a.is_empty() || imp.a.len() != imp.t.len() {
         return vec![1.0; freqs.len()];
     }
@@ -59,7 +71,15 @@ pub fn estimate_shaper(imp: &Impulses, damping_ratio: f64, freqs: &[f64]) -> Vec
         .collect();
     let mut terms: Vec<(f64, f64)> = vec![(0.0, 0.0); imp.t.len()];
     let mut out = Vec::with_capacity(freqs.len());
+    let mut skipping = false;
     for (k, &f) in freqs.iter().enumerate() {
+        if k % REANCHOR == 0 {
+            skipping = active.is_some_and(|a| !a[k / REANCHOR]);
+        }
+        if skipping {
+            out.push(0.0);
+            continue;
+        }
         if k % REANCHOR == 0 {
             let omega = 2.0 * PI * f;
             for ((term, a), t) in terms.iter_mut().zip(&imp.a).zip(&imp.t) {
@@ -97,6 +117,86 @@ fn uniform_step(freqs: &[f64]) -> Option<f64> {
             .enumerate()
             .all(|(k, &f)| (f - (freqs[0] + k as f64 * step)).abs() <= tolerance);
     even.then_some(step)
+}
+
+/// What [`remaining_vibrations`] needs from a PSD whatever the shaper, worked out once.
+#[derive(Debug, Clone)]
+pub(crate) struct PsdProfile {
+    /// The PSD relative to its largest value.
+    relative: Vec<f64>,
+    /// The above-threshold vibration with no shaping.
+    all: f64,
+    /// Per block of [`REANCHOR`] bins, whether any bin is high enough for a shaped response to
+    /// be above the threshold.
+    active: Vec<bool>,
+}
+
+impl PsdProfile {
+    /// # Errors
+    /// [`CoreError::InvalidParameter`] for PSD entries that are negative or not finite;
+    /// [`CoreError::FlatSignal`] when the PSD has no positive power.
+    pub(crate) fn new(psd: &[f64]) -> Result<Self, CoreError> {
+        if psd.iter().any(|p| !p.is_finite() || *p < 0.0) {
+            return Err(CoreError::InvalidParameter(
+                "PSD entries must be finite and non-negative".to_owned(),
+            ));
+        }
+        let max = psd.iter().copied().fold(0.0, f64::max);
+        if max <= 0.0 {
+            return Err(CoreError::FlatSignal);
+        }
+        let threshold = 1.0 / SHAPER_VIBRATION_REDUCTION;
+        let relative: Vec<f64> = psd.iter().map(|p| p / max).collect();
+        let all: f64 = relative.iter().map(|p| (p - threshold).max(0.0)).sum();
+        // A response is at most 1 for non-negative amplitudes, so a bin whose relative power is
+        // at or below the threshold adds nothing. The margin covers the rounding of a response
+        // that comes out a hair above 1.
+        let low = threshold * (1.0 - 1e-9);
+        let active = relative
+            .chunks(REANCHOR)
+            .map(|block| block.iter().any(|p| *p > low))
+            .collect();
+        Ok(Self {
+            relative,
+            all,
+            active,
+        })
+    }
+}
+
+/// [`remaining_vibrations`]' ratio without the per-bin response, for a PSD whose `profile` was
+/// made once. It computes the response only where it can matter and gives the same ratio.
+///
+/// # Errors
+/// As [`remaining_vibrations`], except for the PSD checks `profile` already made.
+pub(crate) fn remaining_ratio(
+    imp: &Impulses,
+    damping_ratio: f64,
+    freq_bins: &[f64],
+    psd: &[f64],
+    profile: &PsdProfile,
+) -> Result<f64, CoreError> {
+    validate_shaper_inputs(imp, damping_ratio, freq_bins, psd)?;
+    let skippable = imp.a.iter().all(|a| *a >= 0.0);
+    let vals = response(
+        imp,
+        damping_ratio,
+        freq_bins,
+        skippable.then_some(profile.active.as_slice()),
+    );
+    let threshold = 1.0 / SHAPER_VIBRATION_REDUCTION;
+    let remaining: f64 = vals
+        .iter()
+        .zip(&profile.relative)
+        .map(|(v, p)| (v * p - threshold).max(0.0))
+        .sum();
+    let ratio = remaining / profile.all;
+    if !ratio.is_finite() || vals.iter().any(|v| !v.is_finite()) {
+        return Err(CoreError::InvalidParameter(
+            "non-finite shaper response or remaining-vibration ratio".to_owned(),
+        ));
+    }
+    Ok(ratio)
 }
 
 /// Fraction of the above-threshold vibration that remains after shaping, and the per-bin
@@ -284,5 +384,29 @@ mod tests {
             &estimate_shaper(&imp, 0.1, &[33.0]),
             &reference(&imp, 0.1, &[33.0]),
         );
+    }
+
+    #[test]
+    fn the_ratio_with_skipped_blocks_is_the_ratio_with_every_bin() {
+        let freqs: Vec<f64> = (0..1500).map(|k| 0.1 + f64::from(k) * 0.2).collect();
+        // Two narrow peaks over a floor well under the threshold: most blocks are skipped.
+        let psd: Vec<f64> = freqs
+            .iter()
+            .map(|f| {
+                0.001
+                    + (-((f - 60.0) / 3.0).powi(2)).exp()
+                    + 0.3 * (-((f - 140.0) / 5.0).powi(2)).exp()
+            })
+            .collect();
+        let profile = PsdProfile::new(&psd).unwrap();
+        assert!(profile.active.iter().filter(|a| !**a).count() > 20);
+        for name in ["zv", "mzv", "zvd", "ei", "2hump_ei", "3hump_ei"] {
+            for freq in [25.0, 52.0, 61.0, 90.0] {
+                let imp = builtin(name).unwrap().impulses(freq, 0.1).unwrap();
+                let full = remaining_vibrations(&imp, 0.1, &freqs, &psd).unwrap().0;
+                let fast = remaining_ratio(&imp, 0.1, &freqs, &psd, &profile).unwrap();
+                assert_eq!(full.to_bits(), fast.to_bits(), "{name} at {freq}");
+            }
+        }
     }
 }
