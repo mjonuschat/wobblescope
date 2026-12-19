@@ -137,6 +137,11 @@ export interface AnalysisClient {
 
 interface Options {
   createWorker: () => WorkerLike;
+  /**
+   * How many workers analyse at once. With two, the X and Y analyses of a session run side by
+   * side, which halves the wait where wasm runs without a JIT. Default 1.
+   */
+  lanes?: number;
   fetchSample?: typeof fetchSampleFile;
   fetchResultSample?: typeof fetchResultSampleFile;
 }
@@ -233,11 +238,46 @@ function beltFilesFor(meta: SessionMeta, chip: string) {
   );
 }
 
+/** One worker and what the client knows about it: the files it holds and the requests it serves. */
+interface Lane {
+  worker: WorkerLike | null;
+  heldSession: string | null;
+  heldCreatedAt: string | null;
+  held: Set<string>;
+  active: Queued | null;
+  waiting: Record<string, Queued | null>;
+}
+
+function newLane(): Lane {
+  return {
+    worker: null,
+    heldSession: null,
+    heldCreatedAt: null,
+    held: new Set(),
+    active: null,
+    waiting: {
+      "analysis:X": null,
+      "analysis:Y": null,
+      spectrogram: null,
+      belts: null,
+      axesMap: null,
+      vibrations: null,
+    },
+  };
+}
+
+function dropHeld(lane: Lane) {
+  lane.heldSession = null;
+  lane.held = new Set();
+}
+
 /**
- * Owns the analysis worker. It fetches the sample files of the requested axis on the main
- * thread, sends the worker only the ones it lacks (as transferred buffers), and answers one
- * request at a time. A newer request replaces a waiting one of the same kind (for an analysis, of
- * the same axis, since both axes of a session are wanted at once), and a waiting
+ * Owns the analysis workers, one per lane. It fetches the sample files of the requested axis on
+ * the main thread, sends a worker only the ones it lacks (as transferred buffers), and a lane
+ * answers one request at a time. With two lanes an analysis or spectrogram goes to the lane of
+ * its axis (X first, Y second) and everything else to the first. A newer request replaces a
+ * waiting one of the same kind in the same lane (for an analysis, of the same axis, since both
+ * axes of a session are wanted at once), and a waiting
  * analysis goes before a waiting spectrogram, which goes before a waiting belt comparison, which
  * goes before a waiting calibration analysis, which goes before a waiting vibrations profile.
  */
@@ -245,24 +285,16 @@ export function createAnalysisClient({
   createWorker,
   fetchSample = fetchSampleFile,
   fetchResultSample = fetchResultSampleFile,
+  lanes: laneCount = 1,
 }: Options): AnalysisClient {
-  let worker: WorkerLike | null = null;
-  let heldSession: string | null = null;
-  let heldCreatedAt: string | null = null;
-  let held = new Set<string>();
   let nextId = 1;
-  const pending = new Map<number, { resolve: (r: Answer) => void; reject: (e: unknown) => void }>();
-  let active: Queued | null = null;
+  const pending = new Map<number, { lane: Lane; resolve: (r: Answer) => void; reject: (e: unknown) => void }>();
+  const lanes = Array.from({ length: Math.max(1, laneCount) }, newLane);
+  const laneForAxis = (axis: Axis) => lanes[axis === "X" ? 0 : Math.min(1, lanes.length - 1)];
+  const laneOf = (entry: Queued) =>
+    entry.kind === "analysis" || entry.kind === "spectrogram" ? laneForAxis(entry.job.axis) : lanes[0];
   // The slot of a request is its kind, and for an analysis its axis too. The order is the priority.
   const slotOf = (entry: Queued) => (entry.kind === "analysis" ? `analysis:${entry.job.axis}` : entry.kind);
-  const waiting: Record<string, Queued | null> = {
-    "analysis:X": null,
-    "analysis:Y": null,
-    spectrogram: null,
-    belts: null,
-    axesMap: null,
-    vibrations: null,
-  };
 
   // Background download state, scoped to one identity and created_at.
   let bgIdentity: string | null = null;
@@ -278,16 +310,15 @@ export function createAnalysisClient({
     bgDownloads.clear();
   }
 
-  function ensureWorker(): WorkerLike {
-    if (worker) return worker;
+  function ensureWorker(lane: Lane): WorkerLike {
+    if (lane.worker) return lane.worker;
     const created = createWorker();
     created.onmessage = (event) => {
       const response = event.data;
       if (response.type === "error") {
         // The worker may have stopped before storing this request's files, even when the
         // request was aborted and nobody waits for the answer.
-        heldSession = null;
-        held = new Set();
+        dropHeld(lane);
       }
       const entry = pending.get(response.id);
       if (!entry) return;
@@ -297,26 +328,28 @@ export function createAnalysisClient({
     };
     created.onerror = () => {
       const failure = new Error("The analysis module failed to load");
-      for (const entry of pending.values()) entry.reject(failure);
-      pending.clear();
+      for (const [id, entry] of pending) {
+        if (entry.lane !== lane) continue;
+        entry.reject(failure);
+        pending.delete(id);
+      }
       created.terminate();
-      worker = null;
-      heldSession = null;
-      held = new Set();
+      lane.worker = null;
+      dropHeld(lane);
       clearBackgroundDownloads();
     };
-    worker = created;
+    lane.worker = created;
     return created;
   }
 
-  async function run(queued: Queued): Promise<Answer> {
+  async function run(queued: Queued, lane: Lane): Promise<Answer> {
     const { job, signal } = queued;
     const onProgress = queued.kind === "analysis" ? queued.onProgress : undefined;
     if (signal?.aborted) throw abortError();
-    const target = ensureWorker();
+    const target = ensureWorker(lane);
     const identity = identityOf(job);
-    const sameSession = heldSession === identity && heldCreatedAt === job.meta.created_at;
-    const alreadyHeld = sameSession ? held : new Set<string>();
+    const sameSession = lane.heldSession === identity && lane.heldCreatedAt === job.meta.created_at;
+    const alreadyHeld = sameSession ? lane.held : new Set<string>();
     const missing = (
       queued.kind === "belts"
         ? beltFilesFor(job.meta, queued.job.chip)
@@ -392,14 +425,14 @@ export function createAnalysisClient({
     }
 
     if (signal?.aborted) throw abortError();
-    if (worker !== target) throw new Error("The analysis module failed to load");
+    if (lane.worker !== target) throw new Error("The analysis module failed to load");
     if (!sameSession) {
-      heldSession = identity;
-      heldCreatedAt = job.meta.created_at;
-      held = new Set();
+      lane.heldSession = identity;
+      lane.heldCreatedAt = job.meta.created_at;
+      lane.held = new Set();
     }
     for (const f of posted) {
-      held.add(f.name);
+      lane.held.add(f.name);
       if (bgMatchesScope) {
         bgDownloads.delete(f.name);
       }
@@ -413,14 +446,13 @@ export function createAnalysisClient({
     const id = nextId++;
     const files = Object.fromEntries(posted.map((f, i) => [f.name, buffers[i]]));
     return new Promise<Answer>((resolve, reject) => {
-      pending.set(id, { resolve, reject });
+      pending.set(id, { lane, resolve, reject });
       signal?.addEventListener(
         "abort",
         () => {
           pending.delete(id);
           // The files were posted, but the worker may fail before storing them.
-          heldSession = null;
-          held = new Set();
+          dropHeld(lane);
           reject(abortError());
         },
         { once: true },
@@ -476,28 +508,30 @@ export function createAnalysisClient({
     });
   }
 
-  async function start(entry: Queued) {
-    active = entry;
+  async function start(entry: Queued, lane: Lane) {
+    lane.active = entry;
     try {
-      (entry.resolve as (result: unknown) => void)(await run(entry));
+      (entry.resolve as (result: unknown) => void)(await run(entry, lane));
     } catch (error) {
       entry.reject(error);
     } finally {
-      active = null;
-      const slot = Object.keys(waiting).find((key) => waiting[key]);
-      const next = slot ? waiting[slot] : null;
-      if (slot) waiting[slot] = null;
-      if (next) void start(next);
+      lane.active = null;
+      const slot = Object.keys(lane.waiting).find((key) => lane.waiting[key]);
+      const next = slot ? lane.waiting[slot] : null;
+      if (slot) lane.waiting[slot] = null;
+      if (next) void start(next, lane);
     }
   }
 
-  /** Starts `entry` now, or queues it behind the active request in the slot of its kind. */
+  /** Starts `entry` now, or queues it behind the active request of its lane, in the slot of its kind. */
   function submit(entry: Queued) {
     const { signal } = entry;
-    if (!active) {
-      void start(entry);
+    const lane = laneOf(entry);
+    if (!lane.active) {
+      void start(entry, lane);
       return;
     }
+    const { waiting } = lane;
     const slot = slotOf(entry);
     waiting[slot]?.reject(new SupersededError());
     waiting[slot] = entry;
@@ -523,8 +557,9 @@ export function createAnalysisClient({
       bgCreatedAt = job.meta.created_at;
     }
 
-    const sameSession = heldSession === identity && heldCreatedAt === job.meta.created_at;
-    const alreadyHeld = sameSession ? held : new Set<string>();
+    const lane = laneForAxis(job.axis);
+    const sameSession = lane.heldSession === identity && lane.heldCreatedAt === job.meta.created_at;
+    const alreadyHeld = sameSession ? lane.held : new Set<string>();
     const filesToFetch = filesFor(job.meta, job.axis).filter(
       (f) => !alreadyHeld.has(f.name) && !bgDownloads.has(f.name),
     );
@@ -619,29 +654,30 @@ export function createAnalysisClient({
     select(job) {
       return new Promise<Selection>((resolve, reject) => {
         const id = nextId++;
-        pending.set(id, { resolve: (answer) => resolve(answer as Selection), reject });
-        ensureWorker().postMessage({ type: "select", id, ...job }, []);
+        const lane = lanes[0];
+        pending.set(id, { lane, resolve: (answer) => resolve(answer as Selection), reject });
+        ensureWorker(lane).postMessage({ type: "select", id, ...job }, []);
       });
     },
     forget(sessionId) {
-      if (heldSession === sessionId) {
-        heldSession = null;
-        held = new Set();
+      for (const lane of lanes) {
+        if (lane.heldSession === sessionId) dropHeld(lane);
+        lane.worker?.postMessage({ type: "forget", sessionId }, []);
       }
       if (bgIdentity === sessionId) {
         clearBackgroundDownloads();
       }
-      worker?.postMessage({ type: "forget", sessionId }, []);
     },
   };
 }
 
 let shared: AnalysisClient | null = null;
 
-/** The app's one client, which starts its worker on the first analysis. */
+/** The app's one client, which starts its workers as analyses need them: one per axis. */
 export function getAnalysisClient(): AnalysisClient {
   shared ??= createAnalysisClient({
     createWorker: () => new Worker(new URL("./worker.ts", import.meta.url), { type: "module" }),
+    lanes: 2,
   });
   return shared;
 }
