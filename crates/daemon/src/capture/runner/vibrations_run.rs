@@ -87,6 +87,7 @@ impl Run {
             index: 0,
             start: None,
             began: Instant::now(),
+            step: None,
         });
         let first = self.plan.segments[0];
         self.publish(Phase::Positioning);
@@ -117,6 +118,7 @@ impl Run {
             index,
             start: None,
             began: Instant::now(),
+            step: None,
         });
         if index > 0 {
             self.recheck().await?;
@@ -127,8 +129,8 @@ impl Run {
             rec.begin_segment();
         }
         let query = self.r.timings.positioning.query;
-        for &speed in &plan.speeds {
-            self.run_vibration_step(plan, angle, speed, &segment, query)
+        for (step, &speed) in plan.speeds.iter().enumerate() {
+            self.run_vibration_step(plan, angle, (step as u32 + 1, speed), &segment, query)
                 .await?;
         }
         let (Some(first), Some(last)) = (self.angle_steps.first(), self.angle_steps.last()) else {
@@ -145,7 +147,7 @@ impl Run {
         &mut self,
         plan: &VibrationsPlan,
         angle: f64,
-        speed: f64,
+        (step, speed): (u32, f64),
         segment: &super::Segment,
         query: Duration,
     ) -> Result<(), Failure> {
@@ -154,6 +156,9 @@ impl Run {
         let start = window_start_plain(&self.control()?, query).await?;
         if let Some(current) = &mut self.current {
             current.start.get_or_insert(start);
+        }
+        if let Some(current) = &mut self.current {
+            current.step = Some((step, speed));
         }
         self.publish(Phase::Measuring);
         self.run_script(step_script(plan, angle, speed), segment, Phase::Measuring)

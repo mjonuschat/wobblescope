@@ -45,6 +45,19 @@ planned_directions: number | null,
  */
 direction_degrees: number | null, 
 /**
+ * The speed in mm/s the toolhead is told to move at in the speed step in progress; `None`
+ * outside a vibrations profile, and before its first step.
+ */
+speed_mm_s: number | null, 
+/**
+ * The speed step in progress within the angle, counting from 1; `None` as `speed_mm_s`.
+ */
+speed_step: number | null, 
+/**
+ * How many speed steps each angle of a vibrations profile has; `None` for any other test.
+ */
+speed_steps: number | null, 
+/**
  * How long a segment is expected to take, in seconds.
  */
 expected_segment_seconds: number, 

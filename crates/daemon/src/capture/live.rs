@@ -65,6 +65,13 @@ pub struct TestState {
     pub planned_directions: Option<u32>,
     /// The angle in degrees of the direction in progress in a vibrations profile; `None` otherwise.
     pub direction_degrees: Option<f64>,
+    /// The speed in mm/s the toolhead is told to move at in the speed step in progress; `None`
+    /// outside a vibrations profile, and before its first step.
+    pub speed_mm_s: Option<f64>,
+    /// The speed step in progress within the angle, counting from 1; `None` as `speed_mm_s`.
+    pub speed_step: Option<u32>,
+    /// How many speed steps each angle of a vibrations profile has; `None` for any other test.
+    pub speed_steps: Option<u32>,
     /// How long a segment is expected to take, in seconds.
     pub expected_segment_seconds: f64,
     /// How long the current segment has run, in seconds.

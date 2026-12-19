@@ -208,6 +208,8 @@ struct Current {
     /// The window start, once the positioning is proven.
     start: Option<f64>,
     began: Instant,
+    /// The speed step in progress in a vibrations profile: its number from 1 and its speed.
+    step: Option<(u32, f64)>,
 }
 
 #[derive(Default)]
@@ -416,6 +418,9 @@ impl Run {
             }),
             axis,
             position: segment.map(|(_, s)| s.position),
+            speed_mm_s: self.current.as_ref().and_then(|c| c.step).map(|(_, s)| s),
+            speed_step: self.current.as_ref().and_then(|c| c.step).map(|(n, _)| n),
+            speed_steps: self.plan.vibrations.as_ref().map(|v| v.speeds.len() as u32),
             expected_segment_seconds: self.plan.segment_seconds,
             elapsed_seconds: segment.map_or(0.0, |(c, _)| c.began.elapsed().as_secs_f64()),
             frequency_hz: self.progress.frequency(),
@@ -554,6 +559,7 @@ impl Run {
             index,
             start: None,
             began: Instant::now(),
+            step: None,
         });
         self.progress.restart_frequency();
         self.publish(Phase::Positioning);

@@ -77,6 +77,11 @@ interface ProgressProps {
   onNext: () => void;
 }
 
+/** A speed in mm/s without trailing zeros: 60, 62.5. */
+function formatSpeed(speed: number): string {
+  return String(Math.round(speed * 100) / 100);
+}
+
 function useCountdown(active: boolean, onDone: () => void): number | null {
   const [left, setLeft] = useState(AUTO_CONTINUE_SECONDS);
   useEffect(() => {
@@ -187,6 +192,20 @@ export function ProgressView({ test, connected, ended, onNext }: ProgressProps) 
           <dd>{ended ? OUTCOME_WORDS[ended.outcome] : PHASE_WORDS[test.phase]}</dd>
           <dt className="text-muted-foreground">{vibrations ? "Angle" : "Segment"}</dt>
           <dd>{segment}</dd>
+          {vibrations && test.speed_mm_s !== null && ended === null && (
+            <>
+              <dt className="text-muted-foreground">Speed</dt>
+              <dd className="tabular-nums">
+                {formatSpeed(test.speed_mm_s)} mm/s
+                {test.speed_step !== null && test.speed_steps !== null && (
+                  <span className="text-muted-foreground">
+                    {" "}
+                    (step {test.speed_step} of {test.speed_steps})
+                  </span>
+                )}
+              </dd>
+            </>
+          )}
           {test.position && ended === null && (
             <>
               <dt className="text-muted-foreground">Position</dt>

@@ -220,6 +220,35 @@ async fn a_vibrations_session_records_each_steps_stroke() {
 }
 
 #[tokio::test]
+async fn the_live_state_names_the_speed_of_the_step_in_progress() {
+    let rig = vibrations_rig(true).await;
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (hub, log) = (rig.hub.clone(), seen.clone());
+    // The state is published before a step's script is sent, so it already names that step.
+    rig.sim.intercept(move |script| {
+        if is_step(script) {
+            let test = hub.snapshot().test.unwrap();
+            log.lock()
+                .unwrap()
+                .push((test.speed_step, test.speed_mm_s, test.speed_steps));
+        }
+        None
+    });
+    let finished = run(&rig, &plan()).await;
+    assert_eq!(finished.outcome, FinishedOutcome::Complete, "{finished:?}");
+    // Two angles of two speeds, and each angle starts again from its first step.
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [
+            (Some(1), Some(2.0), Some(2)),
+            (Some(2), Some(10.0), Some(2)),
+            (Some(1), Some(2.0), Some(2)),
+            (Some(2), Some(10.0), Some(2)),
+        ]
+    );
+}
+
+#[tokio::test]
 async fn a_stop_in_the_second_angle_keeps_the_first_and_the_finished_steps_of_the_second() {
     let rig = vibrations_rig(true).await;
     let slot = rig.slot.clone();

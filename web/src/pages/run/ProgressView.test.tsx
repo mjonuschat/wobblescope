@@ -33,6 +33,9 @@ const running: TestState = {
   position: [150.5, 154, 20],
   planned_directions: null,
   direction_degrees: null,
+  speed_mm_s: null,
+  speed_step: null,
+  speed_steps: null,
   expected_segment_seconds: 145,
   elapsed_seconds: 12,
   frequency_hz: 17,
@@ -510,6 +513,41 @@ describe("vibrations runs at more directions", () => {
       "/run/vibrations",
     );
     expect(await screen.findByText("2 of 4: 45 deg")).toBeTruthy();
+  });
+});
+
+describe("the speed of a vibrations run", () => {
+  const vibrations = {
+    ...running,
+    kind: "vibrations" as const,
+    segment: 1,
+    segments: 2,
+    axis: "X" as const,
+    planned_directions: 2,
+    direction_degrees: 0,
+  };
+
+  it("the_progress_view_shows_the_speed_of_the_step_in_progress", async () => {
+    await mount(
+      { test: { ...vibrations, speed_mm_s: 62.5, speed_step: 7, speed_steps: 12 }, last: null },
+      "/run/vibrations",
+    );
+    expect(await screen.findByText("Speed")).toBeTruthy();
+    expect(screen.getByText("Speed").nextElementSibling?.textContent).toBe("62.5 mm/s (step 7 of 12)");
+    send({ test: { ...vibrations, speed_mm_s: 70, speed_step: 8, speed_steps: 12 }, last: null });
+    expect(screen.getByText("Speed").nextElementSibling?.textContent).toBe("70 mm/s (step 8 of 12)");
+  });
+
+  it("the_progress_view_shows_no_speed_before_the_first_step", async () => {
+    await mount({ test: vibrations, last: null }, "/run/vibrations");
+    await screen.findByText("Angle");
+    expect(screen.queryByText("Speed")).toBeNull();
+  });
+
+  it("the_progress_view_shows_no_speed_for_other_tests", async () => {
+    await mount({ test: { ...running, speed_mm_s: 40, speed_step: 1, speed_steps: 2 }, last: null });
+    await screen.findByText("Segment");
+    expect(screen.queryByText("Speed")).toBeNull();
   });
 });
 
