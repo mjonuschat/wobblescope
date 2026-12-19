@@ -323,8 +323,9 @@ fn ratio_text(ratio: f64) -> String {
 }
 
 /// Most memory one shaper fit may retain for its candidates' `vals` arrays and the grid (every
-/// candidate keeps one array on the 0.2 Hz grid). Keeps a large `max_freq` from
-/// exhausting memory, notably in 32-bit wasm32.
+/// candidate keeps one array on the 0.2 Hz grid when `fit_shaper` keeps the curves). The search
+/// over several shapers keeps none until the end, but is held to the same limit. Keeps a large
+/// `max_freq` from exhausting memory, notably in 32-bit wasm32.
 const MAX_RETAINED_BYTES: usize = 256 << 20;
 
 /// Largest accepted `max_freq`; bounds the size of the evaluation grid.
