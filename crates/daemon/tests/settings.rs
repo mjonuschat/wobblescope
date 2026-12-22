@@ -296,3 +296,23 @@ fn the_settings_carry_the_version_support_of_the_printer() {
         )
     );
 }
+
+#[test]
+fn the_resonance_tester_counts_as_configured_when_the_config_has_the_section() {
+    let mut query = fixture("real_settings.json");
+    let info = fixture("real_printer_info.json");
+    assert!(
+        parse_settings(&query, &info)
+            .unwrap()
+            .resonance_tester_configured
+    );
+    query["status"]["configfile"]["settings"]
+        .as_object_mut()
+        .unwrap()
+        .remove("resonance_tester");
+    assert!(
+        !parse_settings(&query, &info)
+            .unwrap()
+            .resonance_tester_configured
+    );
+}

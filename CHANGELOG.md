@@ -5,6 +5,11 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Fixed
+
+- A printer without a `[resonance_tester]` section now says so on the setup page, instead of failing a shaper or belt test with "could not seal".
+- A test whose `TEST_RESONANCES` runs no sweep fails with that reason.
+
 ## [0.5.0] - 2026-12-19
 
 ### Added

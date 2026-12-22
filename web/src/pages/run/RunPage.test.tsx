@@ -183,6 +183,13 @@ describe("the run screen", () => {
     expect((startButton() as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it("keeps Start disabled and says why without a [resonance_tester] section", async () => {
+    await open({ settings: { ...printerSettings(), resonance_tester_configured: false } });
+    // The visible warning and the screen reader's copy of why Start is disabled.
+    expect(screen.getAllByText(/no \[resonance_tester\] section/).length).toBeGreaterThan(1);
+    expect((startButton() as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("posts only the overridden fields with the chosen chips and points", async () => {
     const calls = await open();
     fireEvent.change(field(/End frequency/), { target: { value: "100" } });

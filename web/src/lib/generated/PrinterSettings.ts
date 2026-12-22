@@ -42,4 +42,9 @@ segment_overhead_seconds: number,
  * Whether the config has an `[input_shaper]` section. Klipper's `input_shaper` status object
  * can be empty on a configured printer, so the config is the reliable source.
  */
-input_shaper_configured: boolean, };
+input_shaper_configured: boolean, 
+/**
+ * Whether the config has a `[resonance_tester]` section. Without one Klipper has no
+ * `TEST_RESONANCES`, and it answers an unknown command with success.
+ */
+resonance_tester_configured: boolean, };

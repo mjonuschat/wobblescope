@@ -243,6 +243,7 @@ pub fn plan(
     printer: &PrinterSettings,
     max_segment_seconds: u32,
 ) -> Result<TestPlan, RequestError> {
+    check_resonance_tester(printer)?;
     check_chips(&request.chips)?;
     let directions = directions(request, printer)?;
     check_overrides(&request.overrides)?;
@@ -267,6 +268,18 @@ pub fn plan(
         axes_map: None,
         vibrations: None,
     })
+}
+
+/// A sweep is Klipper's `TEST_RESONANCES`, which only the `[resonance_tester]` section provides.
+fn check_resonance_tester(printer: &PrinterSettings) -> Result<(), RequestError> {
+    if printer.resonance_tester_configured {
+        return Ok(());
+    }
+    refuse(
+        "resonance_tester",
+        "add a [resonance_tester] section to the printer's config and restart Klipper; without \
+         it Klipper has no TEST_RESONANCES command",
+    )
 }
 
 /// How long one segment takes, which must not exceed `max_segment_seconds`.

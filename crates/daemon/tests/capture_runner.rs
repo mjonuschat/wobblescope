@@ -1625,3 +1625,26 @@ async fn an_after_hook_that_times_out_marks_motion_uncertain_but_keeps_the_outco
     assert!(finished.motion_uncertain);
     assert!(rig.slot.quarantine_remaining().is_some());
 }
+
+#[tokio::test]
+async fn a_sweep_command_that_runs_nothing_fails_saying_so_and_leaves_no_session() {
+    let rig = rig().await;
+    // Klipper answers a command it does not know with success.
+    rig.sim.intercept(|script| {
+        script
+            .starts_with("TEST_RESONANCES")
+            .then(|| Script::Result(json!("ok")))
+    });
+    let plan = test_plan(&CHIPS, &[Axis::X]);
+    let task = start(&rig, &plan).await;
+    let finished = rig.finished().await;
+    task.await.unwrap();
+    assert_eq!(finished.outcome, FinishedOutcome::NoSession);
+    assert!(
+        reason(&finished).starts_with("TEST_RESONANCES finished without running a sweep"),
+        "{finished:?}"
+    );
+    assert!(finished.session_id.is_none());
+    assert!(rig.sessions().is_empty());
+    assert_clean(&rig);
+}

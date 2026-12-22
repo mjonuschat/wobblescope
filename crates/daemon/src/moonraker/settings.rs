@@ -173,6 +173,9 @@ pub struct PrinterSettings {
     /// Whether the config has an `[input_shaper]` section. Klipper's `input_shaper` status object
     /// can be empty on a configured printer, so the config is the reliable source.
     pub input_shaper_configured: bool,
+    /// Whether the config has a `[resonance_tester]` section. Without one Klipper has no
+    /// `TEST_RESONANCES`, and it answers an unknown command with success.
+    pub resonance_tester_configured: bool,
 }
 
 /// Why an answer could not be turned into settings.
@@ -265,6 +268,7 @@ pub fn parse_settings(query: &Value, info: &Value) -> Result<PrinterSettings, Se
         default_point,
         segment_overhead_seconds: crate::capture::request::SEGMENT_OVERHEAD_SECONDS,
         input_shaper_configured: all.contains_key("input_shaper"),
+        resonance_tester_configured: all.contains_key("resonance_tester"),
     })
 }
 
