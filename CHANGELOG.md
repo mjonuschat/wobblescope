@@ -5,6 +5,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-22
+
 ### Fixed
 
 - A printer without a `[resonance_tester]` section now says so on the setup page, instead of failing a shaper or belt test with "could not seal".
@@ -36,5 +38,6 @@ All notable changes to this project are documented in this file. The format foll
 - Chart legends no longer overlap zoom buttons, curves or labels.
 - A combined pick names its chips.
 
-[Unreleased]: https://github.com/mjonuschat/wobblescope/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/mjonuschat/wobblescope/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/mjonuschat/wobblescope/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/mjonuschat/wobblescope/compare/v0.4.5...v0.5.0
