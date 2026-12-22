@@ -581,6 +581,15 @@ impl Run {
         let end = window_end(&control, self.r.timings.positioning.query)
             .await
             .map_err(|e| Failure::certain(format!("cannot read the window end: {e}")))?;
+        // A calibration sends its own moves instead of `TEST_RESONANCES`.
+        if calibration.is_none() && end <= start {
+            // Nothing was swept, so there is no interrupted segment to keep.
+            self.current = None;
+            return Err(Failure::certain(
+                "TEST_RESONANCES finished without running a sweep; check that no macro \
+                 replaces it",
+            ));
+        }
         self.drain_and_store(&segment, start, end, vec![]).await?;
         self.current = None;
         Ok(())

@@ -365,3 +365,11 @@ fn a_test_request_of_the_axes_map_kind_is_refused() {
     assert!(message.starts_with("kind:"), "{message}");
     assert!(message.contains("/api/axes-map"), "{message}");
 }
+
+#[test]
+fn a_printer_without_a_resonance_tester_section_is_refused() {
+    let mut printer = printer();
+    printer.resonance_tester_configured = false;
+    let message = refused(&request(), &printer);
+    assert!(message.contains("[resonance_tester]"), "{message}");
+}

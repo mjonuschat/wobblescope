@@ -45,6 +45,9 @@ const FREQ_KEYS = ["freq_start", "freq_end"] as const;
 
 const AXIS_ORDER: Axis[] = ["X", "Y"];
 
+const NO_RESONANCE_TESTER =
+  "The printer's config has no [resonance_tester] section, so Klipper has no TEST_RESONANCES command. Add one and restart Klipper.";
+
 const OLD_SOFTWARE_WARNING =
   "This printer runs software older than Klipper v0.12.0 or Kalico v2026.01.00. A belt test may be refused after the toolhead moves to the test point.";
 
@@ -169,6 +172,7 @@ export function TestForm({ kind, settings, chipList, chips, onChipsChange, block
   );
 
   let problem = usePrinterProblem(blocked);
+  if (!problem && !settings.resonance_tester_configured) problem = NO_RESONANCE_TESTER;
   if (!problem && chips.length === 0) problem = "Choose at least one chip.";
   if (!problem && !belts && axes.length === 0) problem = "Choose at least one axis.";
   if (!problem && !pointsValid) problem = "Give every test point an X, Y and Z.";
@@ -275,6 +279,11 @@ export function TestForm({ kind, settings, chipList, chips, onChipsChange, block
     <form onSubmit={submit} className="space-y-4" noValidate>
       <FormCard title="Setup">
         <div className="space-y-5">
+          {!settings.resonance_tester_configured && (
+            <Alert tone="warning" variant="inline">
+              {NO_RESONANCE_TESTER}
+            </Alert>
+          )}
           {belts && settings.version_support === "too_old" && (
             <Alert tone="warning" variant="inline">
               {OLD_SOFTWARE_WARNING}
