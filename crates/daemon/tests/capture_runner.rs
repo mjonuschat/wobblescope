@@ -1648,3 +1648,26 @@ async fn a_sweep_command_that_runs_nothing_fails_saying_so_and_leaves_no_session
     assert!(rig.sessions().is_empty());
     assert_clean(&rig);
 }
+
+#[tokio::test]
+async fn a_segment_the_journal_refuses_is_left_out_of_the_sealed_session() {
+    let rig = rig().await;
+    let plan = test_plan(&CHIPS, &[Axis::X, Axis::Y]);
+    let dir = rig.sessions_dir();
+    // A directory in the way of the journal's staging file fails every later journal write.
+    rig.sim.on_sweep_done(1, move || {
+        let capture = std::fs::read_dir(&dir).unwrap().next().unwrap().unwrap();
+        std::fs::create_dir(capture.path().join("meta.partial.json.tmp")).unwrap();
+    });
+    let task = start(&rig, &plan).await;
+    let finished = rig.finished().await;
+    task.await.unwrap();
+    assert_eq!(finished.outcome, FinishedOutcome::Failed);
+    assert!(
+        reason(&finished).starts_with("disk write failed"),
+        "{finished:?}"
+    );
+    let (_, meta) = rig.storage.session(&finished.session_id.unwrap()).unwrap();
+    assert_eq!(meta.segments.len(), 1);
+    assert_clean(&rig);
+}

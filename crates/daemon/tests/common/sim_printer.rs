@@ -642,6 +642,10 @@ impl Rig {
         self.hub.snapshot()
     }
 
+    pub fn sessions_dir(&self) -> std::path::PathBuf {
+        super::sessions_dir(self.dir.path())
+    }
+
     /// The sealed session's ids.
     pub fn sessions(&self) -> Vec<String> {
         let mut v: Vec<String> = self
