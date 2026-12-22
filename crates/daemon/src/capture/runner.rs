@@ -983,7 +983,10 @@ impl Run {
         let Some(stored) = self.stored.as_mut() else {
             return Err(Failure::certain("the capture is not open"));
         };
-        stored.meta.segments.push(SegmentMeta {
+        // The segment joins the metadata only once the journal holds it, so a refused segment
+        // cannot stop the finished ones from being sealed.
+        let mut meta = stored.meta.clone();
+        meta.segments.push(SegmentMeta {
             axis: segment.axis,
             point: segment.point as u32,
             window: Some(window),
@@ -992,15 +995,19 @@ impl Run {
         });
         // Version 2 is written only once a vector segment is in the journal, so a session with
         // none stays readable by a daemon that predates belt tests.
-        stored.meta.format_version = stored.meta.required_version();
+        meta.format_version = meta.required_version();
         // The run settings join with the first segment: before it the session is not yet an
         // axes-map session and may not carry them.
-        stored.meta.axes_map_run = self.plan.axes_map.as_ref().map(|a| a.run.clone());
-        stored.meta.vibrations_run = self.plan.vibrations.as_ref().map(|v| v.run.clone());
-        let journal = stored.meta.clone();
+        meta.axes_map_run = self.plan.axes_map.as_ref().map(|a| a.run.clone());
+        meta.vibrations_run = self.plan.vibrations.as_ref().map(|v| v.run.clone());
+        let journal = meta.clone();
         self.with_capture(move |capture| capture.journal(&journal))
             .await
-            .map_err(|e| Failure::certain(format!("disk write failed: {e}")))
+            .map_err(|e| Failure::certain(format!("disk write failed: {e}")))?;
+        if let Some(stored) = self.stored.as_mut() {
+            stored.meta = meta;
+        }
+        Ok(())
     }
 
     /// Runs `f` on a blocking thread with the capture.
