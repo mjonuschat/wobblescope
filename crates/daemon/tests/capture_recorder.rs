@@ -392,3 +392,41 @@ async fn bad_values_inside_the_window_degrade_the_segment() {
         taken.report.notes
     );
 }
+
+#[tokio::test]
+async fn a_beacon_gap_is_judged_on_the_times_as_they_arrived() {
+    // Without these two rows the gap is just under three median intervals. With the times rounded
+    // to microseconds it would be just over, and the segment would be degraded.
+    let recorded: serde_json::Value =
+        serde_json::from_str(include_str!("data/moonraker/real_beacon_frames.json")).unwrap();
+    let mut rows: Vec<[f64; 4]> = recorded["beacon_batches"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|frame| serde_json::from_value::<Vec<[f64; 4]>>(frame["params"].clone()).unwrap())
+        .collect();
+    rows.drain(6..8);
+    let (first, last) = (rows[0][0], rows[rows.len() - 1][0]);
+
+    let fake = FakeMoonraker::start().await;
+    let rec = recorder(&fake).await;
+    rec.begin_segment();
+    fake.bridge().push("adxl345", &rows, None);
+    eventually("the data", DEADLINE, || rec.last_timestamp() == Some(last)).await;
+    let taken = rec.take(first, last);
+    assert_eq!(taken.report.health, Health::Ok, "{:?}", taken.report.notes);
+    let rate = taken.report.observed_rate_hz.unwrap();
+    assert!((rate - 3293.70).abs() < 0.01, "{rate}");
+    let bits = |t: f64| t.to_bits();
+    let arrived: Vec<u64> = rows.iter().map(|r| bits(r[0])).collect();
+    assert_eq!(
+        taken
+            .samples
+            .t
+            .iter()
+            .copied()
+            .map(bits)
+            .collect::<Vec<_>>(),
+        arrived
+    );
+}

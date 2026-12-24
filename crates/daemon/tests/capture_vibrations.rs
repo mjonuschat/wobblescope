@@ -10,6 +10,7 @@ use wobblescope::capture::request::TestPlan;
 use wobblescope::capture::runner::TestHooks;
 use wobblescope::capture::vibrations::{VibrationsRequest, plan_vibrations};
 use wobblescope::moonraker::settings::parse_settings;
+use wobblescope_core::RawSamples;
 use wobblescope_session::meta::{Outcome, SessionKind, SessionMeta};
 
 const CHIPS: [&str; 2] = ["adxl345", "lis2dw ebb36"];
@@ -298,15 +299,8 @@ async fn a_stop_in_the_middle_of_a_step_writes_no_samples_past_the_last_finished
     let window = interrupted.window.unwrap();
     assert_eq!(window.end, interrupted.steps[0].window.end);
     assert_eq!(interrupted.files.len(), 2);
-    let id = finished.session_id.as_ref().unwrap();
     for file in &interrupted.files {
-        let mut bytes = Vec::new();
-        std::io::Read::read_to_end(
-            &mut rig.storage.open_sample(id, file.chip, 1).unwrap(),
-            &mut bytes,
-        )
-        .unwrap();
-        let samples = wobblescope_session::codec::decode_samples(&bytes).unwrap();
+        let samples = samples_of(&rig, &finished, file.chip, 1);
         assert_eq!(samples.len(), file.sample_count as usize);
         assert!(!samples.t.is_empty());
         let first = samples.t.iter().copied().fold(f64::INFINITY, f64::min);
@@ -316,6 +310,57 @@ async fn a_stop_in_the_middle_of_a_step_writes_no_samples_past_the_last_finished
     }
     assert_restored(&rig);
     assert_clean(&rig);
+}
+
+fn samples_of(rig: &Rig, finished: &FinishedTest, chip: u32, segment: usize) -> RawSamples {
+    let id = finished.session_id.as_ref().unwrap();
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(
+        &mut rig.storage.open_sample(id, chip, segment).unwrap(),
+        &mut bytes,
+    )
+    .unwrap();
+    wobblescope_session::codec::decode_samples(&bytes).unwrap()
+}
+
+#[tokio::test]
+async fn rounding_keeps_every_sample_in_its_step() {
+    let rig = vibrations_rig(true).await;
+    // The step boundaries lie on the sample grid, so each now has a sample 0.4 us before it whose
+    // nearest whole microsecond is on or past the boundary.
+    rig.sim.shift_samples(-4e-7);
+    let finished = run(&rig, &plan()).await;
+    assert_eq!(finished.outcome, FinishedOutcome::Complete, "{finished:?}");
+    let nearest = |t: f64| (t * 1e6).round() / 1e6;
+    let meta = meta_of(&rig, &finished);
+    for (index, segment) in meta.segments.iter().enumerate() {
+        for (chip, sensor) in ["adxl345", "ebb36"].into_iter().enumerate() {
+            let saved = samples_of(&rig, &finished, chip as u32, index);
+            let delivered = rig.sim.delivered(sensor);
+            // The saved rows are one stretch of the delivered ones.
+            let first = delivered
+                .iter()
+                .position(|row| (row[0] - saved.t[0]).abs() < 1e-6)
+                .unwrap();
+            let sent = &delivered[first..first + saved.len()];
+
+            for inner in [segment.steps[0].window.end, segment.steps[1].window.start] {
+                let crossing = |row: &&[f64; 4]| (row[0] < inner) != (nearest(row[0]) < inner);
+                assert_eq!(sent.iter().filter(crossing).count(), 1, "at {inner}");
+            }
+            for (i, row) in sent.iter().enumerate() {
+                assert_ne!(nearest(row[0]), row[0]);
+                assert_eq!(nearest(saved.t[i]), saved.t[i]);
+                assert!((saved.t[i] - row[0]).abs() < 1e-6);
+                let kept = [saved.x[i], saved.y[i], saved.z[i]].map(f64::to_bits);
+                assert_eq!(kept, [row[1], row[2], row[3]].map(f64::to_bits));
+                for step in &segment.steps {
+                    let inside = |t: f64| t >= step.window.start && t < step.window.end;
+                    assert_eq!(inside(saved.t[i]), inside(row[0]), "{row:?} in {step:?}");
+                }
+            }
+        }
+    }
 }
 
 #[tokio::test]

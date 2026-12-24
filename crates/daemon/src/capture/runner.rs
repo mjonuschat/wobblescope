@@ -29,6 +29,7 @@ use super::preflight::{Started, check_printer};
 use super::recorder::{Level, Missing, Recorder, Taken};
 use super::request::{Segment, TestPlan, diagonal_refusal};
 use super::slot::{SlotPermit, TestSlot};
+use super::times::round_times;
 use super::vibrations::slowest_step_seconds;
 use crate::api::read_motor_settings;
 use crate::hold::settings::{Saved, calibration_setup};
@@ -944,15 +945,24 @@ impl Run {
         (outcome, failure)
     }
 
-    /// Writes the segment's sample files and attaches each chip's health to its file.
+    /// Writes the segment's sample files and attaches each chip's health to its file. The
+    /// timestamps are rounded only here, because the health was judged on them as they arrived.
+    /// `edges` are the window boundaries no sample may cross.
     async fn write_segment_files(
         &mut self,
         index: usize,
         outcome: SegmentOutcome,
+        edges: Vec<f64>,
     ) -> Result<Vec<SegmentFile>, Failure> {
-        let SegmentOutcome { recordings, judged } = outcome;
+        let SegmentOutcome {
+            mut recordings,
+            judged,
+        } = outcome;
         let mut files = self
             .with_capture(move |capture| {
+                for (_, samples, _) in &mut recordings {
+                    round_times(&mut samples.t, &edges);
+                }
                 let refs: Vec<(u32, &RawSamples, Coverage)> = recordings
                     .iter()
                     .map(|(c, s, cov)| (*c, s, cov.clone()))
@@ -979,7 +989,12 @@ impl Run {
         window: TimeWindow,
         steps: Vec<StepMeta>,
     ) -> Result<(), Failure> {
-        let files = self.write_segment_files(index, outcome).await?;
+        let mut edges: Vec<f64> = std::iter::once(&window)
+            .chain(steps.iter().map(|step| &step.window))
+            .flat_map(|window| [window.start, window.end])
+            .collect();
+        edges.sort_by(f64::total_cmp);
+        let files = self.write_segment_files(index, outcome, edges).await?;
         let Some(stored) = self.stored.as_mut() else {
             return Err(Failure::certain("the capture is not open"));
         };

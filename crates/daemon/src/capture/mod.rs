@@ -13,6 +13,7 @@ pub mod runner;
 mod seal;
 pub mod session_id;
 pub mod slot;
+mod times;
 pub mod vibrations;
 
 use serde::Serialize;

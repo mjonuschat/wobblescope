@@ -93,6 +93,10 @@ struct State {
     rules: Vec<(Option<String>, When)>,
     hooks: HashMap<usize, Arc<dyn Fn() + Send + Sync>>,
     intercept: Option<Intercept>,
+    /// Added to every timestamp the chips deliver.
+    shift: f64,
+    /// Every row delivered, by sensor.
+    delivered: HashMap<String, Vec<[f64; 4]>>,
 }
 
 /// Sees every script before the simulation and may answer it instead.
@@ -162,6 +166,8 @@ impl Sim {
             rules: vec![],
             hooks: HashMap::new(),
             intercept: None,
+            shift: 0.0,
+            delivered: HashMap::new(),
         }));
         let sim = Self {
             state,
@@ -204,6 +210,17 @@ impl Sim {
             .unwrap()
             .counters
             .insert(sensor.to_owned(), (errors, overflows));
+    }
+
+    /// Moves the timestamps of every sample delivered from now on by `by` seconds, against the
+    /// clock the windows are read from.
+    pub fn shift_samples(&self, by: f64) {
+        self.state.lock().unwrap().shift = by;
+    }
+
+    /// The rows `sensor` has delivered since the first script, in order.
+    pub fn delivered(&self, sensor: &str) -> Vec<[f64; 4]> {
+        self.state.lock().unwrap().delivered[sensor].clone()
     }
 
     pub fn set_move(&self, movement: Move) {
@@ -311,7 +328,7 @@ impl Sim {
             while at < to {
                 let rows: Vec<[f64; 4]> = (0..50)
                     .map(|k| {
-                        let t = at + f64::from(k) * step;
+                        let t = at + f64::from(k) * step + s.shift;
                         [
                             t,
                             (t * 40.0).sin() * 200.0,
@@ -321,6 +338,10 @@ impl Sim {
                     })
                     .collect();
                 at += 50.0 * step;
+                s.delivered
+                    .entry((*sensor).to_owned())
+                    .or_default()
+                    .extend(&rows);
                 self.bridge().push(sensor, &rows, Some(counters));
             }
             // A batch can run past `to`; the next one continues after it, as a real chip does.
