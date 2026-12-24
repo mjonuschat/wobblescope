@@ -88,3 +88,13 @@ pub fn window_markers_x_short() -> WindowMarkers {
         p2_sweep_end: v["p2_sweep_end"].as_f64().unwrap(),
     }
 }
+
+/// The sample files of a real Beacon calibration, written by a daemon that knew only sample file
+/// version 1.
+pub fn beacon() -> [&'static [u8]; 3] {
+    [
+        include_bytes!("../data/axes_map/test-20261117T034234Z/c0-s0.zst"),
+        include_bytes!("../data/axes_map/test-20261117T034234Z/c0-s1.zst"),
+        include_bytes!("../data/axes_map/test-20261117T034234Z/c0-s2.zst"),
+    ]
+}

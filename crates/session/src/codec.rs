@@ -2,8 +2,9 @@
 //! holds that one frame and nothing else.
 //!
 //! Payload layout (all integers and floats little-endian): the 8-byte magic `WSSAMPLE`, the
-//! sample file version as `u32`, the sample count `n` as `u64`, then four `f64` columns of `n`
-//! values each in the order `t`, `x`, `y`, `z`.
+//! sample file version as `u32`, the sample count `n` as `u64`, then the columns `t`, `x`, `y`,
+//! `z`. In version 1 each column is `n` values as `f64`. In version 2, the one written, each
+//! column starts with a byte that names its form, described in `v2.rs`.
 
 use std::io::{self, Read};
 
@@ -14,13 +15,16 @@ use wobblescope_core::RawSamples;
 
 use crate::SessionError;
 
+mod v2;
+
 const MAGIC: &[u8; 8] = b"WSSAMPLE";
 const ZSTD_MAGIC: [u8; 4] = [0x28, 0xB5, 0x2F, 0xFD];
 const CHECKSUM_FLAG: u8 = 0x04;
 /// Version written into the payload header.
-pub const SAMPLE_FILE_VERSION: u32 = 1;
+pub const SAMPLE_FILE_VERSION: u32 = 2;
+/// The version of files that hold every column as plain `f64` values.
+const VERSION_1: u32 = 1;
 const HEADER_LEN: usize = 20;
-const BYTES_PER_SAMPLE: usize = 32;
 const CHUNK_VALUES: usize = 8192;
 
 /// Largest sample count a file may hold: 2^23 samples, 256 MiB decoded.
@@ -47,15 +51,11 @@ pub fn encode_samples(samples: &RawSamples) -> Result<Vec<u8>, SessionError> {
     if n > MAX_SAMPLES {
         return Err(SessionError::TooManySamples { claimed: n as u64 });
     }
-    let mut payload = Vec::with_capacity(HEADER_LEN + BYTES_PER_SAMPLE * n);
+    let mut payload = Vec::new();
     payload.extend_from_slice(MAGIC);
     payload.extend_from_slice(&SAMPLE_FILE_VERSION.to_le_bytes());
     payload.extend_from_slice(&(n as u64).to_le_bytes());
-    for column in [&samples.t, &samples.x, &samples.y, &samples.z] {
-        for v in column {
-            payload.extend_from_slice(&v.to_le_bytes());
-        }
-    }
+    v2::write_columns(samples, &mut payload);
     let mut compressor = FrameCompressor::new(CompressionLevel::Default);
     compressor.set_content_checksum(true);
     compressor.set_source(payload.as_slice());
@@ -87,16 +87,11 @@ pub fn decode_samples(bytes: &[u8]) -> Result<RawSamples, SessionError> {
         finished: Vec::new(),
     };
 
-    let n = read_header(&mut stream)?;
-    let mut samples = RawSamples::default();
-    for column in [
-        &mut samples.t,
-        &mut samples.x,
-        &mut samples.y,
-        &mut samples.z,
-    ] {
-        read_column(&mut stream, n, column)?;
-    }
+    let (version, n) = read_header(&mut stream)?;
+    let samples = match version {
+        VERSION_1 => read_version_1(&mut stream, n)?,
+        _ => v2::read_columns(&mut stream, n)?,
+    };
     let mut extra = [0u8; 1];
     if stream.read(&mut extra).map_err(map_io)? != 0 {
         return Err(SessionError::TrailingData);
@@ -121,22 +116,35 @@ fn check_frame_prefix(bytes: &[u8]) -> Result<(), SessionError> {
     Ok(())
 }
 
-/// Reads the sample-file header and returns the sample count it claims.
-fn read_header(stream: &mut Frames<'_>) -> Result<usize, SessionError> {
+/// Reads the sample-file header and returns the version and the sample count it claims.
+fn read_header(stream: &mut Frames<'_>) -> Result<(u32, usize), SessionError> {
     let mut header = [0u8; HEADER_LEN];
     stream.read_exact(&mut header).map_err(map_io)?;
     if &header[..8] != MAGIC {
         return Err(SessionError::BadMagic);
     }
     let version = u32::from_le_bytes(header[8..12].try_into().expect("4 bytes"));
-    if version != SAMPLE_FILE_VERSION {
+    if !(VERSION_1..=SAMPLE_FILE_VERSION).contains(&version) {
         return Err(SessionError::UnsupportedSampleVersion { found: version });
     }
     let claimed = u64::from_le_bytes(header[12..20].try_into().expect("8 bytes"));
     if claimed > MAX_SAMPLES as u64 {
         return Err(SessionError::TooManySamples { claimed });
     }
-    Ok(claimed as usize)
+    Ok((version, claimed as usize))
+}
+
+fn read_version_1(stream: &mut Frames<'_>, n: usize) -> Result<RawSamples, SessionError> {
+    let mut samples = RawSamples::default();
+    for column in [
+        &mut samples.t,
+        &mut samples.x,
+        &mut samples.y,
+        &mut samples.z,
+    ] {
+        read_column(stream, n, column)?;
+    }
+    Ok(samples)
 }
 
 /// A streaming decoder that remembers every frame it finishes, so the reader can require that
