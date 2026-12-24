@@ -56,6 +56,34 @@ fn an_equal_entry_is_left_and_a_different_one_is_replaced_in_place() {
     assert_eq!(with_entry(&out), Ok(Merge::Unchanged));
 }
 
+fn with_target(target: &str) -> Value {
+    let mut ours = entry();
+    ours["target"] = target.into();
+    ours
+}
+
+#[test]
+fn a_same_tab_or_new_tab_target_is_kept() {
+    for target in ["_self", "_blank"] {
+        let text = format!("[{}]", with_target(target));
+        assert_eq!(with_entry(&text), Ok(Merge::Unchanged), "{target}");
+    }
+}
+
+#[test]
+fn a_repaired_entry_keeps_a_same_tab_target() {
+    let mut old = with_target("_self");
+    old["position"] = 1.into();
+    let out = merged(&format!("[{old}]"));
+    assert_eq!(items(&out), [with_target("_self")]);
+}
+
+#[test]
+fn any_other_target_goes_back_to_a_new_tab() {
+    let out = merged(&format!("[{}]", with_target("embed")));
+    assert_eq!(items(&out), [entry()]);
+}
+
 #[test]
 fn a_file_that_is_not_an_array_is_refused() {
     for text in ["{\"title\": \"x\"}", "not json", "", "[1, 2"] {

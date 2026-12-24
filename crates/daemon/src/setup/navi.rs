@@ -26,35 +26,47 @@ const ICON: &str = "M9.96,11.31C10.82,8.1 11.5,6 13,6C14.5,6 15.18,8.1 16.04,11.
 /// link after it.
 const POSITION: u32 = 95;
 
+/// Link targets the user may choose between. The first is the default. `_self` is for viewers
+/// such as OrcaSlicer's that send a new tab to the system browser.
+const TARGETS: [&str; 2] = ["_blank", "_self"];
+
 #[must_use]
 pub fn entry() -> Value {
     json!({
         "title": TITLE,
         "href": HREF,
-        "target": "_blank",
+        "target": TARGETS[0],
         "position": POSITION,
         "icon": ICON,
     })
 }
 
-fn fields() -> Vec<(&'static str, String)> {
-    let value = entry();
+/// [`entry`], with the target of the entry it replaces when that is one the user may choose.
+fn entry_replacing(old: &Value) -> Value {
+    let mut wanted = entry();
+    if let Some(target) = TARGETS.iter().find(|t| old["target"] == **t) {
+        wanted["target"] = (*target).into();
+    }
+    wanted
+}
+
+fn fields(value: &Value) -> Vec<(&'static str, String)> {
     ["title", "href", "target", "position", "icon"]
         .into_iter()
         .map(|key| (key, value[key].to_string()))
         .collect()
 }
 
-fn compact() -> String {
-    let body: Vec<String> = fields()
+fn compact(value: &Value) -> String {
+    let body: Vec<String> = fields(value)
         .iter()
         .map(|(key, value)| format!("\"{key}\": {value}"))
         .collect();
     format!("{{{}}}", body.join(", "))
 }
 
-fn spread(indent: &str, field_indent: &str) -> String {
-    let body: Vec<String> = fields()
+fn spread(value: &Value, indent: &str, field_indent: &str) -> String {
+    let body: Vec<String> = fields(value)
         .iter()
         .map(|(key, value)| format!("{field_indent}\"{key}\": {value}"))
         .collect();
@@ -138,10 +150,10 @@ fn own_line_indent(text: &str, start: usize) -> Option<&str> {
     before.trim().is_empty().then_some(before)
 }
 
-fn styled(text: &str, span: (usize, usize)) -> String {
+fn styled(value: &Value, text: &str, span: (usize, usize)) -> String {
     let element = &text[span.0..span.1];
     if !element.contains('\n') {
-        return compact();
+        return compact(value);
     }
     let indent = own_line_indent(text, span.0).unwrap_or("");
     let field_indent = element
@@ -150,12 +162,12 @@ fn styled(text: &str, span: (usize, usize)) -> String {
         .map(|l| &l[..l.len() - l.trim_start().len()])
         .filter(|f| !f.is_empty())
         .map_or_else(|| format!("{indent}  "), str::to_owned);
-    spread(indent, &field_indent)
+    spread(value, indent, &field_indent)
 }
 
 #[must_use]
 pub fn new_file() -> String {
-    format!("[\n  {}\n]\n", spread("  ", "    "))
+    format!("[\n  {}\n]\n", spread(&entry(), "  ", "    "))
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -172,7 +184,8 @@ fn parse_array(text: &str) -> Result<Vec<Value>, String> {
     }
 }
 
-/// `text` with our entry added or replaced, leaving every other byte as it was.
+/// `text` with our entry added or replaced, leaving every other byte as it was. A `_self` or
+/// `_blank` target on our entry is kept.
 ///
 /// # Errors
 /// A message when `text` is not a JSON array or the edit would not parse.
@@ -182,18 +195,18 @@ pub fn with_entry(text: &str) -> Result<Merge, String> {
         return Ok(Merge::Changed(new_file()));
     }
     let spans = elements(text).ok_or("cannot find the end of the array")?;
-    let wanted = entry();
     let ours = spans
         .iter()
         .zip(&items)
         .find(|(_, item)| is_ours(item))
         .map(|(span, item)| (*span, item));
+    let wanted = ours.map_or_else(entry, |(_, item)| entry_replacing(item));
     let edited = match ours {
         Some((_, item)) if *item == wanted => return Ok(Merge::Unchanged),
         Some((span, _)) => format!(
             "{}{}{}",
             &text[..span.0],
-            styled(text, span),
+            styled(&wanted, text, span),
             &text[span.1..]
         ),
         None => {
@@ -203,7 +216,7 @@ pub fn with_entry(text: &str) -> Result<Merge, String> {
             format!(
                 "{}{separator}{}{}",
                 &text[..last.1],
-                styled(text, last),
+                styled(&wanted, text, last),
                 &text[last.1..]
             )
         }
