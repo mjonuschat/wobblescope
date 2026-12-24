@@ -28,6 +28,16 @@ interface Props {
   disabled?: boolean;
 }
 
+/** An option of a select: its label with an optional line below it. */
+function OptionText({ label, description }: { label: string; description?: string }) {
+  return (
+    <span className="flex flex-col">
+      <span>{label}</span>
+      {description && <span className="text-xs text-muted-foreground">{description}</span>}
+    </span>
+  );
+}
+
 function itemValue(choice: SourceChoice): string {
   return typeof choice === "string" ? choice : `chip:${choice.chip}`;
 }
@@ -38,9 +48,9 @@ function choiceOf(value: string): SourceChoice {
 
 export function SelectionControls({ profile, choice, chips, selection, onProfile, onChoice, disabled }: Props) {
   const bestY = selection?.best_y ? `Best Y (${selection.best_y})` : "Best Y";
-  const items = [
-    { value: "combined", label: "Combined" },
-    { value: "best_y", label: bestY },
+  const items: { value: string; label: string; description?: string }[] = [
+    { value: "combined", label: "Combined", description: "Worst measured vibrations" },
+    { value: "best_y", label: bestY, description: "Least Y vibrations" },
     ...chips.map((chip) => ({ value: itemValue({ chip }), label: chip })),
   ];
   // A stored chip the session does not offer stays selected, so the choice is never changed silently.
@@ -67,10 +77,7 @@ export function SelectionControls({ profile, choice, chips, selection, onProfile
           <SelectContent alignItemWithTrigger={false} className="min-w-72">
             {profileItems.map((item) => (
               <SelectItem key={item.value} value={item.value} label={item.label}>
-                <span className="flex flex-col">
-                  <span>{item.label}</span>
-                  <span className="text-xs text-muted-foreground">{PROFILE_DESCRIPTIONS[item.value]}</span>
-                </span>
+                <OptionText label={item.label} description={PROFILE_DESCRIPTIONS[item.value]} />
               </SelectItem>
             ))}
           </SelectContent>
@@ -89,10 +96,10 @@ export function SelectionControls({ profile, choice, chips, selection, onProfile
           <SelectTrigger id="selection-chip" size="default" className="min-w-40">
             <SelectValue />
           </SelectTrigger>
-          <SelectContent alignItemWithTrigger={false}>
+          <SelectContent alignItemWithTrigger={false} className="min-w-56">
             {items.map((item) => (
-              <SelectItem key={item.value} value={item.value}>
-                {item.label}
+              <SelectItem key={item.value} value={item.value} label={item.label}>
+                <OptionText label={item.label} description={item.description} />
               </SelectItem>
             ))}
           </SelectContent>

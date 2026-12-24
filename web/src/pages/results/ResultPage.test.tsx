@@ -316,7 +316,7 @@ describe("a reopened result", () => {
     fireEvent.click(await profileSelect());
     fireEvent.keyDown(await screen.findByRole("option", { name }), { key: "Enter" });
   }
-  async function chooseChip(name: string) {
+  async function chooseChip(name: string | RegExp) {
     fireEvent.click(await chipSelect());
     fireEvent.keyDown(await screen.findByRole("option", { name }), { key: "Enter" });
   }
@@ -425,7 +425,7 @@ describe("a reopened result", () => {
     await chooseChip("a");
     expect((await screen.findAllByText(/damping_ratio_x/)).length).toBeGreaterThan(0);
     fake.select.mockClear();
-    await chooseChip("Combined");
+    await chooseChip(/^Combined/);
     await waitFor(() => expect(notSaved()).toBeNull());
     expect(screen.queryByText(/damping_ratio_x/)).toBeNull();
     expect(screen.getAllByText(/shaper_type_x: mzv/).length).toBeGreaterThan(0);

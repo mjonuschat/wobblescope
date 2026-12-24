@@ -71,7 +71,12 @@ describe("SelectionControls", () => {
   it("lists Combined, Best Y and every chip", () => {
     setup();
     fireEvent.click(chip());
-    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Combined", "Best Y", "Carto", "NHSB"]);
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "CombinedWorst measured vibrations",
+      "Best YLeast Y vibrations",
+      "Carto",
+      "NHSB",
+    ]);
   });
 
   it("choosing a chip calls onChoice with it", async () => {
@@ -88,8 +93,8 @@ describe("SelectionControls", () => {
     expect(within(chip()).getByText("Gone (unavailable)")).toBeTruthy();
     fireEvent.click(chip());
     expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
-      "Combined",
-      "Best Y",
+      "CombinedWorst measured vibrations",
+      "Best YLeast Y vibrations",
       "Carto",
       "NHSB",
       "Gone (unavailable)",
