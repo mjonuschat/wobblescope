@@ -20,7 +20,7 @@ pub enum EstimateError {
 
 /// Estimated bytes for recordings given as (sample rate in Hz, duration in seconds): the
 /// sample count rounded up per recording, times 32 bytes, times a safety factor of 1.5. Stored
-/// files compress about 4.3 times, so the estimate is deliberately conservative.
+/// files take far less than 32 bytes per sample, so the estimate is deliberately conservative.
 ///
 /// # Errors
 /// [`EstimateError`] for a bad input or a result beyond `u64`.
