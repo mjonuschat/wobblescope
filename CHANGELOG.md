@@ -5,6 +5,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Changed
+
+- New recordings take about a third of the space, so they open faster over a slow network. Existing sessions and saved results still open. Older versions of Wobblescope cannot open recordings made with this version.
+
 ## [0.5.1] - 2026-12-22
 
 ### Fixed

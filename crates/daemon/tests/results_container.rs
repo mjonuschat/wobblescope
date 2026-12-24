@@ -10,11 +10,12 @@ use structured_zstd::encoding::{CompressionLevel, FrameCompressor};
 use tempfile::TempDir;
 use wobblescope::results::container::{ResultError, ResultFile, write_result};
 use wobblescope::results::record::{AxisSnapshot, RESULT_VERSION, ResultRecord, Snippets};
+use wobblescope_core::RawSamples;
 use wobblescope_core::eligibility::Eligibility;
 use wobblescope_core::fit::{Axis, DampingSource, FitParams};
 use wobblescope_core::multichip::Analysis;
 use wobblescope_core::selection::{Profile, SourceChoice, select};
-use wobblescope_session::codec::encode_samples;
+use wobblescope_session::codec::{decode_samples, encode_samples};
 use wobblescope_session::meta::SessionMeta;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipWriter};
@@ -265,11 +266,14 @@ fn detects_a_flipped_sample_byte() {
     }
 }
 
-fn frame(n: u64, checksum: bool) -> Vec<u8> {
+/// A sample file as daemons before sample file version 2 wrote it.
+fn version_1(samples: &RawSamples, checksum: bool) -> Vec<u8> {
     let mut payload = b"WSSAMPLE".to_vec();
     payload.extend_from_slice(&1u32.to_le_bytes());
-    payload.extend_from_slice(&n.to_le_bytes());
-    payload.resize(payload.len() + 32 * n as usize, 0);
+    payload.extend_from_slice(&(samples.len() as u64).to_le_bytes());
+    for column in [&samples.t, &samples.x, &samples.y, &samples.z] {
+        payload.extend(column.iter().flat_map(|v| v.to_le_bytes()));
+    }
     let mut compressor = FrameCompressor::new(CompressionLevel::Default);
     compressor.set_content_checksum(checksum);
     compressor.set_source(payload.as_slice());
@@ -285,15 +289,29 @@ fn with_first_sample(bytes: Vec<u8>) -> Vec<(&'static str, Vec<u8>)> {
 }
 
 #[test]
+fn a_result_with_version_1_samples_opens_and_verifies() {
+    let dir = TempDir::new().unwrap();
+    let mut entries = good_entries();
+    entries[1].1 = version_1(&samples(200, 0.0), true);
+    entries[2].1 = version_1(&samples(200, 1.0), true);
+    let file = ResultFile::open(&hostile(dir.path(), &entries)).unwrap();
+    file.verify().unwrap();
+    for (name, seed) in [("c0-s0.zst", 0.0), ("c1-s0.zst", 1.0)] {
+        let stored = decode_samples(&file.read_sample(name).unwrap()).unwrap();
+        assert_eq!(stored, samples(200, seed));
+    }
+}
+
+#[test]
 fn refuses_a_frame_without_a_checksum() {
-    let error = verify_error(with_first_sample(frame(200, false)));
+    let error = verify_error(with_first_sample(version_1(&samples(200, 0.0), false)));
     assert!(matches!(error, ResultError::Corrupt(_)), "{error:?}");
 }
 
 #[test]
 fn refuses_a_frame_with_an_extra_frame() {
-    let mut bytes = frame(200, true);
-    bytes.extend(frame(200, true));
+    let mut bytes = version_1(&samples(200, 0.0), true);
+    bytes.extend(version_1(&samples(200, 0.0), true));
     let error = verify_error(with_first_sample(bytes));
     assert!(matches!(error, ResultError::Corrupt(_)), "{error:?}");
 }
@@ -309,7 +327,7 @@ fn refuses_a_frame_over_the_window_limit() {
 
 #[test]
 fn refuses_a_sample_count_that_differs_from_the_metadata() {
-    let error = verify_error(with_first_sample(frame(199, true)));
+    let error = verify_error(with_first_sample(version_1(&samples(199, 0.0), true)));
     assert!(matches!(error, ResultError::Corrupt(_)), "{error:?}");
 }
 

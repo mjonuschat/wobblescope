@@ -4,7 +4,7 @@
 #[path = "../../session/tests/common/mod.rs"]
 mod common;
 
-use common::{real, window_markers_x_short};
+use common::{frame, payload_of, real, window_markers_x_short};
 use wobblescope_core::RawSamples;
 use wobblescope_core::belts::compare_psds;
 use wobblescope_core::belts_run::{BeltsAnalysis, analyze_belts};
@@ -127,6 +127,25 @@ parity_test! {
         let direct = analyze(&direct(&w), &FitParams::default()).unwrap();
         assert_eq!(via, direct);
         assert!(via.worst_case.is_some());
+    }
+}
+
+parity_test! {
+    fn version_1_and_version_2_files_analyse_the_same() {
+        let w = win();
+        let meta = two_chip_x_meta(&w, Health::Ok);
+        let old = |samples: &RawSamples| frame(&payload_of(samples));
+        let new = |samples: &RawSamples| encode_samples(samples).unwrap();
+        let analysis = |adxl: Vec<u8>, ebb: Vec<u8>| {
+            let mut s = Session::new(meta.clone()).unwrap();
+            s.add_file("c0-s0.zst", adxl);
+            s.add_file("c1-s0.zst", ebb);
+            s.analyze(Axis::X, &FitParams::default(), &[]).unwrap()
+        };
+        let both_new = analysis(new(&w.adxl), new(&w.ebb));
+        assert!(both_new.worst_case.is_some());
+        assert_eq!(analysis(old(&w.adxl), old(&w.ebb)), both_new);
+        assert_eq!(analysis(old(&w.adxl), new(&w.ebb)), both_new);
     }
 }
 

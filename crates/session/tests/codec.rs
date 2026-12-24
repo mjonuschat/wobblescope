@@ -1,39 +1,11 @@
 #[macro_use]
 mod common;
 
-use common::{beacon, log, parse_csv, real};
+use common::{beacon, frame, header, log, parse_csv, payload_of, real};
 use structured_zstd::encoding::{CompressionLevel, FrameCompressor};
 use wobblescope_core::RawSamples;
 use wobblescope_session::SessionError;
 use wobblescope_session::codec::{MAX_SAMPLES, decode_samples, encode_samples};
-
-/// zstd-compresses `payload` as one frame with a content checksum, like the real encoder.
-fn frame(payload: &[u8]) -> Vec<u8> {
-    let mut fc = FrameCompressor::new(CompressionLevel::Default);
-    fc.set_content_checksum(true);
-    fc.set_source(payload);
-    fc.set_drain(Vec::new());
-    fc.compress();
-    fc.take_drain().unwrap()
-}
-
-/// A payload header: magic, version, claimed sample count.
-fn header(magic: &[u8; 8], version: u32, n: u64) -> Vec<u8> {
-    let mut p = magic.to_vec();
-    p.extend_from_slice(&version.to_le_bytes());
-    p.extend_from_slice(&n.to_le_bytes());
-    p
-}
-
-fn payload_of(s: &RawSamples) -> Vec<u8> {
-    let mut p = header(b"WSSAMPLE", 1, s.len() as u64);
-    for col in [&s.t, &s.x, &s.y, &s.z] {
-        for v in col.iter() {
-            p.extend_from_slice(&v.to_le_bytes());
-        }
-    }
-    p
-}
 
 fn ramp(n: usize) -> RawSamples {
     let mut s = RawSamples::default();
