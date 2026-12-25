@@ -5,6 +5,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-25
+
 ### Changed
 
 - New recordings take about a third of the space, so they open faster over a slow network. Existing sessions and saved results still open. Older versions of Wobblescope cannot open recordings made with this version.
@@ -42,6 +44,7 @@ All notable changes to this project are documented in this file. The format foll
 - Chart legends no longer overlap zoom buttons, curves or labels.
 - A combined pick names its chips.
 
-[Unreleased]: https://github.com/mjonuschat/wobblescope/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/mjonuschat/wobblescope/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/mjonuschat/wobblescope/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/mjonuschat/wobblescope/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/mjonuschat/wobblescope/compare/v0.4.5...v0.5.0
