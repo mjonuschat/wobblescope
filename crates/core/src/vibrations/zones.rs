@@ -69,7 +69,7 @@ fn valleys_below(power: &[f64], limit: f64, reference: bool) -> Vec<(usize, usiz
 fn zone_of(power: &[f64], max: f64, start: usize, end: usize) -> Option<Zone> {
     let slice = &power[start..end];
     let zone_mean = slice.iter().sum::<f64>() / slice.len() as f64;
-    (!zone_mean.is_nan()).then(|| Zone {
+    (!zone_mean.is_nan()).then_some(Zone {
         start,
         end,
         energy: zone_mean / max * 100.0,
