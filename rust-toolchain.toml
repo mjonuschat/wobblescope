@@ -1,0 +1,7 @@
+# The one Rust version for local builds, CI and releases, so a new release of Rust cannot fail a
+# build by itself. Raise it on purpose, in a commit of its own.
+[toolchain]
+channel = "1.98.1"
+profile = "minimal"
+components = ["clippy", "rustfmt"]
+targets = ["wasm32-unknown-unknown"]

@@ -3,9 +3,8 @@ description: Rust with the wasm target, wasm-bindgen at the locked version, Node
 runs:
   using: composite
   steps:
-    - uses: dtolnay/rust-toolchain@stable
-      with:
-        targets: wasm32-unknown-unknown
+    - run: rustup toolchain install
+      shell: bash
     - uses: Swatinem/rust-cache@v2
       with:
         key: web
