@@ -110,6 +110,18 @@ pub struct ResonanceSettings {
     pub move_speed: Setting,
 }
 
+/// What a sweep with a Z component runs with. Klipper takes its own settings for one and
+/// refuses it above the Z acceleration limit.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct ZSweep {
+    /// The effective settings: `max_freq_z`, `accel_per_hz_z` and `sweeping_accel_z` in place
+    /// of the X and Y values.
+    pub settings: ResonanceSettings,
+    /// The configured `max_z_accel`, or `max_accel` without one, which Klipper checks against.
+    pub max_accel: Option<f64>,
+}
+
 /// One axis' travel.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
@@ -168,6 +180,8 @@ pub struct PrinterSettings {
     pub axis_limits: Option<AxisLimits>,
     /// A test point in the middle of X and Y at a low Z, when the limits are known.
     pub default_point: Option<[f64; 3]>,
+    /// `None` when this firmware cannot shake along Z.
+    pub z_sweep: Option<ZSweep>,
     /// Seconds a segment takes besides the sweep, which the form adds to its estimate.
     pub segment_overhead_seconds: f64,
     /// Whether the config has an `[input_shaper]` section. Klipper's `input_shaper` status object
@@ -266,6 +280,7 @@ pub fn parse_settings(query: &Value, info: &Value) -> Result<PrinterSettings, Se
         settings,
         axis_limits,
         default_point,
+        z_sweep: parse_z_sweep(all, variant),
         segment_overhead_seconds: crate::capture::request::SEGMENT_OVERHEAD_SECONDS,
         input_shaper_configured: all.contains_key("input_shaper"),
         resonance_tester_configured: all.contains_key("resonance_tester"),
@@ -276,25 +291,50 @@ fn parse_resonance_settings(
     all: &serde_json::Map<String, Value>,
     variant: Variant,
 ) -> ResonanceSettings {
-    let tester = all.get("resonance_tester").and_then(Value::as_object);
-    let read = |key: &str, needed: bool| {
-        let value = tester.and_then(|t| t.get(key)).and_then(number);
-        Setting {
-            value,
-            // Without a fork the daemon knows, only what the config shows can be overridden.
-            overridable: variant != Variant::Unknown || value.is_some(),
-            needed,
-        }
-    };
     ResonanceSettings {
-        freq_start: read("min_freq", true),
-        freq_end: read("max_freq", true),
-        hz_per_sec: read("hz_per_sec", true),
-        accel_per_hz: read("accel_per_hz", true),
-        sweeping_accel: read("sweeping_accel", false),
-        sweeping_period: read("sweeping_period", false),
-        move_speed: read("move_speed", false),
+        freq_start: tester_setting(all, variant, "min_freq", true),
+        freq_end: tester_setting(all, variant, "max_freq", true),
+        hz_per_sec: tester_setting(all, variant, "hz_per_sec", true),
+        accel_per_hz: tester_setting(all, variant, "accel_per_hz", true),
+        sweeping_accel: tester_setting(all, variant, "sweeping_accel", false),
+        sweeping_period: tester_setting(all, variant, "sweeping_period", false),
+        move_speed: tester_setting(all, variant, "move_speed", false),
     }
+}
+
+/// One `[resonance_tester]` value.
+fn tester_setting(
+    all: &serde_json::Map<String, Value>,
+    variant: Variant,
+    key: &str,
+    needed: bool,
+) -> Setting {
+    let value = all
+        .get("resonance_tester")
+        .and_then(|t| t.get(key))
+        .and_then(number);
+    Setting {
+        value,
+        // Without a fork the daemon knows, only what the config shows can be overridden.
+        overridable: variant != Variant::Unknown || value.is_some(),
+        needed,
+    }
+}
+
+/// `Some` when the config has `accel_per_hz_z`, which only a firmware that shakes along Z reads.
+fn parse_z_sweep(all: &serde_json::Map<String, Value>, variant: Variant) -> Option<ZSweep> {
+    all.get("resonance_tester")?.get("accel_per_hz_z")?;
+    let printer = all.get("printer");
+    let configured = |key: &str| printer.and_then(|p| p.get(key)).and_then(number);
+    Some(ZSweep {
+        settings: ResonanceSettings {
+            freq_end: tester_setting(all, variant, "max_freq_z", true),
+            accel_per_hz: tester_setting(all, variant, "accel_per_hz_z", true),
+            sweeping_accel: tester_setting(all, variant, "sweeping_accel_z", false),
+            ..parse_resonance_settings(all, variant)
+        },
+        max_accel: configured("max_z_accel").or_else(|| configured("max_accel")),
+    })
 }
 
 fn parse_machine(

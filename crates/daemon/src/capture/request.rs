@@ -8,7 +8,7 @@ use wobblescope_session::meta::{Mode, SweepSettings};
 
 use super::axes_map::AxesMapPlan;
 use super::vibrations::VibrationsPlan;
-use crate::moonraker::settings::PrinterSettings;
+use crate::moonraker::settings::{PrinterSettings, ResonanceSettings, ZSweep};
 
 /// Seconds a segment needs besides the sweep itself: the move, the pause and the tail.
 pub const SEGMENT_OVERHEAD_SECONDS: f64 = 15.0;
@@ -55,7 +55,7 @@ pub enum TestKind {
     /// The X and Y axes, each on its own.
     #[default]
     Axes,
-    /// A CoreXY printer's two belts, one diagonal each, from one point.
+    /// The two belts of a CoreXY or CoreXZ printer, one diagonal each, from one point.
     Belts,
     /// An axes-map calibration: one move each along X, Y and Z. It is started through
     /// `POST /api/axes-map`, not as a test request.
@@ -161,7 +161,8 @@ pub struct TestPlan {
     pub points: Vec<[f64; 3]>,
     /// The values the test runs with.
     pub effective: Effective,
-    /// What the user overrode, which is all Klipper is told.
+    /// What Klipper is told: the user's overrides, and a strength fitted to the printer's Z
+    /// limit.
     pub overrides: Overrides,
     /// The segments in running order: points outermost, axes within.
     pub segments: Vec<Segment>,
@@ -247,8 +248,22 @@ pub fn plan(
     check_chips(&request.chips)?;
     let directions = directions(request, printer)?;
     check_overrides(&request.overrides)?;
-    let effective = effective_settings(request, printer)?;
+    // Klipper takes its Z settings for a direction with a Z component.
+    let z_sweep = printer.z_sweep.as_ref().filter(|_| {
+        directions
+            .iter()
+            .any(|d| matches!(d, Direction::Vector([_, _, z]) if *z != 0))
+    });
+    let settings = z_sweep.map_or(&printer.settings, |z| &z.settings);
+    let mut effective = effective_settings(request, settings)?;
+    let mut overrides = request.overrides.clone();
+    if let Some(z) = z_sweep {
+        fit_to_z_limit(request.mode, z, &mut effective, &mut overrides)?;
+    }
     let points = test_points(request, printer)?;
+    if z_sweep.is_some() {
+        check_z_reach(request.mode, &effective, &points, printer)?;
+    }
 
     let segment_seconds = check_segment_length(&effective, max_segment_seconds)?;
     let segments = plan_segments(&points, &directions);
@@ -259,10 +274,10 @@ pub fn plan(
         mode: request.mode,
         points,
         // Klipper's own period would make a pulse test sweep, so it is switched off unless the
-        // effective period is known to be 0 already.
-        pulse_zeroes_period: pulse && effective.sweeping_period != Some(0.0),
+        // printer's period is known to be 0. An override is not sent in pulse mode.
+        pulse_zeroes_period: pulse && printer.settings.sweeping_period.value != Some(0.0),
         effective,
-        overrides: request.overrides.clone(),
+        overrides,
         segments,
         segment_seconds,
         axes_map: None,
@@ -330,12 +345,108 @@ fn needed(field: &str, over: Option<f64>, printed: Option<f64>) -> Result<f64, R
     )
 }
 
+/// Slack for float error when a sweep's peak acceleration meets the limit exactly.
+const LIMIT_SLACK: f64 = 1e-9;
+
+/// The strongest `ACCEL_PER_HZ` up to `full`, in tenths, whose sweep to `freq_end` stays within
+/// the acceleration `limit`. `sweeping` is the sweeping acceleration added on top.
+#[must_use]
+pub fn fit_z_accel_per_hz(full: f64, limit: f64, sweeping: f64, freq_end: f64) -> f64 {
+    let tenths = ((limit - sweeping) / freq_end * 10.0 + LIMIT_SLACK).floor();
+    full.min(tenths / 10.0)
+}
+
+/// Lowers the printer's own strength to what the Z limit allows, down to half of it, and refuses
+/// a sweep that Klipper would refuse for its acceleration.
+fn fit_to_z_limit(
+    mode: Mode,
+    z: &ZSweep,
+    effective: &mut Effective,
+    overrides: &mut Overrides,
+) -> Result<(), RequestError> {
+    let Some(limit) = z.max_accel else {
+        return Ok(());
+    };
+    let sweeping = effective
+        .sweeping_accel
+        .filter(|_| mode == Mode::Sweep)
+        .unwrap_or(0.0);
+    let freq_end = effective.freq_end;
+    let too_strong = |accel_per_hz: f64| {
+        let needed = (accel_per_hz * freq_end + sweeping - LIMIT_SLACK).ceil();
+        refuse(
+            "accel_per_hz",
+            format!(
+                "a sweep this strong needs max_accel and max_z_accel of at least {needed} \
+                 mm/s\u{b2}, and the printer allows {limit}; raise them and restart Klipper, or \
+                 lower the acceleration per Hz or the end frequency for this test"
+            ),
+        )
+    };
+    if let Some(chosen) = overrides.accel_per_hz {
+        if chosen * freq_end + sweeping - LIMIT_SLACK > limit {
+            return too_strong(chosen);
+        }
+        return Ok(());
+    }
+    let full = effective.accel_per_hz;
+    let fitted = fit_z_accel_per_hz(full, limit, sweeping, freq_end);
+    // The fit only yields tenths, so half strength is the next tenth up.
+    let half = (full / 2.0 * 10.0 - LIMIT_SLACK).ceil() / 10.0;
+    if fitted < half {
+        return too_strong(half);
+    }
+    if fitted < full {
+        effective.accel_per_hz = fitted;
+        overrides.accel_per_hz = Some(fitted);
+    }
+    Ok(())
+}
+
+/// A sweep along Z swings the toolhead around its point, and `check_points` only looks at the
+/// point. Z stays above the bed even where the printer's travel goes below it.
+fn check_z_reach(
+    mode: Mode,
+    effective: &Effective,
+    points: &[[f64; 3]],
+    printer: &PrinterSettings,
+) -> Result<(), RequestError> {
+    let Some(limits) = printer.axis_limits else {
+        return Ok(());
+    };
+    // The farthest Klipper's generator gets from the point along the diagonal: its slow
+    // sweeping move, and the first and longest vibration pulse.
+    let sweeping = if mode == Mode::Sweep {
+        let period = effective.sweeping_period.unwrap_or(0.0);
+        effective.sweeping_accel.unwrap_or(0.0) * period * period / 32.0
+    } else {
+        0.0
+    };
+    let diagonal = sweeping + effective.accel_per_hz / (16.0 * effective.freq_start);
+    let reach = (diagonal * std::f64::consts::FRAC_1_SQRT_2 * 10.0).ceil() / 10.0;
+    let (low_x, high_x) = (limits.x.min + reach, limits.x.max - reach);
+    let (low_z, high_z) = (limits.z.min.max(0.0) + reach, limits.z.max - reach);
+    let inside = |v: f64, low: f64, high: f64| v >= low - LIMIT_SLACK && v <= high + LIMIT_SLACK;
+    if points
+        .iter()
+        .all(|&[x, _, z]| inside(x, low_x, high_x) && inside(z, low_z, high_z))
+    {
+        return Ok(());
+    }
+    refuse(
+        "points",
+        format!(
+            "the sweep moves {reach} mm around the point in X and Z, so X must be {low_x:.1} to \
+             {high_x:.1} and Z {low_z:.1} to {high_z:.1}"
+        ),
+    )
+}
+
 fn effective_settings(
     request: &TestRequest,
-    printer: &PrinterSettings,
+    s: &ResonanceSettings,
 ) -> Result<Effective, RequestError> {
     let o = &request.overrides;
-    let s = &printer.settings;
     let freq_start = needed("freq_start", o.freq_start, s.freq_start.value)?;
     let freq_end = needed("freq_end", o.freq_end, s.freq_end.value)?;
     let hz_per_sec = needed("hz_per_sec", o.hz_per_sec, s.hz_per_sec.value)?;
@@ -461,13 +572,22 @@ fn directions(
             }
             match printer.machine.kinematics.as_deref() {
                 Some("corexy" | "limited_corexy") => Ok(vec![Direction::BELT_A, Direction::BELT_B]),
+                Some("corexz" | "limited_corexz") if printer.z_sweep.is_some() => {
+                    Ok(vec![Direction::XZ_BELT_X, Direction::XZ_BELT_Z])
+                }
+                Some("corexz" | "limited_corexz") => refuse(
+                    "kind",
+                    "This printer's firmware cannot shake along Z, which a belt test on CoreXZ \
+                     needs.",
+                ),
                 Some(other) => refuse(
                     "kind",
-                    format!("a belt test needs a CoreXY printer, not {other}"),
+                    format!("a belt test needs a CoreXY or CoreXZ printer, not {other}"),
                 ),
                 None => refuse(
                     "kind",
-                    "a belt test needs a CoreXY printer and the printer's kinematics cannot be read",
+                    "a belt test needs a CoreXY or CoreXZ printer and the printer's kinematics \
+                     cannot be read",
                 ),
             }
         }

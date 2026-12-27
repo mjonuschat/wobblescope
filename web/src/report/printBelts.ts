@@ -132,7 +132,7 @@ const PROFILE_GRID = { top: 44, left: 72, right: 24, bottom: 40 };
  * no peaks at all it is left as the app computed it.
  */
 function profileChart(data: BeltsReportData, theme: ChartTheme, size: { width: number; height: number }): Obj {
-  const option = printBase(beltOverlayOption(data.result, theme));
+  const option = printBase(beltOverlayOption(data.result, theme, data.names));
   const plotWidth = size.width - PROFILE_GRID.left - PROFILE_GRID.right;
   const plotHeight = size.height - PROFILE_GRID.top - PROFILE_GRID.bottom;
   const maxFreq = data.result.max_freq > 0 ? data.result.max_freq : 1;
@@ -249,7 +249,7 @@ function squareGrid(
  * apart where two pairs land close together.
  */
 function crossChart(data: BeltsReportData, theme: ChartTheme, size: { width: number; height: number }): Obj {
-  const option = printBase(beltScatterOption(data.result, theme));
+  const option = printBase(beltScatterOption(data.result, theme, data.names));
   const grid = squareGrid(CROSS_GRID_BASE, size);
   const plotWidth = size.width - grid.left - grid.right;
   const plotHeight = size.height - grid.top - grid.bottom;

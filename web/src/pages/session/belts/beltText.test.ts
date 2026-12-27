@@ -29,4 +29,13 @@ describe("imbalanceText", () => {
     const imbalance: BeltImbalance = { state: "Found", figure: 0, lo_hz: 115, hi_hz: 145, stronger: "B" };
     expect(imbalanceText(imbalance)).toBe("There is no power in belt A in most of this range, 115 to 145 Hz");
   });
+
+  it("names the X and Z belts of a CoreXZ printer", () => {
+    const xz = { a: "X", b: "Z", aAxis: "1,0,1", bAxis: "-1,0,1" } as const;
+    const found: BeltImbalance = { state: "Found", figure: 0.5, lo_hz: 35, hi_hz: 65, stronger: "B" };
+    expect(imbalanceText(found, xz)).toBe("Belt Z has a median of 2.0x belt X's power from 35 to 65 Hz");
+    expect(imbalanceText({ ...found, figure: 0 }, xz)).toBe(
+      "There is no power in belt X in most of this range, 35 to 65 Hz",
+    );
+  });
 });

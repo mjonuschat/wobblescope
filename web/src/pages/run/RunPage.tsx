@@ -8,7 +8,7 @@ import { Steps } from "@/components/Steps";
 import { queryKeys, useChips, useSettings, useStatus } from "@/lib/api/queries";
 
 import { ProgressView, ResultView, StartingView } from "./ProgressView";
-import { KIND_TITLES, offersBelts } from "./kinds";
+import { beltPlane, KIND_TITLES, offersBelts } from "./kinds";
 import { TestForm } from "./TestForm";
 import { useLive } from "./useLive";
 import { useStartedRun } from "./useStartedRun";
@@ -62,9 +62,15 @@ export function RunPage({ kind }: { kind: TestKind }) {
   }, [klippyReady, status.data, queryClient]);
 
   const chipList = chips.data;
+  // CoreXZ belts move in X and Z, so the chips Klipper takes for X are the ones that see them.
+  const xzBelts = kind === "belts" && beltPlane(settings.data?.machine.kinematics) === "xz";
+  const zSweep = xzBelts ? (settings.data?.z_sweep ?? null) : null;
+  // Without [resonance_tester] there are no Z settings either, and the form says what to add.
+  const noZShaking = xzBelts && zSweep === null && settings.data?.resonance_tester_configured === true;
+  const formSettings = settings.data && zSweep ? { ...settings.data, settings: zSweep.settings } : settings.data;
   const selected =
     chosen ??
-    (chipList ? [...new Set([...chipList.defaults.x, ...chipList.defaults.y])] : []).filter(
+    (chipList ? [...new Set([...chipList.defaults.x, ...(xzBelts ? [] : chipList.defaults.y)])] : []).filter(
       (section) => chipList?.chips.find((c) => c.section === section)?.availability.state !== "unavailable",
     );
 
@@ -130,19 +136,26 @@ export function RunPage({ kind }: { kind: TestKind }) {
           </p>
         )}
         {settings.data && kind === "belts" && !offersBelts(settings.data.machine.kinematics) && (
-          <p className="text-sm">Belt tests need a CoreXY printer.</p>
+          <p className="text-sm">Belt tests need a CoreXY or CoreXZ printer.</p>
         )}
-        {settings.data && chipList && (kind === "axes" || offersBelts(settings.data.machine.kinematics)) && (
-          <TestForm
-            kind={kind}
-            settings={settings.data}
-            chipList={chipList}
-            chips={usable}
-            onChipsChange={setChosen}
-            blocked={notReady}
-            onStarted={setStartedId}
-          />
+        {noZShaking && (
+          <p className="text-sm">This printer's firmware cannot shake along Z, which a belt test on CoreXZ needs.</p>
         )}
+        {formSettings &&
+          chipList &&
+          !noZShaking &&
+          (kind === "axes" || offersBelts(formSettings.machine.kinematics)) && (
+            <TestForm
+              kind={kind}
+              settings={formSettings}
+              zMaxAccel={zSweep?.max_accel ?? null}
+              chipList={chipList}
+              chips={usable}
+              onChipsChange={setChosen}
+              blocked={notReady}
+              onStarted={setStartedId}
+            />
+          )}
       </>
     );
   }

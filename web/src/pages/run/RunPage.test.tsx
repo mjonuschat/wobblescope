@@ -509,10 +509,10 @@ describe("the belts form", () => {
   }
 
   it("the_belts_page_is_unavailable_on_cartesian_or_unknown_kinematics", async () => {
-    for (const kinematics of ["cartesian", "corexz", null]) {
+    for (const kinematics of ["cartesian", "delta", null]) {
       api({ settings: withMachine(kinematics) });
       renderRoute("/run/belts");
-      expect(await screen.findByText("Belt tests need a CoreXY printer.")).toBeTruthy();
+      expect(await screen.findByText("Belt tests need a CoreXY or CoreXZ printer.")).toBeTruthy();
       expect(screen.queryByRole("button", { name: /Run test/ })).toBeNull();
       cleanup();
     }
@@ -583,6 +583,95 @@ describe("the belts form", () => {
       points: [[150.5, 154, 20]],
     });
     expect("axes" in body).toBe(false);
+  });
+});
+
+describe("the belts form on CoreXZ", () => {
+  beforeEach(() => stubWebSocket({ idle: true }));
+
+  const corexz = (limit: number | null = 1000): PrinterSettings => {
+    const base = printerSettings();
+    const z = printerSettings({
+      freq_end: { value: 100, overridable: true, needed: true },
+      accel_per_hz: { value: 15, overridable: true, needed: true },
+      sweeping_accel: { value: 50, overridable: true, needed: false },
+    }).settings;
+    return {
+      ...base,
+      machine: { ...base.machine, kinematics: "corexz" },
+      z_sweep: { settings: z, max_accel: limit },
+    };
+  };
+  const strength = () => field(/Acceleration per Hz/).value;
+  const end = (value: string) => fireEvent.change(field(/End frequency/), { target: { value } });
+  async function openXz(settings: PrinterSettings, chips?: ChipsSnapshot) {
+    const calls = api({ settings, chips });
+    renderRoute("/run/belts");
+    await screen.findByRole("button", { name: "Run test" });
+    await waitFor(() => expect(screen.queryByText(/Checking whether the printer is homed/)).toBeNull());
+    return calls;
+  }
+  async function start(calls: ApiCall[]) {
+    fireEvent.click(startButton());
+    await waitFor(() => expect(posted(calls)).toHaveLength(1));
+    return JSON.parse(String(posted(calls)[0].body));
+  }
+
+  it("shows_the_z_settings_and_the_fitted_strength_and_leaves_the_fit_to_the_daemon", async () => {
+    const calls = await openXz(corexz());
+    expect(field(/End frequency/).value).toBe("100");
+    expect(strength()).toBe("9.5");
+    expect(screen.getByText(/Full strength needs max_accel and max_z_accel of 1550/)).toBeTruthy();
+    expect((await start(calls)).overrides).toEqual({});
+  });
+
+  it("typing_the_printers_own_strength_sends_it", async () => {
+    const calls = await openXz(corexz());
+    fireEvent.change(field(/Acceleration per Hz/), { target: { value: "15" } });
+    expect((await start(calls)).overrides).toEqual({ accel_per_hz: 15 });
+  });
+
+  it("disables_start_below_half_strength_unless_a_strength_is_typed", async () => {
+    const calls = await openXz(corexz(799));
+    expect(screen.getByText("This test needs max_accel and max_z_accel of at least 800 mm/s².")).toBeTruthy();
+    expect(startButton().disabled).toBe(true);
+    fireEvent.change(field(/Acceleration per Hz/), { target: { value: "3" } });
+    expect(startButton().disabled).toBe(false);
+    expect((await start(calls)).overrides).toEqual({ accel_per_hz: 3 });
+  });
+
+  it("the_fit_follows_the_end_frequency_and_the_mode", async () => {
+    await openXz(corexz(799));
+    expect(startButton().disabled).toBe(true);
+    end("60");
+    expect(strength()).toBe("12.4");
+    expect(startButton().disabled).toBe(false);
+    end("100");
+    await chooseMode("Pulse");
+    expect(strength()).toBe("7.9");
+    expect(startButton().disabled).toBe(false);
+    await chooseMode("Sweep");
+    expect(startButton().disabled).toBe(true);
+  });
+
+  it("says_when_the_firmware_cannot_shake_along_z", async () => {
+    api({ settings: { ...corexz(), z_sweep: null } });
+    renderRoute("/run/belts");
+    expect(await screen.findByText(/This printer's firmware cannot shake along Z/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Run test/ })).toBeNull();
+  });
+
+  it("names_the_missing_resonance_tester_section_before_the_firmware", async () => {
+    api({ settings: { ...corexz(), z_sweep: null, resonance_tester_configured: false } });
+    renderRoute("/run/belts");
+    expect((await screen.findAllByText(/no \[resonance_tester\] section/)).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/cannot shake along Z/)).toBeNull();
+  });
+
+  it("selects_the_x_chips_only", async () => {
+    const chips = chipsSnapshot({ defaults: { x: ["adxl345"], y: ["lis2dw ebb36"] } });
+    const calls = await openXz(corexz(), chips);
+    expect((await start(calls)).chips).toEqual(["adxl345"]);
   });
 });
 

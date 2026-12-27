@@ -10,11 +10,9 @@ import type { BeltsAnalysis } from "@/lib/generated/BeltsAnalysis";
 import { chipLabel } from "@/lib/format";
 
 import { BeltOffsetTable } from "./BeltOffsetTable";
+import type { BeltNames } from "./beltNames";
 import { useChartTheme } from "@mjonuschat/ui-kit/chartTheme";
 import { Alert } from "@mjonuschat/ui-kit/Alert";
-
-/** As Shake&Tune names them. */
-const BELT_LABEL = { a: "A (axis 1,-1)", b: "B (axis 1, 1)" } as const;
 
 /** Why a recording that is there gave no spectrum, or nothing when it did. */
 function reasonsOf(side: BeltSide): string[] {
@@ -23,14 +21,14 @@ function reasonsOf(side: BeltSide): string[] {
   return dropped ? [dropped] : side.failure ? [side.failure] : [];
 }
 
-function Profile({ analysis }: { analysis: BeltsAnalysis }) {
+function Profile({ analysis, names }: { analysis: BeltsAnalysis; names: BeltNames }) {
   const theme = useChartTheme();
   const { result, chip } = analysis;
   if (!result) return null;
   return (
     <>
       <EChart
-        option={beltOverlayOption(result, theme)}
+        option={beltOverlayOption(result, theme, names)}
         label={`Belt overlay of ${chip}`}
         height={380}
         minWidth={WIDE_CHART}
@@ -45,23 +43,25 @@ function SideStatus({
   belt,
   side,
   chip,
+  names,
   onInclude,
 }: {
   belt: "a" | "b";
+  names: BeltNames;
   side: BeltSide;
   chip: string;
   onInclude: () => void;
 }) {
   const theme = useChartTheme();
-  const label = BELT_LABEL[belt];
-  const name = belt.toUpperCase();
+  const name = names[belt];
+  const label = `${name} (axis ${names[`${belt}Axis`]})`;
   if (!side.present) {
     return <p role="status" className="text-sm">{`Belt ${name} was not recorded.`}</p>;
   }
   if (side.spectrum) {
     return (
       <EChart
-        option={beltSingleOption(side.spectrum, label, theme)}
+        option={beltSingleOption(side.spectrum, label, theme, belt)}
         label={`Belt ${label} of ${chip}`}
         height={380}
         zoom
@@ -81,13 +81,20 @@ function SideStatus({
   );
 }
 
-function Outcome({ analysis, onInclude }: { analysis: BeltsAnalysis; onInclude: () => void }) {
-  if (analysis.result) return <Profile analysis={analysis} />;
+function Outcome({ analysis, names, onInclude }: { analysis: BeltsAnalysis; names: BeltNames; onInclude: () => void }) {
+  if (analysis.result) return <Profile analysis={analysis} names={names} />;
   return (
     <>
       <p className="text-sm">There is no comparison without both belts.</p>
       {(["a", "b"] as const).map((belt) => (
-        <SideStatus key={belt} belt={belt} side={analysis[`belt_${belt}`]} chip={analysis.chip} onInclude={onInclude} />
+        <SideStatus
+          key={belt}
+          belt={belt}
+          side={analysis[`belt_${belt}`]}
+          chip={analysis.chip}
+          names={names}
+          onInclude={onInclude}
+        />
       ))}
     </>
   );
@@ -96,8 +103,10 @@ function Outcome({ analysis, onInclude }: { analysis: BeltsAnalysis; onInclude: 
 export function BeltView({
   chip,
   query,
+  names,
   onInclude,
 }: {
+  names: BeltNames;
   chip: string;
   query: ReturnType<typeof useBelts>;
   onInclude: () => void;
@@ -112,14 +121,14 @@ export function BeltView({
         ) : query.isError ? (
           <Alert tone="danger">The belt comparison failed: {query.error.message}</Alert>
         ) : (
-          <Outcome analysis={query.data} onInclude={onInclude} />
+          <Outcome analysis={query.data} names={names} onInclude={onInclude} />
         )}
       </Panel>
       {result && (
         <Panel title="Cross-belt comparison" label={`Cross-belt comparison of ${chipLabel(chip)}`}>
           {result.offsets.length === 0 && <p className="text-sm">No peaks were paired across the belts.</p>}
           <EChart
-            option={beltScatterOption(result, theme)}
+            option={beltScatterOption(result, theme, names)}
             label={`Cross-belt scatter of ${chip}`}
             height={380}
             minWidth={WIDE_CHART}

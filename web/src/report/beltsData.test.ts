@@ -4,12 +4,37 @@ import { formatTime } from "@/lib/format";
 import type { BeltsAnalysis } from "@/lib/generated/BeltsAnalysis";
 import type { BeltHealth } from "@/lib/generated/BeltHealth";
 import type { BeltImbalance } from "@/lib/generated/BeltImbalance";
+import type { MotorSettings } from "@/lib/generated/MotorSettings";
 import type { SessionMeta } from "@/lib/generated/SessionMeta";
 import { healthGrade } from "@/pages/session/belts/healthGrade";
 import { imbalanceText } from "@/pages/session/belts/beltText";
-import { beltsComparison, beltsResult, twoAxisMeta } from "@/test/fixtures";
+import { beltsComparison, beltsResult, twoAxisMeta, xzBeltsMeta } from "@/test/fixtures";
 
 import { buildBeltsReport, type BeltsReportInput } from "./beltsData";
+
+const MOTOR: MotorSettings = {
+  stepper: "stepper_x",
+  driver: "tmc5160",
+  run_current: 1.4,
+  hold_current: 1,
+  microsteps: 32,
+  motor: null,
+  tuning_goal: null,
+  extra_hysteresis: null,
+  tbl: null,
+  toff: null,
+  tpfd: null,
+  sgt: null,
+  sg4_thrs: null,
+  semin: null,
+  semax: null,
+  seup: null,
+  sedn: null,
+  seimin: null,
+  voltage: null,
+  overvoltage_vth: null,
+  pwm_freq_target: null,
+};
 
 function beltsMeta(over: Partial<SessionMeta> = {}): SessionMeta {
   return {
@@ -203,5 +228,25 @@ describe("buildBeltsReport title, motors and footer", () => {
   it("throws a clear error when the analysis has no result", () => {
     const analysis: BeltsAnalysis = { ...beltsComparison(), result: null };
     expect(() => buildBeltsReport(inputOf({ analysis }))).toThrow();
+  });
+});
+
+describe("buildBeltsReport on CoreXZ", () => {
+  const motor = (stepper: string) => ({ ...MOTOR, stepper });
+  const motors = ["stepper_x", "stepper_y", "stepper_z"].map(motor);
+  const xzMeta = (): SessionMeta => ({ ...beltsMeta({ motors }), segments: xzBeltsMeta().segments });
+  const steppers = (meta: SessionMeta) => buildBeltsReport(inputOf({ meta })).motors?.rows.map((row) => row[0]);
+
+  it("the_x_z_belts_report_lists_the_x_and_z_motors", () => {
+    expect(steppers(xzMeta())).toEqual(["stepper_x", "stepper_z"]);
+    expect(steppers(beltsMeta({ motors }))).toEqual(["stepper_x", "stepper_y"]);
+  });
+
+  it("names the belts X and Z", () => {
+    const imbalance: BeltImbalance = { state: "Found", figure: 0.5, lo_hz: 35, hi_hz: 65, stronger: "B" };
+    const analysis = beltsComparison("adxl345", beltsResult({ imbalance }));
+    const report = buildBeltsReport(inputOf({ meta: xzMeta(), analysis }));
+    expect(report.names.a).toBe("X");
+    expect(report.beltLevel).toBe("Belt Z has a median of 2.0x belt X's power from 35 to 65 Hz");
   });
 });

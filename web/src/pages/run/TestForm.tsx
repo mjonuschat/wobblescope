@@ -27,7 +27,14 @@ import { formatMm, parseNumber } from "@/lib/parse";
 
 import { reportError } from "@/lib/notify";
 import { ChoiceRow, FieldError, FormCard, HomeButton, ResetButton, usePrinterProblem } from "./FormParts";
-import { OVERRIDE_FIELDS, type OverrideKey, POINT_PATTERNS, type PointPattern, patternPoints } from "./planning";
+import {
+  OVERRIDE_FIELDS,
+  type OverrideKey,
+  POINT_PATTERNS,
+  type PointPattern,
+  patternPoints,
+  zStrength,
+} from "./planning";
 import { Alert } from "@mjonuschat/ui-kit/Alert";
 
 const isModeField = (key: OverrideKey) => key === "sweeping_accel" || key === "sweeping_period";
@@ -61,6 +68,8 @@ interface Props {
   /** Which test the form sets up. */
   kind: TestKind;
   settings: PrinterSettings;
+  /** The acceleration limit of a Z sweep, when this test is one. */
+  zMaxAccel?: number | null;
   chipList: ChipsSnapshot;
   /** The chips that will record. */
   chips: string[];
@@ -131,7 +140,16 @@ function reportGeneral(error: Error) {
   if (message) reportError(message);
 }
 
-export function TestForm({ kind, settings, chipList, chips, onChipsChange, blocked, onStarted }: Props) {
+export function TestForm({
+  kind,
+  settings,
+  zMaxAccel = null,
+  chipList,
+  chips,
+  onChipsChange,
+  blocked,
+  onStarted,
+}: Props) {
   const start = useStartTest();
   const belts = kind === "belts";
   const [axes, setAxes] = useState<Axis[]>(["X", "Y"]);
@@ -146,14 +164,6 @@ export function TestForm({ kind, settings, chipList, chips, onChipsChange, block
   }
   const mode = chosenMode ?? settings.default_mode;
 
-  /** The value a field starts from: the printer's, except that a sweep needs a period above 0. */
-  const defaultOf = (key: OverrideKey): number | null => {
-    const value = settings.settings[key].value;
-    return key === "sweeping_period" && mode === "Sweep" && !(value !== null && value > 0)
-      ? SWEEP_PERIOD_FALLBACK
-      : value;
-  };
-
   const overrides: Partial<Record<OverrideKey, number>> = {};
   const typos: Partial<Record<OverrideKey, string>> = {};
   for (const { key } of OVERRIDE_FIELDS) {
@@ -163,6 +173,27 @@ export function TestForm({ kind, settings, chipList, chips, onChipsChange, block
     else overrides[key] = value;
   }
   const sweepOnly = (key: OverrideKey) => mode === "Pulse" && (key === "sweeping_accel" || key === "sweeping_period");
+
+  const fullStrength = settings.settings.accel_per_hz.value;
+  const freqEnd = overrides.freq_end ?? settings.settings.freq_end.value;
+  const sweeping = mode === "Sweep" ? (overrides.sweeping_accel ?? settings.settings.sweeping_accel.value ?? 0) : 0;
+  const zFit =
+    zMaxAccel !== null && fullStrength !== null && freqEnd !== null && freqEnd > 0
+      ? zStrength(fullStrength, zMaxAccel, sweeping, freqEnd)
+      : null;
+  const lowered = zFit !== null && fullStrength !== null && zFit.fitted < fullStrength;
+
+  /**
+   * The value a field starts from: the printer's, except that a sweep needs a period above 0 and a
+   * Z sweep's strength is fitted to the printer's limit.
+   */
+  const defaultOf = (key: OverrideKey): number | null => {
+    const value = settings.settings[key].value;
+    if (key === "accel_per_hz" && zFit && lowered) return Math.max(0, zFit.fitted);
+    return key === "sweeping_period" && mode === "Sweep" && !(value !== null && value > 0)
+      ? SWEEP_PERIOD_FALLBACK
+      : value;
+  };
 
   const parsedPoints = points.map((p) => [parseNumber(p.x), parseNumber(p.y), parseNumber(p.z)]);
   const pointsValid =
@@ -181,6 +212,9 @@ export function TestForm({ kind, settings, chipList, chips, onChipsChange, block
     problem = `Set ${missing.map((m) => m.label.toLowerCase()).join(", ")}: the printer does not report it.`;
   }
   if (!problem && Object.keys(typos).length > 0) problem = "Fix the settings that are not numbers.";
+  if (!problem && zFit?.tooWeak && overrides.accel_per_hz === undefined) {
+    problem = `This test needs max_accel and max_z_accel of at least ${zFit.halfLimit} mm/s².`;
+  }
 
   const error = start.error;
   const body = error instanceof ApiClientError ? error.body : null;
@@ -204,7 +238,10 @@ export function TestForm({ kind, settings, chipList, chips, onChipsChange, block
               : {}),
             ...overrides,
           }).filter(
-            ([key, value]) => !sweepOnly(key as OverrideKey) && value !== settings.settings[key as OverrideKey].value,
+            ([key, value]) =>
+              !sweepOnly(key as OverrideKey) &&
+              // A typed strength is sent even when it is the printer's own, or the daemon would fit it.
+              ((key === "accel_per_hz" && lowered) || value !== settings.settings[key as OverrideKey].value),
           ),
         ),
         points: parsedPoints.map((p) => p as [number, number, number]),
@@ -270,6 +307,11 @@ export function TestForm({ kind, settings, chipList, chips, onChipsChange, block
           {required ? " *" : ""}
         </Label>
         {overrideInput(key, unit)}
+        {key === "accel_per_hz" && zFit && lowered && overrides.accel_per_hz === undefined && (
+          <p className="text-xs text-muted-foreground">
+            {`Lowered to fit max_z_accel of ${zMaxAccel}. Full strength needs max_accel and max_z_accel of ${zFit.fullLimit} mm/s².`}
+          </p>
+        )}
         <FieldError name={key} text={typos[key] ?? errorFor(key)} />
       </div>
     );

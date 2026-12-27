@@ -1,7 +1,9 @@
 mod common;
 
 use common::fake_printer::fixture;
-use wobblescope::capture::request::{Overrides, TestKind, TestRequest, diagonal_refusal, plan};
+use wobblescope::capture::request::{
+    Overrides, TestKind, TestPlan, TestRequest, diagonal_refusal, fit_z_accel_per_hz, plan,
+};
 use wobblescope::moonraker::settings::{PrinterSettings, parse_settings};
 use wobblescope_core::direction::Direction;
 use wobblescope_core::fit::Axis;
@@ -69,6 +71,20 @@ fn an_override_adds_only_its_parameter_and_the_record_uses_it() {
         (recorded.sweeping_accel, recorded.sweeping_period),
         (None, None)
     );
+}
+
+#[test]
+fn an_explicit_zero_period_still_switches_the_printers_off() {
+    for period in [None, Some(0.0)] {
+        let mut r = request();
+        r.overrides.sweeping_period = period;
+        let plan = plan(&r, &sweeping_printer(), 600).unwrap();
+        let command = plan.command(&plan.segments[0], "t");
+        assert!(
+            command.ends_with(" SWEEPING_PERIOD=0"),
+            "{period:?}: {command}"
+        );
+    }
 }
 
 #[test]
@@ -312,7 +328,7 @@ fn a_belt_request_with_two_points_is_refused() {
 
 #[test]
 fn a_belt_request_on_cartesian_or_unknown_kinematics_is_refused() {
-    for kinematics in ["cartesian", "delta", "corexz"] {
+    for kinematics in ["cartesian", "delta", "hybrid_corexz"] {
         let message = refused(&belt_request(), &with_kinematics(kinematics));
         assert!(message.starts_with("kind:"), "{message}");
         assert!(message.contains(kinematics), "{message}");
@@ -372,4 +388,177 @@ fn a_printer_without_a_resonance_tester_section_is_refused() {
     printer.resonance_tester_configured = false;
     let message = refused(&request(), &printer);
     assert!(message.contains("[resonance_tester]"), "{message}");
+}
+
+/// A CoreXZ printer with a 1.2 s sweeping period and Klipper's Z sweep defaults.
+fn corexz_query(max_z_accel: f64) -> serde_json::Value {
+    let mut query = fixture("real_settings.json");
+    let config = &mut query["status"]["configfile"]["settings"];
+    config["printer"]["kinematics"] = serde_json::json!("corexz");
+    config["printer"]["max_z_accel"] = serde_json::json!(max_z_accel);
+    config["resonance_tester"]["max_freq_z"] = serde_json::json!(100.0);
+    config["resonance_tester"]["accel_per_hz_z"] = serde_json::json!(15.0);
+    config["resonance_tester"]["sweeping_accel_z"] = serde_json::json!(50.0);
+    query
+}
+
+fn parsed(query: &serde_json::Value) -> PrinterSettings {
+    parse_settings(query, &fixture("real_printer_info.json")).unwrap()
+}
+
+fn corexz_printer(max_z_accel: f64) -> PrinterSettings {
+    parsed(&corexz_query(max_z_accel))
+}
+
+fn xz_request(mode: Mode) -> TestRequest {
+    TestRequest {
+        mode,
+        ..belt_request()
+    }
+}
+
+fn planned(request: &TestRequest, printer: &PrinterSettings) -> TestPlan {
+    plan(request, printer, 600).unwrap()
+}
+
+fn commands(plan: &TestPlan) -> Vec<String> {
+    plan.segments.iter().map(|s| plan.command(s, "t")).collect()
+}
+
+#[test]
+fn fit_values() {
+    for (limit, sweeping, freq_end, fitted) in [
+        (1000.0, 50.0, 100.0, 9.5),
+        (1000.0, 0.0, 100.0, 10.0),
+        (1550.0, 50.0, 100.0, 15.0),
+        (1000.0, 50.0, 60.0, 15.0),
+        (800.0, 50.0, 100.0, 7.5),
+        (799.0, 50.0, 100.0, 7.4),
+    ] {
+        assert_eq!(
+            fit_z_accel_per_hz(15.0, limit, sweeping, freq_end),
+            fitted,
+            "{limit} {sweeping} {freq_end}"
+        );
+    }
+}
+
+#[test]
+fn a_corexz_belt_test_shakes_x_then_z_with_the_z_settings() {
+    let plan = planned(&xz_request(Mode::Sweep), &corexz_printer(1550.0));
+    let axes: Vec<Direction> = plan.segments.iter().map(|s| s.axis).collect();
+    assert_eq!(axes, [Direction::XZ_BELT_X, Direction::XZ_BELT_Z]);
+    let commands = commands(&plan);
+    assert!(commands[0].contains("AXIS=1,0,1 "), "{}", commands[0]);
+    assert!(commands[1].contains("AXIS=-1,0,1 "), "{}", commands[1]);
+    assert!(commands.iter().all(|c| !c.contains("ACCEL_PER_HZ")));
+    let recorded = plan.sweep_settings();
+    assert_eq!((recorded.freq_end, recorded.accel_per_hz), (100.0, 15.0));
+    assert_eq!(recorded.sweeping_accel, Some(50.0));
+}
+
+#[test]
+fn a_limited_printer_gets_the_fitted_strength() {
+    for (mode, fitted) in [(Mode::Sweep, 9.5), (Mode::Pulse, 10.0)] {
+        let plan = planned(&xz_request(mode), &corexz_printer(1000.0));
+        let parameter = format!("ACCEL_PER_HZ={fitted}");
+        assert!(commands(&plan).iter().all(|c| c.contains(&parameter)));
+        assert_eq!(plan.sweep_settings().accel_per_hz, fitted);
+    }
+}
+
+#[test]
+fn below_half_strength_is_refused() {
+    let message = refused(&xz_request(Mode::Sweep), &corexz_printer(799.0));
+    assert!(message.starts_with("accel_per_hz:"), "{message}");
+    // Klipper does not start with max_z_accel above max_accel, so both are named.
+    assert!(
+        message.contains("max_accel and max_z_accel of at least 800 "),
+        "{message}"
+    );
+    let plan = planned(&xz_request(Mode::Sweep), &corexz_printer(800.0));
+    assert_eq!(plan.sweep_settings().accel_per_hz, 7.5);
+    let mut shorter = xz_request(Mode::Sweep);
+    shorter.overrides.freq_end = Some(60.0);
+    planned(&shorter, &corexz_printer(799.0));
+}
+
+#[test]
+fn half_strength_rounds_up_to_a_limit_that_works() {
+    let printer = |limit| {
+        let mut query = corexz_query(limit);
+        query["status"]["configfile"]["settings"]["resonance_tester"]["accel_per_hz_z"] =
+            serde_json::json!(15.1);
+        parsed(&query)
+    };
+    let message = refused(&xz_request(Mode::Sweep), &printer(809.0));
+    assert!(message.contains("at least 810 "), "{message}");
+    let plan = planned(&xz_request(Mode::Sweep), &printer(810.0));
+    assert_eq!(plan.sweep_settings().accel_per_hz, 7.6);
+}
+
+#[test]
+fn an_override_is_used_or_refused() {
+    let mut low = xz_request(Mode::Sweep);
+    low.overrides.accel_per_hz = Some(3.0);
+    let plan = planned(&low, &corexz_printer(1000.0));
+    assert_eq!(plan.sweep_settings().accel_per_hz, 3.0);
+    assert!(commands(&plan)[0].contains("ACCEL_PER_HZ=3"));
+    let mut high = xz_request(Mode::Sweep);
+    high.overrides.accel_per_hz = Some(15.0);
+    let message = refused(&high, &corexz_printer(1000.0));
+    assert!(message.starts_with("accel_per_hz:"), "{message}");
+    assert!(message.contains("at least 1550 "), "{message}");
+}
+
+#[test]
+fn an_override_at_the_exact_limit_is_accepted() {
+    let mut r = xz_request(Mode::Sweep);
+    r.overrides.accel_per_hz = Some(8.3);
+    planned(&r, &corexz_printer(880.0));
+    let message = refused(&r, &corexz_printer(879.0));
+    assert!(message.contains("at least 880 "), "{message}");
+}
+
+#[test]
+fn corexz_without_z_support_is_refused() {
+    let mut query = corexz_query(1000.0);
+    query["status"]["configfile"]["settings"]["resonance_tester"]
+        .as_object_mut()
+        .unwrap()
+        .remove("accel_per_hz_z");
+    assert_eq!(
+        refused(&xz_request(Mode::Sweep), &parsed(&query)),
+        "kind: This printer's firmware cannot shake along Z, which a belt test on CoreXZ needs."
+    );
+}
+
+#[test]
+fn a_z_sweep_must_stay_clear_of_the_bed_and_the_travel_limits() {
+    let at = |mode, point| {
+        let mut r = xz_request(mode);
+        r.points = Some(vec![point]);
+        r
+    };
+    let printer = corexz_printer(1550.0);
+    // At the default sweep the toolhead swings 1.72 mm in X and Z around the point, and the
+    // fixture's travel is X 0 to 301 with a Z minimum below the bed.
+    for point in [
+        [150.0, 150.0, 1.7],
+        [1.7, 150.0, 20.0],
+        [299.3, 150.0, 20.0],
+    ] {
+        let message = refused(&at(Mode::Sweep, point), &printer);
+        assert!(message.starts_with("points:"), "{point:?}: {message}");
+    }
+    for point in [
+        [150.0, 150.0, 1.8],
+        [1.8, 150.0, 20.0],
+        [299.2, 150.0, 20.0],
+    ] {
+        planned(&at(Mode::Sweep, point), &printer);
+    }
+    // A pulse test has no sweeping movement.
+    refused(&at(Mode::Pulse, [150.0, 150.0, 0.1]), &printer);
+    planned(&at(Mode::Pulse, [150.0, 150.0, 0.2]), &printer);
 }

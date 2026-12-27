@@ -60,7 +60,7 @@ where
     inputs_where(meta, direction.into(), Some(chip), load)
 }
 
-/// The probe point and the recordings of `chip` for belt A and belt B. The point is the one the
+/// The probe point and the recordings of `chip` for the session's two belts. The point is the one the
 /// session's belt segments share, or 0 when it has none, whatever the chip recorded. Only the chip's files are
 /// loaded.
 ///
@@ -74,16 +74,17 @@ pub fn belt_inputs<F>(
 where
     F: FnMut(&SegmentFile) -> Result<RawSamples, SessionError>,
 {
-    let a = dataset_inputs_for_chip(meta, Direction::BELT_A, chip, &mut load)?
+    let pair = meta.belt_directions();
+    let a = dataset_inputs_for_chip(meta, pair[0], chip, &mut load)?
         .into_iter()
         .next();
-    let b = dataset_inputs_for_chip(meta, Direction::BELT_B, chip, &mut load)?
+    let b = dataset_inputs_for_chip(meta, pair[1], chip, &mut load)?
         .into_iter()
         .next();
     let point = meta
         .segments
         .iter()
-        .find(|s| s.axis == Direction::BELT_A || s.axis == Direction::BELT_B)
+        .find(|s| pair.contains(&s.axis))
         .map_or(0, |s| s.point as usize);
     Ok((point, a, b))
 }

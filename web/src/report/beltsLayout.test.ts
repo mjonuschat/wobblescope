@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { pairLetter } from "@/components/charts/beltOptions";
+import { AB_BELTS } from "@/pages/session/belts/beltNames";
 import { beltsResult } from "@/test/fixtures";
 
 import type { BeltsReportData } from "./beltsData";
@@ -58,6 +59,7 @@ function dataOf(over: Partial<BeltsReportData> = {}): BeltsReportData {
     ],
     result: beltsResult(),
     chip: "lis2dw ebb36",
+    names: AB_BELTS,
     footer: { left: "Wobblescope 0.4.5", right: "Exported 2026-12-07 10:40" },
     ...over,
   };
@@ -337,6 +339,14 @@ describe("layoutBeltsReport", () => {
     // The row label's own text sits one cell padding in from the table's left edge.
     const peaks = textAt(svg, "Peaks");
     expect(peaks.x).toBeCloseTo(crossX + TABLE_CELL_PADDING, 1);
+  });
+
+  it("explains the offsets with the session's belt names", () => {
+    const names = { a: "X", b: "Z", aAxis: "1,0,1", bAxis: "-1,0,1" } as const;
+    const text = own(render(dataOf({ names })), "text")
+      .map((el) => el.textContent ?? "")
+      .join(" ");
+    expect(text.replace(/\s+/g, " ")).toContain("paired peaks of belt X and belt Z");
   });
 
   it("places the explanation at the profile column's left edge, wrapped to its width", () => {

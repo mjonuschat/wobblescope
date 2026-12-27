@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { printerSettings } from "@/test/capture";
 
-import { angleLabel, formatPosition, patternPoints, segmentLabel } from "./planning";
+import { angleLabel, formatPosition, patternPoints, segmentLabel, fitZAccelPerHz, zStrength } from "./planning";
 
 const limits = { x: { min: 0, max: 300 }, y: { min: 0, max: 200 }, z: { min: 0, max: 300 } };
 
@@ -63,6 +63,8 @@ describe("segmentLabel", () => {
   it("names the belts and the axes in title case", () => {
     expect(segmentLabel({ Vector: [1, -1, 0] })).toBe("Belt A (Axis 1,-1)");
     expect(segmentLabel({ Vector: [1, 1, 0] })).toBe("Belt B (Axis 1,1)");
+    expect(segmentLabel({ Vector: [1, 0, 1] })).toBe("Belt X (Axis 1,0,1)");
+    expect(segmentLabel({ Vector: [-1, 0, 1] })).toBe("Belt Z (Axis -1,0,1)");
     expect(segmentLabel("X")).toBe("X Axis");
     expect(segmentLabel("Y")).toBe("Y Axis");
   });
@@ -75,5 +77,24 @@ describe("segmentLabel", () => {
 describe("formatPosition", () => {
   it("labels each coordinate and adds the unit", () => {
     expect(formatPosition([75, 75.12345, 20])).toBe("X 75, Y 75.123, Z 20 mm");
+  });
+});
+
+describe("the Z strength fit", () => {
+  it.each([
+    [1000, 50, 100, 9.5],
+    [1000, 0, 100, 10],
+    [1550, 50, 100, 15],
+    [1000, 50, 60, 15],
+    [800, 50, 100, 7.5],
+    [799, 50, 100, 7.4],
+  ])("fits %s with sweeping %s to %s Hz at %s", (limit, sweeping, freqEnd, fitted) => {
+    expect(fitZAccelPerHz(15, limit, sweeping, freqEnd)).toBe(fitted);
+  });
+
+  it("names limits that work when the strength is not a round figure", () => {
+    const z = zStrength(15.1, 809, 50, 100);
+    expect(z).toEqual({ fitted: 7.5, tooWeak: true, halfLimit: 810, fullLimit: 1560 });
+    expect(zStrength(15.1, 810, 50, 100).tooWeak).toBe(false);
   });
 });

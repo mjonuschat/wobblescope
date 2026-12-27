@@ -378,7 +378,7 @@ pub struct SegmentMeta {
 pub enum SessionKind {
     /// X and Y segments, or no segments.
     Axes,
-    /// Belt A and belt B, each at most once, all at one point.
+    /// The two belts of one pair, A and B or X and Z, each at most once, all at one point.
     Belts,
     /// An axes-map calibration: one to three segments moving along +X, +Y and +Z, in that order.
     AxesMap,
@@ -638,8 +638,21 @@ impl SessionMeta {
         }
     }
 
+    /// The two belt directions the session's belts would be, in analysis order: the X and Z pair
+    /// of a CoreXZ printer when a segment has one of them, else the CoreXY pair.
+    #[must_use]
+    pub fn belt_directions(&self) -> [Direction; 2] {
+        let xz = [Direction::XZ_BELT_X, Direction::XZ_BELT_Z];
+        if self.segments.iter().any(|s| xz.contains(&s.axis)) {
+            xz
+        } else {
+            [Direction::BELT_A, Direction::BELT_B]
+        }
+    }
+
     /// The session's kind. Run settings identify `Vibrations` and `AxesMap`. `Belts` needs at
-    /// least one segment, every segment a belt direction, no belt twice and all at one point.
+    /// least one segment, every segment a belt direction of one pair, no belt twice and all at
+    /// one point.
     pub fn kind(&self) -> SessionKind {
         if self.vibrations_run.is_some() {
             return SessionKind::Vibrations;
@@ -653,8 +666,9 @@ impl SessionMeta {
         if self.segments.iter().all(|s| s.axis.axis().is_some()) {
             return SessionKind::Axes;
         }
+        let pair = self.belt_directions();
         let belts = self.segments.iter().enumerate().all(|(i, s)| {
-            (s.axis == Direction::BELT_A || s.axis == Direction::BELT_B)
+            pair.contains(&s.axis)
                 && s.point == first.point
                 && self.segments[..i].iter().all(|o| o.axis != s.axis)
         });

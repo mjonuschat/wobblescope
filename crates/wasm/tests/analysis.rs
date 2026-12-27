@@ -537,6 +537,19 @@ parity_test! {
 }
 
 parity_test! {
+    fn belts_compares_an_x_and_z_session() {
+        let w = win();
+        let mut meta = belt_meta(&w, true);
+        meta.segments[0].axis = Direction::XZ_BELT_X;
+        meta.segments[1].axis = Direction::XZ_BELT_Z;
+        let mut s = Session::new(meta).unwrap();
+        s.add_file("c0-s0.zst", encode_samples(&w.adxl).unwrap());
+        s.add_file("c0-s1.zst", encode_samples(&w.ebb).unwrap());
+        assert_eq!(s.belts("adxl345", 200.0, false).unwrap(), belt_direct(&w));
+    }
+}
+
+parity_test! {
     fn a_belt_the_chip_lacks_is_absent_not_an_error() {
         let w = win();
         let got = belt_session(&w, false).belts("adxl345", 200.0, false).unwrap();

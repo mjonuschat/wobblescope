@@ -134,10 +134,13 @@ function formatMotorValue(stepper: MotorSettings, key: keyof MotorSettings): str
   }
 }
 
-/** The X and Y steppers' recorded settings, or null when none were recorded or none are X/Y. */
-export function buildMotors(motors: MotorSettings[]): MotorTable | null {
+/** The recorded settings of the steppers of `axes`, or null when none were recorded for them. */
+export function buildMotors(
+  motors: MotorSettings[],
+  axes: readonly ("x" | "y" | "z")[] = ["x", "y"],
+): MotorTable | null {
   const kept = motors
-    .filter((m) => m.stepper.startsWith("stepper_x") || m.stepper.startsWith("stepper_y"))
+    .filter((m) => axes.some((axis) => m.stepper.startsWith(`stepper_${axis}`)))
     .sort((a, b) => a.stepper.localeCompare(b.stepper));
   if (kept.length === 0) return null;
 

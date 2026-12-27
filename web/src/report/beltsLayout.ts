@@ -1,5 +1,7 @@
 import type { ChartTheme } from "@mjonuschat/ui-kit/chartTheme";
 
+import type { BeltNames } from "@/pages/session/belts/beltNames";
+
 import type { BeltOffsetColumn, BeltsReportData } from "./beltsData";
 import {
   BLOCK_GAP,
@@ -44,8 +46,8 @@ const PROFILE_SHARE = 5;
 const CROSS_SHARE = 3;
 
 const NO_OFFSETS_TEXT = "No peaks were paired across the belts.";
-const OFFSETS_EXPLANATION =
-  "The letters are the paired peaks of belt A and belt B, from the lowest frequency up. A frequency delta" +
+const offsetsExplanation = ({ a, b }: BeltNames) =>
+  `The letters are the paired peaks of belt ${a} and belt ${b}, from the lowest frequency up. A frequency delta` +
   " near 0 Hz and a small amplitude delta mean the belts respond alike. On the cross-belts chart, the" +
   " dashed line is where the two belts read the same and the shaded zone around it is the tolerance.";
 
@@ -277,8 +279,8 @@ function offsetsTable(offsets: BeltOffsetColumn[], maxWidth: number, measure: Me
  * any paired peaks: it still describes what the cross-belts chart means, which the empty right
  * column alone would not.
  */
-function explanationLayout(width: number, measure: Measure): Placed {
-  const lines = wrapText(OFFSETS_EXPLANATION, width, SECONDARY, measure);
+function explanationLayout(names: BeltNames, width: number, measure: Measure): Placed {
+  const lines = wrapText(offsetsExplanation(names), width, SECONDARY, measure);
   return {
     height: lines.length * SECONDARY_LINE,
     markup: (x, top, theme) => textLines(lines, x, top, SECONDARY_LINE, SECONDARY, theme.muted),
@@ -332,7 +334,7 @@ function pageGeometry(data: BeltsReportData, measure: Measure): Geometry {
   const chartTop = headingTop + headingHeight + CHART_GAP;
   const bottom = PAGE.height - PAGE.margin.bottom - FOOTER_LINE - BLOCK_GAP;
 
-  const explanation = explanationLayout(columns.profile.width, measure);
+  const explanation = explanationLayout(data.names, columns.profile.width, measure);
   const explanationTop = bottom - explanation.height;
   const profileHeight = Math.max(0, explanationTop - BLOCK_GAP - chartTop);
 
