@@ -1,9 +1,13 @@
 import type { TestKind } from "@/lib/generated/TestKind";
 
-/** The kinematics whose belts a belt test can tell apart. */
-const BELT_KINEMATICS = ["corexy", "limited_corexy"];
+/** The plane the two belts move in, for the kinematics whose belts a belt test can tell apart. */
+export function beltPlane(kinematics: string | null | undefined): "xy" | "xz" | null {
+  if (kinematics === "corexy" || kinematics === "limited_corexy") return "xy";
+  if (kinematics === "corexz" || kinematics === "limited_corexz") return "xz";
+  return null;
+}
 
-export const offersBelts = (kinematics: string | null | undefined) => BELT_KINEMATICS.includes(kinematics ?? "");
+export const offersBelts = (kinematics: string | null | undefined) => beltPlane(kinematics) !== null;
 
 const VIBRATIONS_KINEMATICS = [
   "cartesian",

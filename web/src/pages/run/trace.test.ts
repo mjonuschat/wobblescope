@@ -100,3 +100,12 @@ describe("liveSignalOption", () => {
     expect(option.xAxis).toMatchObject({ min: 10, max: 135 });
   });
 });
+
+describe("levelOf on a diagonal", () => {
+  it("combines the components the vector names", () => {
+    const chip = { chip: "a", level: [3, 9, 4] as [number, number, number], warnings: [] };
+    expect(levelOf(chip, { Vector: [1, 0, 1] })).toBe(5);
+    expect(levelOf(chip, { Vector: [-1, 0, 1] })).toBe(5);
+    expect(levelOf(chip, { Vector: [1, 1, 0] })).toBeCloseTo(Math.hypot(3, 9));
+  });
+});

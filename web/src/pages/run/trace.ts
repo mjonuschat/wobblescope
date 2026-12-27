@@ -18,10 +18,14 @@ export interface Traces {
 
 export const NO_TRACES: Traces = { key: "", series: [] };
 
-/** The signal along `axis`. A diagonal moves both X and Y, so its signal is the two combined. */
+/** The signal along `axis`. A diagonal moves two axes, so its signal is the two combined. */
 export function levelOf(chip: ChipLive, axis: Direction | null): number | null {
   if (!chip.level) return null;
-  if (axis !== null && typeof axis === "object") return Math.hypot(chip.level[0], chip.level[1]);
+  if (axis !== null && typeof axis === "object") {
+    // An `Angle` lies in the X and Y plane, between the two axes.
+    const moved = "Vector" in axis ? axis.Vector : [1, 1, 0];
+    return Math.hypot(...chip.level.filter((_, i) => moved[i] !== 0));
+  }
   return chip.level[axis === "Y" ? 1 : 0];
 }
 

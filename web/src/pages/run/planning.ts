@@ -15,6 +15,27 @@ export const OVERRIDE_FIELDS = [
 
 export type OverrideKey = (typeof OVERRIDE_FIELDS)[number]["key"];
 
+/** Slack for float error when a sweep's peak acceleration meets the limit exactly. */
+const LIMIT_SLACK = 1e-9;
+
+/**
+ * The strongest acceleration per Hz up to `full`, in tenths, whose sweep to `freqEnd` stays within
+ * the acceleration `limit`. The daemon fits the same way; `sweeping` is the sweeping acceleration.
+ */
+export function fitZAccelPerHz(full: number, limit: number, sweeping: number, freqEnd: number): number {
+  return Math.min(full, Math.floor(((limit - sweeping) / freqEnd) * 10 + LIMIT_SLACK) / 10);
+}
+
+/** The fitted strength, and the `max_z_accel` that half and full strength need. */
+export function zStrength(full: number, limit: number, sweeping: number, freqEnd: number) {
+  const fitted = fitZAccelPerHz(full, limit, sweeping, freqEnd);
+  // The fit only yields tenths, so a strength between two tenths counts as the next one up.
+  const tenthUp = (value: number) => Math.ceil(value * 10 - LIMIT_SLACK) / 10;
+  const limitFor = (strength: number) => Math.ceil(strength * freqEnd + sweeping - LIMIT_SLACK);
+  const half = tenthUp(full / 2);
+  return { fitted, tooWeak: fitted < half, halfLimit: limitFor(half), fullLimit: limitFor(tenthUp(full)) };
+}
+
 /** A duration as minutes and seconds, such as `7 min` or `45 s`. */
 export function formatDuration(seconds: number): string {
   const total = Math.max(0, Math.round(seconds));
@@ -101,6 +122,8 @@ export function segmentLabel(axis: Direction): string {
   const [x, y, z] = axis.Vector;
   if (z === 0 && x === 1 && y === -1) return "Belt A (Axis 1,-1)";
   if (z === 0 && x === 1 && y === 1) return "Belt B (Axis 1,1)";
+  if (z === 1 && x === 1 && y === 0) return "Belt X (Axis 1,0,1)";
+  if (z === 1 && x === -1 && y === 0) return "Belt Z (Axis -1,0,1)";
   return axis.Vector.join(",");
 }
 

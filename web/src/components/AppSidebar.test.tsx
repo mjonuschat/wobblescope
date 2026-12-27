@@ -15,10 +15,13 @@ function withKinematics(kinematics: string | null): PrinterSettings {
 describe("the sidebar", () => {
   beforeEach(() => stubWebSocket({ idle: true }));
 
-  it("offers_the_belts_page_only_on_corexy_and_limited_corexy", async () => {
+  it("offers_the_belts_page_only_on_corexy_and_corexz_kinematics", async () => {
     for (const [kinematics, offered] of [
       ["corexy", true],
       ["limited_corexy", true],
+      ["corexz", true],
+      ["limited_corexz", true],
+      ["hybrid_corexz", false],
       ["cartesian", false],
       [null, false],
     ] as const) {
