@@ -457,6 +457,25 @@ parity_test! {
 }
 
 parity_test! {
+    fn belt_inputs_reads_the_x_and_z_pair() {
+        let w = win();
+        let mut m = belt_meta(&w, &[0, 1]);
+        // Z is recorded first and has a shorter window, so the order of the answer comes from
+        // the direction and not from the position.
+        m.segments[0].axis = Direction::XZ_BELT_Z;
+        m.segments[1].axis = Direction::XZ_BELT_X;
+        let shorter = TimeWindow {
+            start: w.window.start,
+            end: w.window.end - 0.5,
+        };
+        m.segments[0].window = Some(shorter);
+        let (_, a, b) = belt_inputs(&m, "lis2dw ebb36", loader(belt_files(&w))).unwrap();
+        assert_eq!(a.unwrap().window, Some(w.window.clone()));
+        assert_eq!(b.unwrap().window, Some(shorter.start..shorter.end));
+    }
+}
+
+parity_test! {
     fn the_point_of_a_belt_session_is_the_shared_segment_point_or_0_without_belts() {
         let w = win();
         let mut m = belt_meta(&w, &[0, 1]);

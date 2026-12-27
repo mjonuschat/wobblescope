@@ -11,7 +11,6 @@ use thiserror::Error;
 use wobblescope_core::CORE_VERSION;
 use wobblescope_core::axes_map::{AxesMapParams, analyze_axes_map as core_analyze_axes_map};
 use wobblescope_core::belts_run::{BeltsAnalysis, analyze_belts};
-use wobblescope_core::direction::Direction;
 use wobblescope_core::eligibility::DatasetInput;
 use wobblescope_core::error::CoreError;
 use wobblescope_core::fit::{
@@ -127,7 +126,7 @@ impl Session {
         Ok(spectrogram_of(input, max_freq)?)
     }
 
-    /// Compares the belt A and belt B recordings of `chip` up to `max_freq`. Only that chip's
+    /// Compares the recordings of `chip` for the session's two belts up to `max_freq`. Only that chip's
     /// files are decoded, for the call only. With `include_excluded` a recording that health or
     /// coverage would exclude is used anyway. A belt the chip has no recording of is reported
     /// as absent, not as an error.
@@ -140,11 +139,12 @@ impl Session {
         max_freq: f64,
         include_excluded: bool,
     ) -> Result<BeltsAnalysis, AnalyzeError> {
+        let pair = self.meta.belt_directions();
         for file in self
             .meta
             .segments
             .iter()
-            .filter(|s| s.axis == Direction::BELT_A || s.axis == Direction::BELT_B)
+            .filter(|s| pair.contains(&s.axis))
             .flat_map(|s| &s.files)
             .filter(|f| self.meta.chips[f.chip as usize].name == chip)
         {

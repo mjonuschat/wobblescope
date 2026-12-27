@@ -20,6 +20,10 @@ impl Direction {
     pub const BELT_A: Direction = Direction::Vector([1, -1, 0]);
     /// Belt B of a CoreXY printer.
     pub const BELT_B: Direction = Direction::Vector([1, 1, 0]);
+    /// The belt of `stepper_x` on a CoreXZ printer.
+    pub const XZ_BELT_X: Direction = Direction::Vector([1, 0, 1]);
+    /// The belt of `stepper_z` on a CoreXZ printer.
+    pub const XZ_BELT_Z: Direction = Direction::Vector([-1, 0, 1]);
 
     /// The bed axis this direction is, or `None` for a vector.
     pub fn axis(self) -> Option<Axis> {
@@ -105,6 +109,12 @@ mod tests {
         assert_eq!(Direction::X.klipper_arg(), "X");
         assert_eq!(Direction::BELT_A.klipper_arg(), "1,-1");
         assert_eq!(Direction::Vector([1, 0, 1]).klipper_arg(), "1,0,1");
+    }
+
+    #[test]
+    fn the_x_and_z_belts_are_the_two_xz_diagonals() {
+        assert_eq!(Direction::XZ_BELT_X.klipper_arg(), "1,0,1");
+        assert_eq!(Direction::XZ_BELT_Z.klipper_arg(), "-1,0,1");
     }
 
     #[test]

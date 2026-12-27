@@ -427,10 +427,29 @@ parity_test! {
 }
 
 parity_test! {
+    fn an_x_and_z_belt_session_is_belts() {
+        let both = vector_meta(&[(Direction::XZ_BELT_X, 0), (Direction::XZ_BELT_Z, 0)]);
+        assert_eq!(both.kind(), SessionKind::Belts);
+        assert_eq!(both.belt_directions(), [Direction::XZ_BELT_X, Direction::XZ_BELT_Z]);
+        let one = vector_meta(&[(Direction::XZ_BELT_Z, 0)]);
+        assert_eq!(one.kind(), SessionKind::Belts);
+        assert_eq!(one.belt_directions(), [Direction::XZ_BELT_X, Direction::XZ_BELT_Z]);
+        assert_eq!(belts_at(0, 0).belt_directions(), [Direction::BELT_A, Direction::BELT_B]);
+    }
+}
+
+parity_test! {
+    fn mixed_belt_pairs_are_other() {
+        let mixed = vector_meta(&[(Direction::BELT_A, 0), (Direction::XZ_BELT_Z, 0)]);
+        assert_eq!(mixed.kind(), SessionKind::Other);
+    }
+}
+
+parity_test! {
     fn kind_is_other_for_another_vector_or_the_belts_at_two_points() {
         assert_eq!(belts_at(0, 1).kind(), SessionKind::Other);
         assert_eq!(
-            vector_meta(&[(Direction::Vector([1, 0, 1]), 0)]).kind(),
+            vector_meta(&[(Direction::Vector([0, 1, 1]), 0)]).kind(),
             SessionKind::Other
         );
         assert_eq!(
