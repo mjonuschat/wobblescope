@@ -43,6 +43,7 @@ export function printerSettings(overrides: Partial<PrinterSettings["settings"]> 
       z: { min: -2, max: 300 },
     },
     default_point: [150.5, 154, 20],
+    z_sweep: null,
     segment_overhead_seconds: 15,
     input_shaper_configured: true,
     resonance_tester_configured: true,

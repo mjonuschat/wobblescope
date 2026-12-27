@@ -44,6 +44,49 @@ fn the_real_answer_gives_the_effective_values_mainline_sweep_and_a_middle_point(
     assert_eq!(s.axis_limits.unwrap().z.min, -2.0);
 }
 
+fn with_z_values() -> Value {
+    let mut query = real();
+    let config = &mut query["status"]["configfile"]["settings"];
+    config["resonance_tester"]["max_freq_z"] = json!(100.0);
+    config["resonance_tester"]["accel_per_hz_z"] = json!(15.0);
+    config["resonance_tester"]["sweeping_accel_z"] = json!(50.0);
+    config["printer"]["max_z_accel"] = json!(1000.0);
+    query
+}
+
+#[test]
+fn z_sweep_reads_the_z_settings() {
+    let s = parse_settings(&with_z_values(), &info(None)).unwrap();
+    let z = s.z_sweep.expect("the config has accel_per_hz_z");
+    assert_eq!(z.settings.freq_end.value, Some(100.0));
+    assert_eq!(z.settings.accel_per_hz.value, Some(15.0));
+    assert_eq!(z.settings.sweeping_accel.value, Some(50.0));
+    assert_eq!(z.settings.freq_start, s.settings.freq_start);
+    assert_eq!(z.settings.sweeping_period, s.settings.sweeping_period);
+    assert_eq!(z.max_accel, Some(1000.0));
+}
+
+#[test]
+fn without_accel_per_hz_z_there_is_no_z_sweep() {
+    let mut query = with_z_values();
+    query["status"]["configfile"]["settings"]["resonance_tester"]
+        .as_object_mut()
+        .unwrap()
+        .remove("accel_per_hz_z");
+    let s = parse_settings(&query, &info(None)).unwrap();
+    assert_eq!(s.z_sweep, None);
+}
+
+#[test]
+fn without_max_z_accel_the_limit_is_max_accel() {
+    let mut query = with_z_values();
+    let printer = &mut query["status"]["configfile"]["settings"]["printer"];
+    printer.as_object_mut().unwrap().remove("max_z_accel");
+    printer["max_accel"] = json!(3000.0);
+    let s = parse_settings(&query, &info(None)).unwrap();
+    assert_eq!(s.z_sweep.unwrap().max_accel, Some(3000.0));
+}
+
 #[test]
 fn kalico_with_no_sweeping_period_defaults_to_pulse() {
     let mut query = real();

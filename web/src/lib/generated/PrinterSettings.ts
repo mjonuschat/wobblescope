@@ -5,6 +5,7 @@ import type { Mode } from "./Mode";
 import type { ResonanceSettings } from "./ResonanceSettings";
 import type { Variant } from "./Variant";
 import type { VersionSupport } from "./VersionSupport";
+import type { ZSweep } from "./ZSweep";
 
 /**
  * What `GET /api/settings` answers.
@@ -34,6 +35,10 @@ axis_limits: AxisLimits | null,
  * A test point in the middle of X and Y at a low Z, when the limits are known.
  */
 default_point: [number, number, number] | null, 
+/**
+ * `None` when this firmware cannot shake along Z.
+ */
+z_sweep: ZSweep | null, 
 /**
  * Seconds a segment takes besides the sweep, which the form adds to its estimate.
  */
