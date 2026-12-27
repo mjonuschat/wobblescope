@@ -7,7 +7,7 @@ import { createQueryClient } from "@/lib/api/queries";
 import type { BeltSide } from "@/lib/generated/BeltSide";
 import type { BeltsAnalysis } from "@/lib/generated/BeltsAnalysis";
 import type { BeltsResult } from "@/lib/generated/BeltsResult";
-import { beltSpectrum, beltsComparison, beltsResult, twoAxisMeta } from "@/test/fixtures";
+import { beltSpectrum, beltsComparison, beltsResult, twoAxisMeta, xzBeltsMeta } from "@/test/fixtures";
 
 import type { Header } from "../SessionResults";
 import { BeltResults } from "./BeltResults";
@@ -55,12 +55,12 @@ const header: Header = (_save, summary) => (
   </section>
 );
 
-function renderView() {
+function renderView(meta = twoAxisMeta()) {
   const client = createQueryClient();
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
-  return render(<BeltResults id="s1" meta={twoAxisMeta()} header={header} />, { wrapper });
+  return render(<BeltResults id="s1" meta={meta} header={header} />, { wrapper });
 }
 
 beforeEach(() => {
@@ -307,6 +307,15 @@ describe("the belt view", () => {
       expect(screen.getAllByRole("img")).toHaveLength(1);
       view.unmount();
     }
+  });
+});
+
+describe("the belt view of a CoreXZ session", () => {
+  it("names the missing Z belt and draws the X belt under its own name", async () => {
+    fake.belts.mockResolvedValue(oneBelt("a"));
+    renderView(xzBeltsMeta());
+    expect(await screen.findByText("Belt Z was not recorded.")).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Belt X (axis 1,0,1) of adxl345" })).toBeTruthy();
   });
 });
 

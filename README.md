@@ -5,7 +5,7 @@ Multi-accelerometer resonance testing for Klipper and Kalico printers, with the 
 ## What it does
 
 - **Input shaper calibration.** Runs a resonance test on several accelerometers at once and fits Klipper's shapers to each chip. It recommends one shaper per chip and one for all chips, and prints the `[input_shaper]` lines for `printer.cfg`.
-- **Belt comparison.** Compares the two belts of a CoreXY or limited CoreXY printer, chip by chip.
+- **Belt comparison.** Compares the two belts of a CoreXY, limited CoreXY or CoreXZ printer, chip by chip. CoreXZ needs a Klipper that can shake along Z.
 - **Vibrations profile.** Records the toolhead at a range of speeds and angles and shows which speeds to avoid.
 - **Axes map.** Finds which accelerometer axis follows which printer axis.
 - **Live view.** Streams an accelerometer into a live spectrum and holds the excitation at one frequency.

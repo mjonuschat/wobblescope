@@ -69,6 +69,17 @@ export function twoAxisMeta(id = "s1"): SessionMeta {
   } as SessionMeta;
 }
 
+/** A CoreXZ belts session: the X belt, then the Z belt, or only the segments of `vectors`. */
+export function xzBeltsMeta(
+  vectors: [number, number, number][] = [
+    [1, 0, 1],
+    [-1, 0, 1],
+  ],
+): SessionMeta {
+  const meta = twoAxisMeta();
+  return { ...meta, segments: vectors.map((Vector, i) => ({ ...meta.segments[i], axis: { Vector } })) };
+}
+
 export const settings: FitSettings = {
   scv: 5,
   damping_ratio: 0.1,

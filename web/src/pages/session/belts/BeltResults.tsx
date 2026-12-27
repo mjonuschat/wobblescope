@@ -10,6 +10,7 @@ import type { SessionMeta } from "@/lib/generated/SessionMeta";
 
 import type { Header } from "../SessionResults";
 import { BeltView } from "./BeltView";
+import { type BeltNames, beltNames } from "./beltNames";
 import { imbalanceText } from "./beltText";
 import { healthGrade } from "./healthGrade";
 
@@ -21,7 +22,9 @@ function BeltSummary({
   similarity,
   health,
   imbalance,
+  names,
 }: {
+  names: BeltNames;
   similarity: number;
   health: BeltHealth;
   imbalance: BeltImbalance;
@@ -31,7 +34,7 @@ function BeltSummary({
       <dt className="text-muted-foreground">Estimated similarity</dt>
       <dd>{Number.isFinite(similarity) ? `${similarity.toFixed(1)}%` : "\u2013"}</dd>
       <dt className="text-muted-foreground">Belt level</dt>
-      <dd>{imbalanceText(imbalance)}</dd>
+      <dd>{imbalanceText(imbalance, names)}</dd>
       <dt className="text-muted-foreground">Mechanical health</dt>
       <dd>{healthGrade(health)} (experimental)</dd>
     </dl>
@@ -59,6 +62,7 @@ function ChipTabs({ chips, chip, onChange }: { chips: string[]; chip: string; on
  */
 export function BeltResults({ id, meta, header }: { id: string; meta: SessionMeta; header: Header }) {
   const chips = meta.chips.map((c) => c.name);
+  const names = beltNames(meta);
   const [selected, setSelected] = useState<string | null>(null);
   const chip = selected && chips.includes(selected) ? selected : chips[0];
   const [includedChip, setIncludedChip] = useState<string | null>(null);
@@ -87,7 +91,14 @@ export function BeltResults({ id, meta, header }: { id: string; meta: SessionMet
             </div>
           )}
         </div>
-        {result && <BeltSummary similarity={result.similarity} health={result.health} imbalance={result.imbalance} />}
+        {result && (
+          <BeltSummary
+            similarity={result.similarity}
+            health={result.health}
+            imbalance={result.imbalance}
+            names={names}
+          />
+        )}
       </div>
     );
 
@@ -97,7 +108,7 @@ export function BeltResults({ id, meta, header }: { id: string; meta: SessionMet
       {chip === undefined ? (
         <p className="text-sm">This session has no recordings to analyse.</p>
       ) : (
-        <BeltView chip={chip} query={query} onInclude={() => setIncludedChip(chip)} />
+        <BeltView chip={chip} query={query} names={names} onInclude={() => setIncludedChip(chip)} />
       )}
     </div>
   );

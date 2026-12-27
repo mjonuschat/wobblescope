@@ -270,3 +270,40 @@ describe("the belt chart tooltips", () => {
     }
   });
 });
+
+describe("the X and Z belts of a CoreXZ printer", () => {
+  const xz = { a: "X", b: "Z", aAxis: "1,0,1", bAxis: "-1,0,1" } as const;
+
+  it("names the overlay's curves, legend and badges", () => {
+    const option = beltOverlayOption(beltsResult(), T, xz) as unknown as {
+      legend: { data: string[] };
+      series: BeltSeries[];
+    };
+    expect(option.legend.data).toEqual(["Belt X", "Belt Z"]);
+    const [x, z] = option.series;
+    expect([x.name, z.name]).toEqual(["Belt X", "Belt Z"]);
+    expect(x.markPoint?.data.map((m) => m.label.formatter)).toEqual(["{badge|X α}", "{badge|X β}"]);
+    expect(z.markPoint?.data.map((m) => m.label.formatter)).toEqual(["{badge|Z α}", "{badge|Z β}", "{badge|Z 1}"]);
+  });
+
+  it("names the scatter's axes and tooltip", () => {
+    const option = beltScatterOption(beltsResult(), T, xz) as unknown as {
+      xAxis: { name: string };
+      yAxis: { name: string };
+      tooltip: { formatter: (params: unknown) => string };
+    };
+    expect([option.xAxis.name, option.yAxis.name]).toEqual(["Belt X", "Belt Z"]);
+    const text = option.tooltip.formatter([{ seriesName: "Belts", value: [1, 2] }]);
+    expect(text).toContain("Belt X: ");
+    expect(text).toContain("Belt Z: ");
+  });
+
+  it("colours a single belt by its place, not by its label", () => {
+    const [series] = (
+      beltSingleOption(beltSpectrum(), "X (axis 1,0,1)", T, "a") as unknown as {
+        series: { color: string }[];
+      }
+    ).series;
+    expect(series.color).toBe(T.accent);
+  });
+});

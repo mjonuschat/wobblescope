@@ -5,6 +5,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- Belt comparison on CoreXZ printers whose firmware can shake along Z, which today is mainline Klipper. The shaking strength is lowered to fit `max_z_accel` when needed.
+
 ### Fixed
 
 - A test started through the API in pulse mode with `sweeping_period` 0 no longer runs a sweep.

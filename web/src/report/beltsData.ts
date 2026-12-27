@@ -4,6 +4,7 @@ import type { BeltsAnalysis } from "@/lib/generated/BeltsAnalysis";
 import type { BeltsResult } from "@/lib/generated/BeltsResult";
 import type { SessionMeta } from "@/lib/generated/SessionMeta";
 import { BUILD_VERSION } from "@/lib/version";
+import { type BeltNames, beltNames } from "@/pages/session/belts/beltNames";
 import { imbalanceText } from "@/pages/session/belts/beltText";
 import { healthGrade } from "@/pages/session/belts/healthGrade";
 
@@ -34,6 +35,8 @@ export interface BeltsReportData {
   /** Empty: the band says "No peaks were paired across the belts." */
   offsets: BeltOffsetColumn[];
   result: BeltsResult;
+  /** What the belts are called. */
+  names: BeltNames;
   /** The analysed chip. */
   chip: string;
   footer: { left: string; right: string };
@@ -80,6 +83,7 @@ export function buildBeltsReport(input: BeltsReportInput): BeltsReportData {
 
   const title = meta.name ?? meta.id;
   const similarity = result.similarity;
+  const names = beltNames(meta);
 
   return {
     title,
@@ -87,12 +91,13 @@ export function buildBeltsReport(input: BeltsReportInput): BeltsReportData {
     subtitle: buildSubtitle("Belts comparison", meta),
     settings: buildSettings(meta, analysis, result),
     // A session served by a daemon built before `motors` existed has no such field.
-    motors: buildMotors(meta.motors ?? []),
+    motors: buildMotors(meta.motors ?? [], names.a === "X" ? ["x", "z"] : ["x", "y"]),
     similarity: Number.isFinite(similarity) ? `${similarity.toFixed(1)}%` : "–",
-    beltLevel: imbalanceText(result.imbalance),
+    beltLevel: imbalanceText(result.imbalance, names),
     health: `${healthGrade(result.health)} (experimental)`,
     offsets: buildOffsets(result),
     result,
+    names,
     chip: analysis.chip,
     footer: { left: `Wobblescope ${BUILD_VERSION}`, right: `Exported ${formatTime(exportedAt.toISOString())}` },
   };

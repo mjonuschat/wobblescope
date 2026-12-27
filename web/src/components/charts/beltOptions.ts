@@ -4,6 +4,7 @@ import type { BeltCurve } from "@/lib/generated/BeltCurve";
 import type { BeltSpectrum } from "@/lib/generated/BeltSpectrum";
 import type { BeltsResult } from "@/lib/generated/BeltsResult";
 import { DEFAULT_CHART_THEME, type ChartTheme } from "@mjonuschat/ui-kit/chartTheme";
+import { AB_BELTS, type BeltNames } from "@/pages/session/belts/beltNames";
 
 import { BADGE_PADDING, base, LEGEND_WIDTH_FOR_BUTTONS, splitLine, zip, zoomControls } from "./common";
 import { formatFrequency, formatPsd } from "./format";
@@ -38,7 +39,6 @@ const peakBadge = (label: string, fill: string, theme: ChartTheme) => ({
 });
 
 const beltColor = (belt: "a" | "b", theme: ChartTheme) => (belt === "a" ? theme.accent : theme.series[0]);
-const beltPrefix = (belt: "a" | "b") => belt.toUpperCase();
 
 /** The label of every unpaired peak is its place in the list of belt A's followed by belt B's. */
 function unpairedPoints(result: BeltsResult, place: (belt: BeltCurve, index: number) => number[]) {
@@ -68,12 +68,12 @@ function beltAxisTooltip(params: AxisTooltipItem | AxisTooltipItem[]): string {
 }
 
 /** Only the belt curve is listed: the good zone and the ideal line are drawn aids, not readings. */
-function beltScatterTooltip(params: AxisTooltipItem | AxisTooltipItem[]): string {
+const beltScatterTooltip = (names: BeltNames) => (params: AxisTooltipItem | AxisTooltipItem[]) => {
   const items = Array.isArray(params) ? params : [params];
   const point = items.find((item) => item.seriesName === "Belts")?.value as number[] | undefined;
   if (!point) return "";
-  return `Belt A: ${formatPsd(point[0])}<br/>Belt B: ${formatPsd(point[1])}`;
-}
+  return `Belt ${names.a}: ${formatPsd(point[0])}<br/>Belt ${names.b}: ${formatPsd(point[1])}`;
+};
 
 /**
  * An axis name centred along its axis rather than at the axis end, where it would run into the
@@ -90,22 +90,26 @@ const BELT_GRID = { top: 40, left: 72, right: 24, bottom: 40 };
 const highest = (result: BeltsResult) => Math.max(...result.a.psd, ...result.b.psd);
 
 /**
- * Both belts' PSDs. Paired peaks carry a badge in the belt's colour, `A α` or `B α`, and are joined by a
+ * Both belts' PSDs. Paired peaks carry a badge in the belt's colour, its name and the pair's letter, and are joined by a
  * dotted line; unpaired peaks carry a red badge with the belt and a number. The y axis ends at 1.1 times the
  * highest value, as Shake&Tune.
  */
-export function beltOverlayOption(result: BeltsResult, theme: ChartTheme = DEFAULT_CHART_THEME): EChartsCoreOption {
+export function beltOverlayOption(
+  result: BeltsResult,
+  theme: ChartTheme = DEFAULT_CHART_THEME,
+  names: BeltNames = AB_BELTS,
+): EChartsCoreOption {
   const marks = (belt: "a" | "b") => {
     return [
       ...result.pairs.map((pair, order) => ({
         coord: [pair[belt].freq, pair[belt].level],
-        label: peakBadge(`${beltPrefix(belt)} ${pairLetter(order)}`, beltColor(belt, theme), theme),
+        label: peakBadge(`${names[belt]} ${pairLetter(order)}`, beltColor(belt, theme), theme),
       })),
       ...unpairedPoints(result, (curve, index) => [result.freqs[index], curve.psd[index]])
         .filter((point) => point.belt === belt)
         .map((point) => ({
           coord: point.coord,
-          label: peakBadge(`${beltPrefix(belt)} ${point.number}`, theme.danger, theme),
+          label: peakBadge(`${names[belt]} ${point.number}`, theme.danger, theme),
         })),
     ];
   };
@@ -146,7 +150,7 @@ export function beltOverlayOption(result: BeltsResult, theme: ChartTheme = DEFAU
     grid: BELT_GRID,
     legend: {
       type: "scroll",
-      data: ["Belt A", "Belt B"],
+      data: [`Belt ${names.a}`, `Belt ${names.b}`],
       top: 0,
       left: 56,
       width: LEGEND_WIDTH_FOR_BUTTONS,
@@ -161,7 +165,7 @@ export function beltOverlayOption(result: BeltsResult, theme: ChartTheme = DEFAU
       max: highest(result) * 1.1,
       axisLabel: { formatter: scientific },
     },
-    series: [curve("Belt A", "a", theme.accent), curve("Belt B", "b", theme.series[0])],
+    series: [curve(`Belt ${names.a}`, "a", theme.accent), curve(`Belt ${names.b}`, "b", theme.series[0])],
   };
 }
 
@@ -170,6 +174,7 @@ export function beltSingleOption(
   spectrum: BeltSpectrum,
   label: string,
   theme: ChartTheme = DEFAULT_CHART_THEME,
+  belt: "a" | "b" = "a",
 ): EChartsCoreOption {
   const top = Math.max(...spectrum.psd);
   return {
@@ -200,7 +205,7 @@ export function beltSingleOption(
         type: "line",
         showSymbol: false,
         symbol: "none",
-        color: beltColor(label.startsWith("A") ? "a" : "b", theme),
+        color: beltColor(belt, theme),
         data: zip(spectrum.freqs, spectrum.psd),
       },
     ],
@@ -225,10 +230,14 @@ function goodZoneLowerEdge(x: number, max: number): number {
 const ZONE_STEPS = 100;
 
 /**
- * Belt A's PSD against belt B's, with the ideal line, the good zone and the paired peaks. Where
- * the two peaks of a pair are within 1 Hz they are one point labelled with the letter alone; otherwise each belt has its own `A α` and `B α` point.
+ * The first belt's PSD against the second's, with the ideal line, the good zone and the paired peaks. Where
+ * the two peaks of a pair are within 1 Hz they are one point labelled with the letter alone; otherwise each belt has its own point, with its name before the letter.
  */
-export function beltScatterOption(result: BeltsResult, theme: ChartTheme = DEFAULT_CHART_THEME): EChartsCoreOption {
+export function beltScatterOption(
+  result: BeltsResult,
+  theme: ChartTheme = DEFAULT_CHART_THEME,
+  names: BeltNames = AB_BELTS,
+): EChartsCoreOption {
   const max = highest(result);
   const end = max * 1.1;
   const xs = Array.from({ length: ZONE_STEPS + 1 }, (_, i) => (end * i) / ZONE_STEPS);
@@ -247,18 +256,18 @@ export function beltScatterOption(result: BeltsResult, theme: ChartTheme = DEFAU
         return [dot([a.psd[pair.a.index], b.psd[pair.b.index]], letter, theme.text, theme.muted)];
       }
       return [
-        dot([a.psd[pair.b.index], b.psd[pair.b.index]], `B ${letter}`, theme.series[0]),
-        dot([a.psd[pair.a.index], b.psd[pair.a.index]], `A ${letter}`, theme.accent),
+        dot([a.psd[pair.b.index], b.psd[pair.b.index]], `${names.b} ${letter}`, theme.series[0]),
+        dot([a.psd[pair.a.index], b.psd[pair.a.index]], `${names.a} ${letter}`, theme.accent),
       ];
     }),
     ...unpairedPoints(result, (_, index) => [a.psd[index], b.psd[index]]).map((point) =>
-      dot(point.coord, `${beltPrefix(point.belt)} ${point.number}`, beltColor(point.belt, theme), theme.danger),
+      dot(point.coord, `${names[point.belt]} ${point.number}`, beltColor(point.belt, theme), theme.danger),
     ),
   ];
   return {
     ...base(null, end, theme),
     animation: false,
-    tooltip: { trigger: "axis", formatter: beltScatterTooltip },
+    tooltip: { trigger: "axis", formatter: beltScatterTooltip(names) },
     grid: { top: 40, left: 72, right: 24, bottom: 56 },
     legend: {
       type: "scroll",
@@ -270,7 +279,7 @@ export function beltScatterOption(result: BeltsResult, theme: ChartTheme = DEFAU
     },
     ...zoomControls(true, theme),
     xAxis: {
-      ...axisName("Belt A", 30),
+      ...axisName(`Belt ${names.a}`, 30),
       type: "value",
       min: 0,
       max: end,
@@ -278,7 +287,7 @@ export function beltScatterOption(result: BeltsResult, theme: ChartTheme = DEFAU
       axisLabel: { formatter: scientific },
     },
     yAxis: {
-      ...axisName("Belt B", 52),
+      ...axisName(`Belt ${names.b}`, 52),
       type: "value",
       min: 0,
       max: end,
