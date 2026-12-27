@@ -5,6 +5,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Fixed
+
+- A test started through the API in pulse mode with `sweeping_period` 0 no longer runs a sweep.
+
 ## [0.6.0] - 2026-12-25
 
 ### Changed

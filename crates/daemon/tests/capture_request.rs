@@ -72,6 +72,20 @@ fn an_override_adds_only_its_parameter_and_the_record_uses_it() {
 }
 
 #[test]
+fn an_explicit_zero_period_still_switches_the_printers_off() {
+    for period in [None, Some(0.0)] {
+        let mut r = request();
+        r.overrides.sweeping_period = period;
+        let plan = plan(&r, &sweeping_printer(), 600).unwrap();
+        let command = plan.command(&plan.segments[0], "t");
+        assert!(
+            command.ends_with(" SWEEPING_PERIOD=0"),
+            "{period:?}: {command}"
+        );
+    }
+}
+
+#[test]
 fn two_points_and_two_axes_give_four_segments_in_order() {
     let mut r = request();
     r.axes = Some(vec![Axis::X, Axis::Y]);

@@ -259,8 +259,8 @@ pub fn plan(
         mode: request.mode,
         points,
         // Klipper's own period would make a pulse test sweep, so it is switched off unless the
-        // effective period is known to be 0 already.
-        pulse_zeroes_period: pulse && effective.sweeping_period != Some(0.0),
+        // printer's period is known to be 0. An override is not sent in pulse mode.
+        pulse_zeroes_period: pulse && printer.settings.sweeping_period.value != Some(0.0),
         effective,
         overrides: request.overrides.clone(),
         segments,
