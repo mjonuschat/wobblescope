@@ -96,6 +96,15 @@ comparison makes the limit 11 Hz. Wobblescope uses 10 Hz, as intended.
 Shake&Tune numbers pairs in the order its matching finds them, so pair "A" is not always the
 lowest peak. Wobblescope sorts them by frequency, so the table and the graph read the same way.
 
+### Why does a CoreXZ belt test shake more weakly than Shake&Tune's?
+
+The belts of a CoreXZ printer move along Z, and Klipper limits how hard a sweep along Z may
+shake by your `max_z_accel`. Wobblescope lets Klipper run the sweep and lowers the strength to
+fit that limit, so the printer shakes at the frequencies the settings say. The run page shows
+the value, and the `max_accel` and `max_z_accel` that give full strength.
+
+Shake&Tune drives its own moves, which the CoreXZ limit caps without saying so.
+
 ## Input shaper graphs
 
 ### Why does my spectrogram not fail on a recording with silent stretches?
