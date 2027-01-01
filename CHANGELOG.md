@@ -5,9 +5,14 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- Live view shows each accelerometer axis' noise, as RMS acceleration and as noise density in µg/√Hz.
+
 ### Changed
 
 - Live view remembers which accelerometers you turned on and starts streaming them again on your next visit.
+- The signal strips in Live view show their scale, and on auto the three axes of an accelerometer share one.
 
 ## [0.6.0] - 2026-12-25
 

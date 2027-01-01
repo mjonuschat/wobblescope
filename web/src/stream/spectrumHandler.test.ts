@@ -34,6 +34,9 @@ function setup() {
       this.peakArgs = args;
       return this.found;
     }
+    noise() {
+      return null;
+    }
     free() {
       this.freed = true;
     }
@@ -84,7 +87,13 @@ describe("createSpectrumHandler", () => {
   it("answers at most one spectrum per interval", async () => {
     const { configure, frame, advance } = setup();
     await configure("a");
-    expect(await frame("a")).toEqual({ type: "spectrum", chip: "a", spectrum, peaks: [{ freq: 1, level: 3 }] });
+    expect(await frame("a")).toEqual({
+      type: "spectrum",
+      chip: "a",
+      spectrum,
+      peaks: [{ freq: 1, level: 3 }],
+      noise: null,
+    });
     advance(50);
     expect(await frame("a")).toBeNull();
     advance(50);

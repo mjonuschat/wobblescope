@@ -20,7 +20,7 @@ use wobblescope_core::fit::{
 use wobblescope_core::multichip::{Analysis, analyze};
 use wobblescope_core::selection::{Profile, Selection, SourceChoice, select};
 use wobblescope_core::spectrogram::{Spectrogram, spectrogram_of};
-use wobblescope_core::spectrum::{LiveSpectrum, Peak, Spectrum, top_peaks};
+use wobblescope_core::spectrum::{LiveSpectrum, Noise, Peak, Spectrum, top_peaks};
 use wobblescope_session::SessionError;
 use wobblescope_session::bridge::{
     AxesMapChip, ChipCapture, VibrationsAnalysis, analyze_vibrations, apply_overrides,
@@ -310,6 +310,11 @@ impl Live {
     /// The current spectrum, or `None` until the window holds one full segment.
     pub fn spectrum(&self) -> Option<Spectrum> {
         self.inner.spectrum()
+    }
+
+    /// The noise of each axis, or `None` until there is a spectrum; see [`LiveSpectrum::noise`].
+    pub fn noise(&self) -> Option<Noise> {
+        self.inner.noise()
     }
 
     /// The strongest peaks of the current summed spectrum, empty when there is none.

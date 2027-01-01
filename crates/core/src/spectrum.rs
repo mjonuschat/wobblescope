@@ -5,10 +5,12 @@ use std::collections::VecDeque;
 use serde::Serialize;
 
 use crate::error::CoreError;
-use crate::psd::{hann, welch};
+use crate::psd::{MIN_FREQ, hann, welch};
 
 /// Fewest samples a window may hold.
 const MIN_WINDOW_SAMPLES: usize = 16;
+/// One millionth of standard gravity in mm/s².
+const MICRO_G: f64 = 9.806_65e-3;
 
 /// Power spectral density of the latest window, in input units squared per Hz.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -24,6 +26,20 @@ pub struct Spectrum {
     pub psd_z: Vec<f64>,
     /// X+Y+Z PSD.
     pub psd_sum: Vec<f64>,
+}
+
+/// How much each axis moves between `low_hz` and `high_hz`, from a spectrum of mm/s² samples.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct Noise {
+    /// Lowest frequency counted, in Hz.
+    pub low_hz: f64,
+    /// Highest frequency counted, in Hz.
+    pub high_hz: f64,
+    /// X, Y and Z RMS acceleration in mm/s².
+    pub rms: [f64; 3],
+    /// X, Y and Z noise density in µg/√Hz, the unit of accelerometer datasheets.
+    pub density: [f64; 3],
 }
 
 /// A local maximum of a spectrum.
@@ -142,6 +158,26 @@ impl LiveSpectrum {
             psd_y,
             psd_z,
             psd_sum,
+        })
+    }
+}
+
+impl LiveSpectrum {
+    /// The noise of the buffered window from 5 Hz up, or `None` until there is a spectrum with
+    /// bins there.
+    pub fn noise(&self) -> Option<Noise> {
+        let spectrum = self.spectrum()?;
+        let freqs = &spectrum.freq_bins;
+        let first = freqs.iter().position(|&f| f >= MIN_FREQ)?;
+        let width = self.rate_hz / self.nfft as f64;
+        let bins = (freqs.len() - first) as f64;
+        let power = [&spectrum.psd_x, &spectrum.psd_y, &spectrum.psd_z]
+            .map(|psd| psd[first..].iter().sum::<f64>());
+        Some(Noise {
+            low_hz: freqs[first],
+            high_hz: freqs[freqs.len() - 1],
+            rms: power.map(|p| (p * width).sqrt()),
+            density: power.map(|p| (p / bins).sqrt() / MICRO_G),
         })
     }
 }

@@ -294,7 +294,12 @@ export function StreamPage({ createWorker }: Props) {
         <Panel title="Signals">
           <SignalStrips
             paused={paused}
-            chips={selected.map((chip, i) => ({ chip, color: chipColor(i, theme), signal: shownSignals[chip] }))}
+            chips={selected.map((chip, i) => ({
+              chip,
+              color: chipColor(i, theme),
+              signal: shownSignals[chip],
+              noise: shownSpectra[chip]?.noise,
+            }))}
           />
         </Panel>
       )}

@@ -147,6 +147,11 @@ impl WasmLiveSpectrum {
         to_js(&self.inner.spectrum())
     }
 
+    /// The current `Noise`, or `null` until there is a spectrum.
+    pub fn noise(&self) -> Result<JsValue, JsError> {
+        to_js(&self.inner.noise())
+    }
+
     /// The strongest `Peak[]` of the current summed spectrum, empty when there is none.
     pub fn peaks(&self, count: usize, min_separation_hz: f64) -> Result<JsValue, JsError> {
         to_js(&self.inner.peaks(count, min_separation_hz))

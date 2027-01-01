@@ -56,7 +56,7 @@ function setup() {
   });
   const reply = (chip: string, spectrum: Spectrum) =>
     act(() => {
-      const response: SpectrumResponse = { type: "spectrum", chip, spectrum, peaks: [] };
+      const response: SpectrumResponse = { type: "spectrum", chip, spectrum, peaks: [], noise: null };
       worker.onmessage?.({ data: response } as MessageEvent<SpectrumResponse>);
     });
   const hook = (chips: Record<string, ChipStreamState>, windowSeconds = 2, ups = 10) =>

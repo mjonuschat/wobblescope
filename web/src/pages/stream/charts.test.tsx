@@ -67,6 +67,54 @@ const signal = (trail: number, level = 1): ChipSignal => {
 };
 
 describe("SignalStrips", () => {
+  /** Where each stroked line reaches its highest point, as pixels above the middle of the canvas. */
+  const heights = () => {
+    const out: number[] = [];
+    let top = 45;
+    for (const [name, , y] of calls) {
+      if (name === "moveTo" || name === "lineTo") top = Math.min(top, y as number);
+      if (name === "stroke") {
+        out.push(45 - top);
+        top = 45;
+      }
+    }
+    return out;
+  };
+  const uneven = (): ChipSignal => {
+    const axis = (level: number) => Float32Array.from([0, level, -level]);
+    return { x: axis(400), y: axis(100), z: axis(100), trail: { x: [], y: [], z: [] }, version: 1 };
+  };
+
+  it("draws the three axes of a chip to one scale and names it", () => {
+    render(<SignalStrips chips={[{ chip: "a", color: "#fff", signal: uneven() }]} paused={false} />);
+
+    expect(heights()).toEqual([45, 11.25, 11.25]);
+    // The shared scale is named once, not on each axis.
+    expect(screen.getByText("±400 mm/s²")).toBeTruthy();
+    expect(screen.getByRole("group", { name: "a X readout" }).textContent).toBe("X");
+  });
+
+  it("shows each axis' noise and the band it was measured in", () => {
+    const noise = { low_hz: 5.46875, high_hz: 200, rms: [123.4, 7.25, 0.5], density: [250.4, 14.6, 1] } as const;
+    render(
+      <SignalStrips
+        chips={[
+          {
+            chip: "a",
+            color: "#fff",
+            signal: uneven(),
+            noise: { ...noise, rms: [...noise.rms], density: [...noise.density] },
+          },
+        ]}
+        paused={false}
+      />,
+    );
+
+    expect(screen.getByRole("group", { name: "a X readout" }).textContent).toBe("XRMS 123 mm/s²250 µg/√Hz");
+    expect(screen.getByRole("group", { name: "a Y readout" }).textContent).toContain("RMS 7.3 mm/s²15 µg/√Hz");
+    expect(screen.getByText("Noise from 5 to 200 Hz")).toBeTruthy();
+  });
+
   it("draws at most 200 trail buffers per axis, plus the solid line", () => {
     render(<SignalStrips chips={[{ chip: "a", color: "#fff", signal: signal(300) }]} paused={false} />);
     expect(count("stroke")).toBe(3 * (200 + 1));

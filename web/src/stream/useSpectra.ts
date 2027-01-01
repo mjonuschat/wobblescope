@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import type { Noise } from "@/lib/generated/Noise";
 import type { Peak } from "@/lib/generated/Peak";
 import type { Spectrum } from "@/lib/generated/Spectrum";
 
@@ -9,6 +10,7 @@ import type { StreamApi } from "./useStream";
 export interface ChipSpectrum {
   spectrum: Spectrum | null;
   peaks: Peak[];
+  noise: Noise | null;
   /** The running maximum of `psd_sum` per bin. */
   peakHold: number[];
   /** The latest worker failure for this chip, cleared by the next successful spectrum. */
@@ -82,13 +84,13 @@ export function useSpectra(
         setSpectra((previous) => ({
           ...previous,
           [message.chip]: {
-            ...(previous[message.chip] ?? { spectrum: null, peaks: [], peakHold: [] }),
+            ...(previous[message.chip] ?? { spectrum: null, peaks: [], noise: null, peakHold: [] }),
             error: message.message,
           },
         }));
         return;
       }
-      const { chip, spectrum, peaks } = message;
+      const { chip, spectrum, peaks, noise } = message;
       const spacing = spacingOf(spectrum);
       const old = holds.current.get(chip);
       const sameGrid = old && old.values.length === spectrum.psd_sum.length && Math.abs(old.spacing - spacing) < 1e-9;
@@ -96,7 +98,7 @@ export function useSpectra(
         ? spectrum.psd_sum.map((level, i) => Math.max(level, old.values[i]))
         : [...spectrum.psd_sum];
       holds.current.set(chip, { values, spacing });
-      setSpectra((previous) => ({ ...previous, [chip]: { spectrum, peaks, peakHold: values, error: null } }));
+      setSpectra((previous) => ({ ...previous, [chip]: { spectrum, peaks, noise, peakHold: values, error: null } }));
     };
     const stop = onFrame((chip, frame) => {
       if (pausedRef.current) return;
