@@ -15,6 +15,7 @@ import {
 } from "@mjonuschat/ui-kit/ui/empty";
 import { Waiting } from "@/components/Waiting";
 import { useChips } from "@/lib/api/queries";
+import { readPreference, writePreference } from "@/lib/localPreference";
 import { type SpectraState, type SpectrumWorkerLike, useSpectra } from "@/stream/useSpectra";
 import { useStream } from "@/stream/useStream";
 
@@ -44,6 +45,16 @@ interface Props {
 
 const DEFAULT_MAX_CHIPS = 4;
 const DEFAULT_WINDOW_SECONDS = 1;
+const CHIPS_KEY = "wobblescope-live-chips";
+
+function rememberedChips(): string[] {
+  try {
+    const stored: unknown = JSON.parse(readPreference(CHIPS_KEY) ?? "[]");
+    return Array.isArray(stored) ? stored.filter((section) => typeof section === "string") : [];
+  } catch {
+    return [];
+  }
+}
 
 /** The Pause button is hidden until the page controls are rearranged. */
 const SHOW_PAUSE = false;
@@ -54,7 +65,7 @@ export function StreamPage({ createWorker }: Props) {
   const hold = useHold();
   const [frequencyOfInterest, setFrequencyOfInterest] = useState<number | null>(null);
   const [bandHalfWidth, setBandHalfWidth] = useState(DEFAULT_BAND_HALF_WIDTH);
-  const chipList = useChips().data;
+  const { data: chipList, isFetchedAfterMount: chipsFresh } = useChips();
   const { hello, chips: streams } = stream.state;
 
   // While a hold runs its frequency is the frequency of interest, ramps included. It stays at the last one afterwards.
@@ -132,25 +143,45 @@ export function StreamPage({ createWorker }: Props) {
 
   const maxChips = hello?.limits.max_chips ?? DEFAULT_MAX_CHIPS;
 
+  // The chips Klipper reports as usable, out of `sections`, up to the most that can stream at once.
+  function usable(sections: string[]) {
+    const chips = chipList?.chips ?? [];
+    return sections
+      .filter((section) => chips.some((c) => c.section === section && c.availability.state !== "unavailable"))
+      .slice(0, maxChips);
+  }
+
+  function choose(sections: string[]) {
+    setSelected(sections);
+    writePreference(CHIPS_KEY, JSON.stringify(sections));
+  }
+
   function toggle(section: string) {
     if (selected.includes(section)) {
-      setSelected(selected.filter((s) => s !== section));
+      choose(selected.filter((s) => s !== section));
       stream.unsubscribe(section);
     } else if (selected.length < maxChips) {
-      setSelected([...selected, section]);
+      choose([...selected, section]);
       stream.subscribe(section, maxHz, updatesPerSecond);
     }
   }
 
-  // Turns on every chip Klipper reports as usable, up to the most that can stream at once.
   function enableAll() {
-    const sections = (chipList?.chips ?? [])
-      .filter((chip) => chip.availability.state !== "unavailable")
-      .map((chip) => chip.section)
-      .slice(0, maxChips);
-    setSelected(sections);
+    const sections = usable((chipList?.chips ?? []).map((chip) => chip.section));
+    choose(sections);
     for (const section of sections) stream.subscribe(section, maxHz, updatesPerSecond);
   }
+
+  // The chips that were on last time start again, once only, after the daemon has answered. The chip list must
+  // be fresh, because the cached one from an earlier visit may be out of date.
+  const restored = useRef(false);
+  useEffect(() => {
+    if (restored.current || !hello || !chipList || !chipsFresh) return;
+    restored.current = true;
+    const sections = usable(rememberedChips());
+    setSelected(sections);
+    for (const section of sections) stream.subscribe(section, maxHz, updatesPerSecond);
+  });
 
   const shown = selected.flatMap((chip, index) => {
     const entry = shownSpectra[chip];
