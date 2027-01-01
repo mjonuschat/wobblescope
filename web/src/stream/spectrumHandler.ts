@@ -1,3 +1,4 @@
+import type { Noise } from "@/lib/generated/Noise";
 import type { Peak } from "@/lib/generated/Peak";
 import type { Spectrum } from "@/lib/generated/Spectrum";
 
@@ -7,7 +8,7 @@ export type SpectrumRequest =
   | { type: "drop"; chip: string };
 
 export type SpectrumResponse =
-  | { type: "spectrum"; chip: string; spectrum: Spectrum; peaks: Peak[] }
+  | { type: "spectrum"; chip: string; spectrum: Spectrum; peaks: Peak[]; noise: Noise | null }
   | { type: "error"; chip: string; message: string };
 
 /** One live spectrum open inside wasm. */
@@ -15,6 +16,7 @@ export interface LiveSpectrumHandle {
   push(t0: number, xyz: Float32Array): void;
   spectrum(): Spectrum | null;
   peaks(count: number, minSeparationHz: number): Peak[];
+  noise(): Noise | null;
   free(): void;
 }
 
@@ -87,6 +89,7 @@ export function createSpectrumHandler(loadModule: () => Promise<SpectrumModule>,
             chip: request.chip,
             spectrum,
             peaks: found.filter((peak) => peak.level >= floor),
+            noise: entry.handle.noise(),
           };
         }
       }

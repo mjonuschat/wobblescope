@@ -166,3 +166,32 @@ fn a_burst_in_the_newest_samples_is_in_the_spectrum() {
     let peak = s.psd_sum.iter().copied().fold(0.0, f64::max);
     assert!(peak > 0.0, "the newest samples were ignored");
 }
+
+#[test]
+fn noise_is_the_rms_and_density_of_each_axis_from_5_hz_up() {
+    let mut live = LiveSpectrum::new(1024.0, 1.0, 200.0).unwrap();
+    assert!(live.noise().is_none());
+    // X: a 50 Hz tone of amplitude 100. Y: a 2 Hz tone, below the band. Z: still.
+    let tone = |f: f64, i: u32| 100.0 * (std::f64::consts::TAU * f * f64::from(i) / 1024.0).sin();
+    let xyz: Vec<f32> = (0..1024)
+        .flat_map(|i| [tone(50.0, i) as f32, tone(2.0, i) as f32, 9806.65])
+        .collect();
+    live.push_f32(0.0, &xyz).unwrap();
+
+    let noise = live.noise().unwrap();
+
+    assert_eq!((noise.low_hz, noise.high_hz), (5.0, 200.0));
+    assert!(
+        (noise.rms[0] - 100.0 / 2f64.sqrt()).abs() < 0.01,
+        "{:?}",
+        noise.rms
+    );
+    assert!(noise.rms[1] < 1.0 && noise.rms[2] < 1e-6, "{:?}", noise.rms);
+    // 196 bins of 1 Hz, and 1 µg is 0.00980665 mm/s².
+    let density = noise.rms[0] / 196f64.sqrt() / 0.009_806_65;
+    assert!(
+        (noise.density[0] - density).abs() < 1e-6,
+        "{:?}",
+        noise.density
+    );
+}

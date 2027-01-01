@@ -174,7 +174,7 @@ describe("the stream page", () => {
     const start = screen.getByRole("button", { name: "Start" }) as HTMLButtonElement;
     expect(start.disabled).toBe(true);
     server(streamHeader("a1", 0));
-    act(() => worker.emit({ type: "spectrum", chip: "a1", spectrum: spectrum(1), peaks: [] }));
+    act(() => worker.emit({ type: "spectrum", chip: "a1", spectrum: spectrum(1), peaks: [], noise: null }));
     expect(start.disabled).toBe(false);
   });
 
@@ -199,7 +199,7 @@ describe("the stream page", () => {
     await connect();
     pick("a1");
     server(streamHeader("a1", 0));
-    act(() => worker.emit({ type: "spectrum", chip: "a1", spectrum: spectrum(1), peaks: [] }));
+    act(() => worker.emit({ type: "spectrum", chip: "a1", spectrum: spectrum(1), peaks: [], noise: null }));
     const min = screen.getByLabelText("Spectrogram minimum") as HTMLInputElement;
     const max = screen.getByLabelText("Spectrogram maximum") as HTMLInputElement;
     expect(min.disabled).toBe(true);
@@ -221,7 +221,7 @@ describe("the stream page", () => {
     await connect();
     pick("a1");
     server(streamHeader("a1", 0));
-    act(() => worker.emit({ type: "spectrum", chip: "a1", spectrum: spectrum(1), peaks: [] }));
+    act(() => worker.emit({ type: "spectrum", chip: "a1", spectrum: spectrum(1), peaks: [], noise: null }));
     const chart = screen.getByTestId("spectrum-chart");
     const strips = screen.getByTestId("strips");
     expect(chart.compareDocumentPosition(strips) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -232,7 +232,7 @@ describe("the stream page", () => {
     await connect();
     pick("a1");
     server(streamHeader("a1", 0));
-    act(() => worker.emit({ type: "spectrum", chip: "a1", spectrum: spectrum(1), peaks: [] }));
+    act(() => worker.emit({ type: "spectrum", chip: "a1", spectrum: spectrum(1), peaks: [], noise: null }));
     expect(chartProps().frequencyOfInterest).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "pick a peak" }));
     expect(chartProps().frequencyOfInterest).toBeNull();
@@ -244,14 +244,14 @@ describe("the stream page", () => {
     await connect();
     pick("a1");
     server(streamHeader("a1", 0));
-    act(() => worker.emit({ type: "spectrum", chip: "a1", spectrum: spectrum(1), peaks: [] }));
+    act(() => worker.emit({ type: "spectrum", chip: "a1", spectrum: spectrum(1), peaks: [], noise: null }));
     expect(screen.queryByRole("region", { name: "Vibration around the frequency of interest" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "pick a peak" }));
     expect(screen.getByRole("region", { name: "Vibration around the frequency of interest" })).toBeTruthy();
     expect(screen.getByText("Vibration around 52.4 Hz")).toBeTruthy();
     expect(band().option.series.map((s) => s.name)).toEqual(["a1"]);
     // Every new spectrum adds a point.
-    act(() => worker.emit({ type: "spectrum", chip: "a1", spectrum: spectrum(2), peaks: [] }));
+    act(() => worker.emit({ type: "spectrum", chip: "a1", spectrum: spectrum(2), peaks: [], noise: null }));
     expect(band().option.series[0].data.length).toBeGreaterThan(1);
   });
 
@@ -260,7 +260,7 @@ describe("the stream page", () => {
     await connect();
     pick("a1");
     server(streamHeader("a1", 0));
-    act(() => worker.emit({ type: "spectrum", chip: "a1", spectrum: spectrum(1), peaks: [] }));
+    act(() => worker.emit({ type: "spectrum", chip: "a1", spectrum: spectrum(1), peaks: [], noise: null }));
     fireEvent.click(screen.getByRole("button", { name: "pick a peak" }));
     const toggle = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement;
     expect(toggle("Plus or minus 2 Hz").getAttribute("aria-pressed")).toBe("true");
@@ -274,7 +274,7 @@ describe("the stream page", () => {
     await connect();
     pick("a1");
     server(streamHeader("a1", 0));
-    act(() => worker.emit({ type: "spectrum", chip: "a1", spectrum: spectrum(1), peaks: [] }));
+    act(() => worker.emit({ type: "spectrum", chip: "a1", spectrum: spectrum(1), peaks: [], noise: null }));
     fireEvent.change(screen.getByLabelText("Acceleration per Hz"), { target: { value: "60" } });
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
     const hold = FakeSocket.latest;
@@ -307,7 +307,7 @@ describe("the stream page", () => {
     await connect();
     pick("a1");
     server(streamHeader("a1", 0));
-    act(() => worker.emit({ type: "spectrum", chip: "a1", spectrum: spectrum(1), peaks: [] }));
+    act(() => worker.emit({ type: "spectrum", chip: "a1", spectrum: spectrum(1), peaks: [], noise: null }));
     fireEvent.change(screen.getByLabelText("Acceleration per Hz"), { target: { value: "60" } });
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
     const hold = FakeSocket.latest;
@@ -432,8 +432,8 @@ describe("the stream page", () => {
     pick("a2");
     server(streamHeader("a1", 0));
     server(streamHeader("a2", 1));
-    act(() => worker.emit({ type: "spectrum", chip: "a1", spectrum: spectrum(1), peaks: [] }));
-    act(() => worker.emit({ type: "spectrum", chip: "a2", spectrum: spectrum(1), peaks: [] }));
+    act(() => worker.emit({ type: "spectrum", chip: "a1", spectrum: spectrum(1), peaks: [], noise: null }));
+    act(() => worker.emit({ type: "spectrum", chip: "a2", spectrum: spectrum(1), peaks: [], noise: null }));
     expect(chartProps().chips.map((c: { axes: string[] }) => c.axes)).toEqual([["sum"], ["sum"]]);
     fireEvent.click(screen.getByRole("button", { name: "X" }));
     fireEvent.click(screen.getByRole("button", { name: "Total" }));
@@ -445,7 +445,7 @@ describe("the stream page", () => {
     await connect();
     pick("a1");
     server(streamHeader("a1", 0));
-    act(() => worker.emit({ type: "spectrum", chip: "a1", spectrum: spectrum(1), peaks: [] }));
+    act(() => worker.emit({ type: "spectrum", chip: "a1", spectrum: spectrum(1), peaks: [], noise: null }));
     fireEvent.click(screen.getByRole("button", { name: "Total" }));
     expect(chartProps().chips[0].axes).toEqual(["sum"]);
   });
@@ -479,11 +479,11 @@ describe("the stream page", () => {
     await connect();
     pick("a1");
     server(streamHeader("a1", 0));
-    act(() => worker.emit({ type: "spectrum", chip: "a1", spectrum: spectrum(9), peaks: [] }));
-    act(() => worker.emit({ type: "spectrum", chip: "a1", spectrum: spectrum(2), peaks: [] }));
+    act(() => worker.emit({ type: "spectrum", chip: "a1", spectrum: spectrum(9), peaks: [], noise: null }));
+    act(() => worker.emit({ type: "spectrum", chip: "a1", spectrum: spectrum(2), peaks: [], noise: null }));
     expect(chartProps().chips[0].peakHold).toEqual([9, 9, 9]);
     fireEvent.click(screen.getByRole("button", { name: "Reset peak hold" }));
-    act(() => worker.emit({ type: "spectrum", chip: "a1", spectrum: spectrum(2), peaks: [] }));
+    act(() => worker.emit({ type: "spectrum", chip: "a1", spectrum: spectrum(2), peaks: [], noise: null }));
     expect(chartProps().chips[0].peakHold).toEqual([2, 2, 2]);
   });
 
@@ -492,12 +492,12 @@ describe("the stream page", () => {
     await connect();
     pick("a1");
     server(streamHeader("a1", 0));
-    act(() => worker.emit({ type: "spectrum", chip: "a1", spectrum: spectrum(1), peaks: [] }));
+    act(() => worker.emit({ type: "spectrum", chip: "a1", spectrum: spectrum(1), peaks: [], noise: null }));
     fireEvent.click(screen.getByRole("button", { name: "Pause" }));
-    act(() => worker.emit({ type: "spectrum", chip: "a1", spectrum: spectrum(5), peaks: [] }));
+    act(() => worker.emit({ type: "spectrum", chip: "a1", spectrum: spectrum(5), peaks: [], noise: null }));
     expect(chartProps().chips[0].spectrum.psd_sum).toEqual([1, 1, 1]);
     fireEvent.click(screen.getByRole("button", { name: "Resume" }));
-    act(() => worker.emit({ type: "spectrum", chip: "a1", spectrum: spectrum(7), peaks: [] }));
+    act(() => worker.emit({ type: "spectrum", chip: "a1", spectrum: spectrum(7), peaks: [], noise: null }));
     expect(chartProps().chips[0].spectrum.psd_sum).toEqual([7, 7, 7]);
   });
 
@@ -542,7 +542,7 @@ describe("the stream page", () => {
     pick("a2");
     server(streamHeader("a1", 0));
     server(streamHeader("a2", 1));
-    act(() => worker.emit({ type: "spectrum", chip: "a2", spectrum: spectrum(1), peaks: [] }));
+    act(() => worker.emit({ type: "spectrum", chip: "a2", spectrum: spectrum(1), peaks: [], noise: null }));
     expect(chartProps().chips).toHaveLength(1);
     expect(chartProps().chips[0]).toMatchObject({ chip: "a2", colorIndex: 1 });
   });
@@ -554,7 +554,7 @@ describe("the stream page", () => {
     pick("a2");
     server({ ...streamHeader("a1", 0), max_hz: 1592 });
     server({ ...streamHeader("a2", 1), max_hz: 804 });
-    act(() => worker.emit({ type: "spectrum", chip: "a1", spectrum: spectrum(1), peaks: [] }));
+    act(() => worker.emit({ type: "spectrum", chip: "a1", spectrum: spectrum(1), peaks: [], noise: null }));
     expect(chartProps().maxHz).toBe(1592);
   });
 

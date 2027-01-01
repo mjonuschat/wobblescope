@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Label } from "@mjonuschat/ui-kit/ui/label";
 import { Switch } from "@mjonuschat/ui-kit/ui/switch";
 import { UnitInput } from "@/components/UnitInput";
+import type { Noise } from "@/lib/generated/Noise";
 import { useChartTheme } from "@mjonuschat/ui-kit/chartTheme";
 
 import { chipAxisColors } from "./colors";
@@ -13,6 +14,7 @@ export interface StripChip {
   chip: string;
   color: string;
   signal: ChipSignal | undefined;
+  noise?: Noise | null;
 }
 
 interface Props {
@@ -60,7 +62,11 @@ function line(context: CanvasRenderingContext2D, values: Float32Array, scale: nu
   context.stroke();
 }
 
-/** The scale the strips of a chip would pick for themselves, as the largest of their three. */
+function amount(value: number): string {
+  return value.toFixed(value < 10 ? 1 : 0);
+}
+
+/** The scale a chip's three strips share on auto, which is the largest of their own peaks. */
 function autoPeak(signal: ChipSignal | undefined): number {
   if (!signal) return 0;
   return Math.max(...AXES.map((axis) => peak([signal[axis], ...signal.trail[axis].slice(-MAX_TRAIL)])));
@@ -68,14 +74,14 @@ function autoPeak(signal: ChipSignal | undefined): number {
 
 /**
  * Draws one axis. The recent frame buffers are a faint trail, each spanning the full width like an
- * oscilloscope's persistence, and the latest samples on top. `manual` of 0 or less means auto.
+ * oscilloscope's persistence, and the latest samples on top. `scale` is the value at the edge.
  */
 function drawStrip(
   canvas: HTMLCanvasElement,
   signal: ChipSignal | undefined,
   axis: (typeof AXES)[number],
   color: string,
-  manual: number,
+  scale: number,
 ) {
   const context = canvas.getContext("2d");
   if (!context) return;
@@ -83,7 +89,6 @@ function drawStrip(
   if (!signal) return;
   const latest = signal[axis];
   const trail = signal.trail[axis].slice(-MAX_TRAIL);
-  const scale = manual > 0 ? manual : Math.max(peak([latest, ...trail]), 1e-9);
   context.globalAlpha = 0.08;
   context.strokeStyle = color;
   context.lineWidth = 1;
@@ -92,7 +97,10 @@ function drawStrip(
   line(context, latest, scale);
 }
 
-/** Three canvases per chip (X, Y, Z). Each chip has an automatic scale or a fixed one in mm/s². */
+/**
+ * Three canvases per chip (X, Y, Z), each under its noise figures. The three share one
+ * labelled scale, automatic or fixed in mm/s².
+ */
 export function SignalStrips({ chips, paused }: Props) {
   const [drawn, setDrawn] = useState(chips);
   if (!paused && drawn !== chips) setDrawn(chips);
@@ -101,24 +109,35 @@ export function SignalStrips({ chips, paused }: Props) {
   const canvases = useRef(new Map<string, HTMLCanvasElement>());
   const [scales, setScales] = useState<Record<string, { auto: boolean; text: string }>>({});
 
+  const edges = useMemo(
+    () =>
+      new Map(
+        drawn.map(({ chip, signal }) => {
+          const fixed = scales[chip];
+          const manual = fixed && !fixed.auto ? Number(fixed.text) : 0;
+          return [chip, manual > 0 && Number.isFinite(manual) ? manual : autoPeak(signal)];
+        }),
+      ),
+    [drawn, scales],
+  );
+
   useEffect(() => {
     for (const { chip, signal } of drawn) {
-      const fixed = scales[chip];
-      const manual = fixed && !fixed.auto ? Number(fixed.text) : 0;
       AXES.forEach((axis, i) => {
         const canvas = canvases.current.get(`${chip}/${axis}`);
-        if (canvas) drawStrip(canvas, signal, axis, axisColors[i], Number.isFinite(manual) ? manual : 0);
+        if (canvas) drawStrip(canvas, signal, axis, axisColors[i], Math.max(edges.get(chip) ?? 0, 1e-9));
       });
     }
-  }, [drawn, scales, axisColors]);
+  }, [drawn, edges, axisColors]);
 
   return (
     <div className="space-y-4">
-      {chips.map(({ chip, color, signal }) => (
+      {chips.map(({ chip, color, signal, noise }) => (
         <section key={chip} aria-label={`${chip} signal`} className="space-y-1">
           <div className="flex items-center gap-2 text-sm">
             <span className="inline-block size-3 rounded-sm" style={{ background: color }} />
             <span className="font-medium">{chip}</span>
+            {signal && <span className="text-xs text-muted-foreground">±{amount(edges.get(chip) ?? 0)} mm/s²</span>}
             <div className="ml-auto flex items-center gap-3">
               <div className="flex items-center gap-2">
                 <Switch
@@ -146,7 +165,7 @@ export function SignalStrips({ chips, paused }: Props) {
                 aria-label={`${chip} scale`}
                 className="w-36"
                 disabled={scales[chip]?.auto ?? true}
-                value={scales[chip]?.text ?? ""}
+                value={(scales[chip]?.auto ?? true) ? "" : scales[chip]?.text}
                 onChange={(event) =>
                   setScales((old) => ({ ...old, [chip]: { auto: old[chip]?.auto ?? false, text: event.target.value } }))
                 }
@@ -154,7 +173,16 @@ export function SignalStrips({ chips, paused }: Props) {
             </div>
           </div>
           {AXES.map((axis, i) => (
-            <div key={axis} className="relative">
+            <div key={axis} className="space-y-1">
+              <fieldset aria-label={`${chip} ${axis.toUpperCase()} readout`} className="flex gap-3 text-xs">
+                <span style={{ color: axisColors[i] }}>{axis.toUpperCase()}</span>
+                {noise && (
+                  <>
+                    <span>RMS {amount(noise.rms[i])} mm/s²</span>
+                    <span>{noise.density[i].toFixed(0)} µg/√Hz</span>
+                  </>
+                )}
+              </fieldset>
               <canvas
                 width={WIDTH}
                 height={HEIGHT}
@@ -166,11 +194,13 @@ export function SignalStrips({ chips, paused }: Props) {
                   else canvases.current.delete(`${chip}/${axis}`);
                 }}
               />
-              <span className="pointer-events-none absolute top-1 left-2 text-xs" style={{ color: axisColors[i] }}>
-                {axis.toUpperCase()}
-              </span>
             </div>
           ))}
+          {noise && (
+            <p className="text-xs text-muted-foreground">
+              Noise from {noise.low_hz.toFixed(0)} to {noise.high_hz.toFixed(0)} Hz
+            </p>
+          )}
         </section>
       ))}
     </div>
