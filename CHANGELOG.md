@@ -5,6 +5,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Changed
+
+- Live view remembers which accelerometers you turned on and starts streaming them again on your next visit.
+
 ## [0.6.0] - 2026-12-25
 
 ### Changed

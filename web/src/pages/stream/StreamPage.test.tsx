@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TooltipProvider } from "@mjonuschat/ui-kit/ui/tooltip";
@@ -110,7 +110,7 @@ class FakeWorker implements SpectrumWorkerLike {
 let worker: FakeWorker;
 const names = ["a1", "a2", "a3", "a4", "a5"];
 
-function open(count = 2) {
+function open(count = 2, client = createQueryClient()) {
   worker = new FakeWorker();
   stubApiWithStatus((call) =>
     apiPath(call) === "chips"
@@ -118,7 +118,7 @@ function open(count = 2) {
       : { status: 404, body: { error: "not_found", message: "no" } },
   );
   render(
-    <QueryClientProvider client={createQueryClient()}>
+    <QueryClientProvider client={client}>
       <TooltipProvider delay={0}>
         <StreamPage createWorker={() => worker} />
       </TooltipProvider>
@@ -147,7 +147,10 @@ const pick = (name: string) => fireEvent.click(screen.getByLabelText(`Stream ${n
 const chartProps = () => JSON.parse(screen.getByTestId("spectrum-chart").textContent ?? "");
 
 describe("the stream page", () => {
-  beforeEach(() => stubWebSocket());
+  beforeEach(() => {
+    stubWebSocket();
+    window.localStorage.clear();
+  });
 
   it("subscribes with the Hello defaults when a chip is picked", async () => {
     open();
@@ -371,6 +374,47 @@ describe("the stream page", () => {
     expect(screen.queryByText("No sources enabled")).toBeNull();
     expect(screen.getByRole("switch", { name: "Stream a4" }).getAttribute("aria-checked")).toBe("true");
     expect(screen.getByRole("switch", { name: "Stream a5" }).getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("streams the chips that were on the last time the page was open", async () => {
+    open(3);
+    await connect();
+    pick("a1");
+    pick("a2");
+    pick("a1");
+    cleanup();
+
+    open(3);
+    await connect();
+
+    expect(screen.getByLabelText("Stream a2").getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByLabelText("Stream a1").getAttribute("aria-checked")).toBe("false");
+    expect(sent()).toEqual([{ type: "subscribe", chip: "a2", max_hz: 200, updates_per_second: 10 }]);
+  });
+
+  it("restores from a fresh chip list, not the one cached by an earlier visit", async () => {
+    window.localStorage.setItem("wobblescope-live-chips", JSON.stringify(["a2"]));
+    const client = createQueryClient();
+    open(1, client);
+    await connect();
+    cleanup();
+
+    open(2, client);
+    act(() => {
+      socket().open();
+      socket().send(HELLO);
+    });
+    await screen.findByLabelText("Stream a2");
+
+    expect(sent().map((m) => m.chip)).toEqual(["a2"]);
+  });
+
+  it("restores only remembered chips that exist, up to the most that can stream", async () => {
+    window.localStorage.setItem("wobblescope-live-chips", JSON.stringify(["gone", "a1", "a2", "a3", "a4", "a5"]));
+    open(5);
+    await connect();
+
+    expect(sent().map((m) => m.chip)).toEqual(["a1", "a2", "a3", "a4"]);
   });
 
   it("unsubscribes when a chip is cleared", async () => {
